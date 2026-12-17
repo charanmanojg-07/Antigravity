@@ -1,0 +1,19 @@
+# Secrets & environment files
+.env
+.env.*
+*.pem
+*.key
+*credentials*.json
+*secret*
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python / Node artifacts
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
