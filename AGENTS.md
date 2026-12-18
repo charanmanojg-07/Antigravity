@@ -8,6 +8,7 @@ This repository is shared across both **personal** and **work** systems via GitH
 - Place reusable Antigravity project skills under `.agents/skills/<skill-name>/SKILL.md` so any laptop opening this repo picks them up automatically.
 - Never commit passwords, API keys, OAuth tokens, `.env` files, or student/private PII exports to Git.
 - When finishing a workflow change on either laptop, remind the user or commit and push changes to `origin/main` so the other laptop stays up to date.
+- **Repository Boundary:** Keep only Antigravity workspace workflows, skills, and Test Scheduling automation inside `charanmanojg-07/Antigravity`. For any new or unrelated project, create a separate dedicated GitHub repository under `charanmanojg-07` instead of adding it under `Test  Scheduling/`.
 
 ## Vedantu Bulk Test Scheduling
 
