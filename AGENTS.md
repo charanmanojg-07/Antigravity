@@ -12,4 +12,5 @@ This repository is shared across both **personal** and **work** systems via GitH
 ## Vedantu Bulk Test Scheduling
 
 - Target directory: `Test  Scheduling/`
-- Status: Repository initialized and connected from the personal laptop; waiting for existing bulk test scheduling scripts, skills, and workflow steps to be pushed from the work computer (or recreated here).
+- Project skill: `.agents/skills/adilabad-test-scheduling/SKILL.md`
+- Status: Synced from work computer (`ADILABAD_TEST_SCHEDULING_MEMORY.md`, `Adilabad_Test_Scheduler.ps1`, `notify_chat.ps1`, `sidecar.template.json`, V-Tools 404 fix, and browser-only webhook rules). Keep live webhook keys/tokens in local `.env` only (never commit secrets).

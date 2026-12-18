@@ -1,0 +1,34 @@
+{
+  "builtin": "schedule",
+  "args": [
+    "CRON_TZ=Asia/Kolkata 0 10,18 * * *",
+    "agentapi",
+    "new-conversation",
+    "--",
+    "First read `D:/Vedantu work flow/Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md` to load the full SOP, Test Scheduling Bulk workflow, Listing ID lookup procedure, and Test Log rules.\nCheck the current local time in Asia/Kolkata (`Get-Date`), then inspect Google Sheet 'TEST Planner Adilabad (2026)' (`1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94`) via `gsheets` CLI:\n1. Run `gsheets readonly list-sheets 1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94`, export `Test DUMP 2026` to a temp CSV, and read `Test Log` (`'Test Log'!A1:I500`).\n2. **30-Day Test Log Cleanup:** Check all rows in `Test Log` (below header row 1). Any row whose `Logged Date` or `Exam Date` is older than 30 days from today (Asia/Kolkata) must be deleted from `Test Log` via `gsheets mutate`.\n3. **Cross-Verify `Test DUMP 2026` + `Test Log`:** Filter `Test DUMP 2026` for all Adilabad exams 1, 2, or 3 days from today and check specifically whether there is ANY exam within the next **2 days** (`1` or `2` days ahead), comparing against `Test Log` (`Scheduled? = Yes` vs `No`) and existing `VLC_Classroom_*` tabs.\n4. Branch strictly:\n   - **MORNING CHECK (before 16:00 IST / 10:00 AM run) OR EVENING WITH NO EXAM IN THE NEXT 2 DAYS:** CHECK ONLY. Do NOT generate any VLC CSV tab, do NOT export `VLC_Classroom_*.csv` into `D:/Vedantu work flow/Test  Scheduling`, do NOT schedule/upload, and do NOT send any Google Chat webhook message. Update `Test Log` for any missing Test IDs / unscheduled remarks and save the pre-check to `D:/Vedantu work flow/Test  Scheduling/morning_precheck_latest.md` (or `evening_report_latest.md`).\n   - **EVENING SCHEDULE & REPORT (16:00 IST or later AND at least 1 exam exists within the next 2 days):**\n     a) For any unscheduled exam within the next 2 days (or newly ready missing single session like `Eklavya-NEET-2027-Revision Test-06` once its Test Id is added) that has a valid 24-hex Test Id in `Test Link`, generate the CSV tab via `https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/edit` -> `VLC CSV Generator -> Open Control Panel`.\n     b) On Test Scheduling Bulk (`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`), if the page shows `HTTP ERROR 404` / `This page isn't working` in the inbuilt browser or Chrome, open a new browser tab (e.g., `https://www.google.com`) or switch to another tab and immediately switch back to the `tools.vedantu.com` tab so it renders cleanly. Then check `Download the test details` (`Classroom ID`, `Date range` ±1 day, `Test Linked` = `Yes`/`No`) to verify what is already scheduled and copy any existing `Listing ID` into Column A (`Listing ID`) of the generated sheet.\n     c) Apply Adilabad timing rules via `gsheets mutate`: (i) same Classroom ID at 09:00:00 -> shift second test to 14:00:00; (ii) 18:00:00 start -> shift `Test Start Date Time` to 19:00:00 and `Result Date Time` +1 hour forward; (iii) missing valid 24-hex Test Id -> delete that row via `gsheets mutate delete-rows` and log the reason in `Test Log`.\n     d) Export the CSV to `D:/Vedantu work flow/Test  Scheduling/<tab-name>.csv`, upload & confirm on `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`, and update **`Test Log`** (`Scheduled? = Yes` if confirmed, or `No` with exact `Remarks / Status`).\n     e) **Webhook Notification Rule:** ONLY if you actually completed scheduling/uploading at least one test in the browser (`classroom-bulk-test-scheduling`) during this run on that day, format a SHORT, concise Google Chat message in `D:/Vedantu work flow/Test  Scheduling/evening_report_latest.md` (`Classroom Name (Classroom ID) | Exam Date | Test Name — Scheduling is done` OR `Not scheduled (Remark: <reason>)`) and send it to the Adilabad Test Reminders webhook (`https://chat.googleapis.com/v1/spaces/AAQAAUsM138/messages (loaded from local .env ADILABAD_CHAT_WEBHOOK)`) by running:\n`powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/Charanmanoj_VMDRE341/.gemini/config/sidecars/adilabad-test-scheduler-check/notify_chat.ps1 -MessageFile \"D:/Vedantu work flow/Test  Scheduling/evening_report_latest.md\"`\nIf you only analyzed/checked existing schedules without performing any new browser scheduling today, do NOT send any webhook message."
+  ],
+  "restart_policy": "always",
+  "display_name": "Adilabad Test Planner Check & Schedule",
+  "description": "Runs twice daily (10:00 AM check-only; 6:00 PM schedules/exports CSV and sends concise Google Chat report ONLY when an exam falls within the next 2 days), maintaining the 30-day rolling Test Log tab and collecting Listing IDs from Test Scheduling Bulk.",
+  "workspace_uris": [
+    "file:///d%3A/Test%20Scheduling%20Adilabad",
+    "file:///D%3A/Vedantu%20work%20flow/Test%20%20Scheduling"
+  ],
+  "agent_permissions": {
+    "access_grants": [
+      "command(gsheets readonly)",
+      "command(gsheets mutate)",
+      "command(gdrive readonly)",
+      "command(Import-Csv)",
+      "command(Get-Date)",
+      "command(powershell -NoProfile -ExecutionPolicy Bypass -File C:/Users/Charanmanoj_VMDRE341/.gemini/config/sidecars/adilabad-test-scheduler-check/notify_chat.ps1)",
+      "command(powershell -NoProfile -ExecutionPolicy Bypass -File D:/Vedantu work flow/Test  Scheduling/Adilabad_Test_Scheduler.ps1)",
+      "execute_url(chat.googleapis.com)",
+      "execute_url(tools.vedantu.com)",
+      "read_file(d:/Test Scheduling Adilabad)",
+      "write_file(d:/Test Scheduling Adilabad)",
+      "read_file(D:/Vedantu work flow/Test  Scheduling)",
+      "write_file(D:/Vedantu work flow/Test  Scheduling)"
+    ]
+  }
+}
