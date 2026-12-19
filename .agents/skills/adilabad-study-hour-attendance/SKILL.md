@@ -5,7 +5,7 @@ description: Use when checking, previewing, marking, or automating daily Adilaba
 
 # Adilabad Study Hour Attendance SOP & Skill
 
-Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%20flow/Test%20%20Scheduling/ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md)
+Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%20flow/student-attendance-automation/ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md) (canonical copy in the standalone repo)
 
 ## Saved Core Resources (Use Directly — Do NOT Open WhatsApp for the Link)
 
@@ -26,7 +26,7 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
 
 ## Step-by-Step Attendance Workflow
 
-1. **Access the Sheet via `gsheets` CLI** (never scrape Sheets URLs):
+1. **Access the Sheet via `gsheets` CLI** (Antigravity) **or the Google Sheets connector** (Claude Code) — never scrape Sheets URLs:
    - Export/read `Study Hour attendance` (`1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU`).
    - Locate today's **`dd-MMM`** column header in `Asia/Kolkata` timezone (e.g., `19-Dec`).
    - Filter **strictly `Column B = Adilabad`**.
