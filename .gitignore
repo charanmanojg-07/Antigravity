@@ -1,0 +1,21 @@
+# Secrets & environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+*secret*
+
+# Student exports & local captures
+*.csv
+*.xlsx
+*.png
+*.jpg
+*.log
+scratch/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+desktop.ini
