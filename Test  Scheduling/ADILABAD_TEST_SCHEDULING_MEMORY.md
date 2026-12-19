@@ -65,15 +65,19 @@
      - **`Yes`:** Shows tests already linked/scheduled in Vedantu (use to verify what is already done).
      - **`No`:** Shows pre-created unlinked listings (e.g., `TL-RT-10-JEE-Mains`, `TL-RT-10-Advance-TS`) that already have a **`Listing ID`** in Vedantu's system.
 3. Click **`Search`** (or **`Download`**).
-4. **Inspect ALL columns in `Test Details` — especially `Test Cancelled?`:**
-   - **If `Test Cancelled? = No`:**
-     - `Test Linked = Yes` (with valid matching `Test ID`): genuinely scheduled (**`Scheduled? = Yes`**).
-     - `Test Linked = No`: copy its **`Listing ID`** into **Column A (`Listing ID`)** of the generated `VLC_Classroom_*` sheet before uploading.
-   - **CRITICAL — If `Test Cancelled? = Yes` (Cancelled Listing Rule):**
-     - **Do NOT** treat that test as scheduled — even if `Test Linked = Yes`!
-     - **Do NOT** reuse or copy that cancelled **`Listing ID`** into Column A (`Listing ID`).
-     - **Ignore the cancelled `Listing ID` and leave Column A (`Listing ID`) BLANK** so V-Tools creates a **brand-new active listing** when scheduling (keeping the valid 24-hex **`Test Id`** in Column K).
-     - Note in **`Test Log`** `Remarks / Status`: `Old Listing ID <id> had Test Cancelled? = Yes; scheduled as new listing`.
+4. **Build the EXPECTED row first** for every test in the window, from `Test DUMP 2026` using the v4.5 logic (Section 7) plus Adilabad Rules A–D (Section 4): `Test Id` (24-hex), `Test Start Date Time` (exam date + start time after Rules A/B/D), `Joining Grace Time(mins)*` (180 standard / 30 for UT·QT·HY·PF), `Result Date Time`.
+5. **Pair each V-Tools listing with our test:** match by `Test ID` first; if no Test ID match, by `Test Title`. A listing that matches none of our tests is **never touched**. If one test has several listings, use the active one (`Test Cancelled? = No`).
+6. **Inspect ALL columns in `Test Details` — `Test Cancelled?`, `Test Linked`, `Test ID`, start date/time, grace, result date/time — and decide with this table (MANDATORY):**
+
+   | What V-Tools shows for the test | Action |
+   |---|---|
+   | No listing found | **Schedule fresh** — Column A (`Listing ID`) **blank** |
+   | Listing found, **`Test Cancelled? = Yes`** | **Ignore that Listing ID**, do NOT mark scheduled, **schedule fresh with Column A blank**; Remark: `Old Listing ID <id> had Test Cancelled? = Yes; scheduled as new listing` |
+   | `Test Cancelled? = No`, `Test Linked = Yes`, and **date, start time, result time, grace and Test ID ALL match the expected row** | **Already scheduled** — do NOT upload; `Scheduled? = Yes`; record the Listing ID in `Test Log` and Column A of the `VLC_Classroom_*` tab (if one exists); Remark: `Already scheduled correctly (verified <date time>)` |
+   | `Test Cancelled? = No`, `Test Linked = Yes`, but **ANY of date / start time / result time / grace / Test ID is wrong** | **Reschedule on the SAME listing** — put that **Listing ID in Column A** with the corrected expected values, upload & confirm; Remark: `Rescheduled on Listing <id>: <field> <old> → <new>` |
+   | `Test Cancelled? = No`, `Test Linked = No` (pre-created listing) | Put that **Listing ID in Column A** with the expected values, upload & confirm |
+
+   - **Reschedule safety:** on `Confirmation - Review Changes`, the change log must show the existing listing being **updated** (not a new test added) and only the expected fields changing. If it shows anything else, do **not** confirm — log it and notify the user.
 
 ---
 
@@ -84,7 +88,7 @@
   `Logged Date` | `Exam Date` | `Classroom ID` | `Classroom Name` | `Test Name` | `Test ID` | `Listing ID` | `Scheduled?` | `Remarks / Status`
 - **Rules:**
   1. Always cross-verify **`Test DUMP 2026`** + **`Test Log`** together before deciding what needs scheduling vs what is already done.
-  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No`**. If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing!
+  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No` AND date, start time, result time, grace and Test ID all match the expected row** (Section 2 decision table). If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing! If it is live but any timing/date/Test ID is wrong, reschedule on the same Listing ID (Column A filled).
   3. Update `Test Log` on every check/schedule run with `Yes`/`No` and the exact reason in `Remarks / Status` whenever scheduling is not done.
   4. **30-Day Retention:** Whenever analyzing `Test DUMP 2026` and `Test Log`, automatically **delete any `Test Log` entries older than 30 days** so the log stays clean and accurate.
 
@@ -105,7 +109,7 @@
      - Also record the tab name and full status in **`Test Log`** (and once verified linked in V-Tools, keep `Listing ID`, `Test ID`, and `Schedule Status` updated in **`TEST Planner Adilabad (2026)`** / **`Test DUMP 2026`**). Do **NOT** export draft CSVs before verifying formatting & Test IDs when the user asks to inspect the sheet first.
 
 2. **Mandatory Edits on the Generated Sheet Before Uploading:**
-   - **Column A (`Listing ID`):** Populate from **Download the test details** (`Test Linked = No`) if a pre-created listing exists in Vedantu.
+   - **Column A (`Listing ID`):** Fill strictly per the Section 2 decision table — the existing Listing ID for a live listing that needs rescheduling or a pre-created unlinked listing (`Test Cancelled? = No`); **blank** for no listing or a cancelled listing. Tests that are already scheduled correctly are not uploaded at all.
    - **Rule A — Same-Classroom Same-Time Collision (`Test Start Date Time`):** If the same `Classroom Ids*` has two tests scheduled at the same morning slot (`09:00:00`, e.g., `Eklavya-JEE-Rev-*` and `EAPCET-Part Test-*`), shift the second test to **`14:00:00`** (2:00 PM).
    - **Rule B — Evening 6:00 PM Sessions (`Test Start Date Time` & `Result Date Time`):** If any session starts at **`18:00:00`** (6:00 PM, e.g., `RT-10(A)`), change `Test Start Date Time` to **`19:00:00`** (7:00 PM) and shift its `Result Date Time` **+1 hour forward** (e.g., `22/12/2026 01:00:00` → `22/12/2026 02:00:00`).
    - **Rule C — Missing Valid Test Id (`Test Id`):** Every valid test needs a 24-character hex `Test Id` extracted from a Vedantu `Test Link`. If a test lacks a valid `Test Id` (e.g., `Test Link` = `"Eklavya-NEET-2027-Revision Test-06"` → `Test Id` = `"ET-2027-Revision Test-06"`), **delete that row** from the generated CSV tab, log it in **`Test Log`** with the remark, **inform the user**, and proceed with the remaining tests.
@@ -113,7 +117,14 @@
 
 3. **Export & Upload:**
    - Export via **File → Download → Comma Separated Values (.csv)** (or `gsheets readonly export` to `D:\Vedantu work flow\Test  Scheduling\<tab>.csv`).
-   - Upload on **Test Scheduling Bulk** (`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`) → review **2. Validate Upload (`Confirmation - Review Changes`)** → click **Confirm changes** until `"Changes confirmed successfully!"` appears, then mark `Scheduled? = Yes` in **`Test Log`**.
+   - Upload on **Test Scheduling Bulk** (`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`) → review **2. Validate Upload (`Confirmation - Review Changes`)** → click **Confirm changes** until `"Changes confirmed successfully!"` appears.
+
+4. **Post-Upload Verification & Write-Back (MANDATORY, automatic — no approval needed):**
+   1. Re-run **Download the test details** (`Classroom ID`, `±1 day`, `Test Linked = Yes`) and confirm for every uploaded test: `Test Linked = Yes`, `Test Cancelled? = No`, and start date/time, grace, result date/time and Test ID equal the expected row.
+   2. **Write the final `Listing ID` into Column A (`Listing ID`) of the generated `VLC_Classroom_*` tab** (the row for that test) via `gsheets mutate batch` (`value_input: "RAW"`), and read it back.
+   3. **Update `Test Log`**: `Listing ID`, `Scheduled? = Yes`, and `Remarks / Status` = `Scheduled (new listing)` / `Rescheduled on Listing <id>: <what changed>` / `Already scheduled correctly`. If verification fails, `Scheduled? = No` with the exact reason.
+   4. Append a line to `logs\scheduler.log`.
+   5. **Immediately send the completion card** (Section 5 webhook rule) — do **not** ask the user for approval.
 
 ---
 
@@ -124,7 +135,7 @@
      - Do **NOT** export `VLC_Classroom_*.csv`, do **NOT** schedule/upload, and do **NOT** send a Google Chat message.
   2. **Evening (`6:00 PM`) — 2-Day Gate & Browser-Scheduling Webhook Rule:**
      - **Only if at least 1 exam falls within the next 2 days (`1` or `2` days ahead):** Run scheduling/CSV export and update **`Test Log`**.
-     - **Webhook Rule:** Send the concise Google Chat report (`notify_chat.ps1`) **ONLY after scheduling/uploading is actually completed via the browser (`classroom-bulk-test-scheduling`) on that day**. If the run only analyzed/checked existing status without performing new browser scheduling that day, do **NOT** send any webhook message.
+     - **Webhook Rule:** Send the concise Google Chat report (`notify_chat.ps1`) **ONLY after scheduling/uploading (new or reschedule) is actually completed via the browser (`classroom-bulk-test-scheduling`) on that day AND verified** (Section 4 step 4). **Send it automatically right after the Test Log / VLC tab write-back — never ask the user for approval first** (applies to scheduled sidecar runs AND manual runs by any agent). If the run only analyzed/checked existing status without performing new browser scheduling that day, do **NOT** send any webhook message.
      - **If NO exam falls within the next 2 days:** Behave strictly like Morning (**check-only** — no CSV export, no scheduling, no Google Chat message).
 
 - **Required Short Rich Google Chat Message Format (`notify_chat.ps1` sends Card v2 + emojis + buttons):**
@@ -134,7 +145,8 @@
     🎯 *Scheduled Tests Summary*
     ━━━━━━━━━━━━━━━━━━━━
     ✅ *1.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Scheduling is done
-    ⚠️ *2.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Not scheduled (Remark: <reason>)
+    🔁 *2.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Rescheduled (time corrected)
+    ⚠️ *3.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Not scheduled (Remark: <reason>)
     ```
 
 
@@ -152,7 +164,7 @@
 ## 7. Exact Apps Script Logic Spec (`VLC CSV Generator v4.5`)
 *(Summary mirrored in [VLC_CSV_Generator_v4.5_reference.gs](file:///D:/Vedantu%20work%20flow/Test%20%20Scheduling/VLC_CSV_Generator_v4.5_reference.gs) — use this exact logic whenever replicating CSV/sheet generation without the Apps Script sidebar.)*
 
-- **`Test DUMP 2026` 0-Based Columns:** `C(2)=Classroom Name`, `D(3)=Classroom ID`, `E(4)=Curriculum`, `F(5)=Grade Curriculum`, `G(6)=Batch Type`, `H(7)=Test Name`, `I(8)=Test Pattern`, `J(9)=Test Type`, `K(10)=Test Date`, `M(12)=Time`, `N(13)=Day`, `Q(16)=Physics`, `R(17)=Chemistry`, `S(18)=Math`, `T(19)=Botany/Biology`, `U(20)=Zoology`, `AB(27)=Test Link`, `AZ(52)=Listing ID`.
+- **`Test DUMP 2026` 0-Based Columns:** `C(2)=Classroom Name`, `D(3)=Classroom ID`, `E(4)=Curriculum`, `F(5)=Grade Curriculum`, `G(6)=Batch Type`, `H(7)=Test Name`, `I(8)=Test Pattern`, `J(9)=Test Type`, `K(10)=Test Date`, `M(12)=Time`, `N(13)=Day`, `Q(16)=Physics`, `R(17)=Chemistry`, `S(18)=Math`, `T(19)=Botany/Biology`, `U(20)=Zoology`, `AB(27)=Test Link`, `BA(52)=Listing ID`, `BB(53)=Schedule Status in System` (verified against the live sheet 19-Dec-2026; column letter was previously mislabelled `AZ`).
 - **Filtering:** Skip rows with blank `Test Name` or non-Date `Test Date`. **No** Listing ID gate, **no** Subjective-type skip.
 - **Cleanup & `Test Id`:** `clean()` treats `""`, `"none"`, `"n/a"` as `""`; `cleanSyllabus()` also strips `"na"`, `"n.a"`. `extractTestIdFromLink()` trims → strips `?query`/`#fragment` → strips trailing `/` → takes **last 24 chars**. *(Adilabad post-check **Rule C** still drops any row whose extracted `Test Id` fails `/^[0-9a-f]{24}$/i` before uploading.)*
 - **Start Time Parsing:** Take text before `" - "`, match `/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i`, fallback `"09:00:00"`.
