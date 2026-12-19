@@ -448,6 +448,60 @@ test('Spoken "mark all the blanks absent" goes to Finish', function(check) {
   check(WRITES.length === 0, 'wrote without Yes');
 });
 
+test('Voice "Mark Kiran Rao as absent." asks once, then P → A', function(check) {
+  sendText('Kiran Rao, Aarav Kumar');
+  tap('✅ Mark 2 Present');
+  sendVoice('Mark Kiran Rao as absent.');
+  check(mark('Kiran Rao') === 'P', 'changed before Yes');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Kiran Rao') === 'A' && mark('Aarav Kumar') === 'P', 'Kiran ' + mark('Kiran Rao') + ', Aarav ' + mark('Aarav Kumar'));
+});
+
+test('Typed "Mark Kiran Rao as absent" / "Kiran Rao absent" / "Kiran Rao A" all ask P → A', function(check) {
+  sendText('Kiran Rao');
+  tap('✅ Mark 1 Present');
+  ['Mark Kiran Rao as absent', 'Kiran Rao absent', 'Kiran Rao A'].forEach(function(t) {
+    TG = [];
+    sendText(t);
+    check(findButton('✅ Yes, change 1 to A') !== null, '"' + t + '" did not ask; got: ' + lastText().slice(0, 100));
+  });
+  check(mark('Kiran Rao') === 'P', 'changed without Yes');
+});
+
+test('A blank student can be marked absent by name (asks first)', function(check) {
+  sendText('Mark Farhan Ali absent');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Farhan Ali') === 'A', 'Farhan is ' + mark('Farhan Ali'));
+  check(adiCounts().A === 1, 'others changed: ' + JSON.stringify(adiCounts()));
+});
+
+test('Absent student can be marked present by name ("Mark X as present")', function(check) {
+  sendText('mark the blanks A');
+  tap('✅ Yes, mark 20 Absent');
+  sendText('Mark Farhan Ali as present');
+  tap('✅ Mark 1 Present');
+  check(mark('Farhan Ali') === 'P', 'Farhan is ' + mark('Farhan Ali'));
+  check(eq(adiCounts(), { P: 1, A: 19, blank: 0 }), JSON.stringify(adiCounts()));
+});
+
+test('"Mark up centre" gives P / A / blank brief with a button to mark blanks A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  sendText('Mark up centre');
+  var t = lastText();
+  check(t.indexOf('Present (P): <b>2</b>') !== -1 && t.indexOf('Blank: <b>18</b>') !== -1, 'no brief; got: ' + t.slice(0, 120));
+  tap('🏁 Mark 18 blanks Absent');
+  check(WRITES.length === 1, 'wrote before the Yes');
+  tap('✅ Yes, mark 18 Absent');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), JSON.stringify(adiCounts()));
+});
+
+test('Initials like "A" inside a name are not read as Absent', function(check) {
+  check(detectIntent_('Mark A Kiran Rao present') === null, 'present with initial A: ' + detectIntent_('Mark A Kiran Rao present'));
+  check(detectIntent_('A Kiran Rao, Bhavya Sri') === null, 'name list with initial A');
+  check(detectIntent_('Mark K John Aditya as absent') === 'absent', 'absent request missed');
+});
+
 test('Schedule: 18:45 / 19:30 IST are converted to the right instants', function(check) {
   check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'HH:mm') === '18:45', '18:45 wrong');
   check(Utilities.formatDate(istTimeToday_('19:30'), TZ, 'HH:mm') === '19:30', '19:30 wrong');

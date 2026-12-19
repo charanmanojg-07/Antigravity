@@ -150,6 +150,10 @@ function handleMessage_(cfg, message) {
     sendTodayStatus_(cfg, chatId);
     return;
   }
+  if (intent === 'absent') {
+    startAbsentCorrection_(cfg, chatId, parseNameList_(stripAbsentWords_(text)));
+    return;
+  }
 
   var absentNames = parseCommandNames_(text, /^\s*(?:mark\s+)?absent\b\s*[:\-]?\s*/i);
   if (absentNames) {
@@ -163,8 +167,8 @@ function handleMessage_(cfg, message) {
     return;
   }
 
-  // Anything else is a list of Present student names
-  var inputNames = parseNameList_(text);
+  // Anything else is a list of Present student names ("Mark X as present" works too)
+  var inputNames = parseNameList_(stripPresentWords_(text));
   if (inputNames.length === 0) {
     sendTelegramMessage_(cfg.token, chatId, 'No student names detected. Send names separated by commas or new lines.');
     return;
@@ -176,23 +180,53 @@ function handleMessage_(cfg, message) {
  * Recognises plain-English requests so they are not looked up as student names.
  *   'finish' — "mark the blanks A", "Black students mark them A", "absent all blanks"
  *              (only opens the Finish confirmation; nothing is written without Yes)
- *   'status' — "how many are blank?", "check status"
- *   null     — anything else (treated as names)
+ *   'absent' — "Mark K John Aditya as absent", "Ravi absent", "Ravi A"
+ *              (named students → A, after one Yes)
+ *   'status' — "how many are blank?", "mark up centre", "summary"
+ *   null     — anything else (Present names)
  */
+var STATUS_WORDS_RE_ = / (?:status|how many|count|counts|summary|report|check|centre|center|centers|centres|markup|mark up|overview|brief|position) /;
+
 function detectIntent_(text) {
   var raw = String(text || '');
   var t = ' ' + raw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
   // Questions always get the counts, never a write ("is it marked A or blank? check")
   if (/ (?:want to know|how many|whether|or) /.test(t) || /\?/.test(raw)) {
-    return / (?:status|how many|count|counts|summary|report|check|want to know|blank|blanks|marked|whether) /.test(t) ? 'status' : null;
+    return (STATUS_WORDS_RE_.test(t) || / (?:want to know|blank|blanks|marked|whether) /.test(t)) ? 'status' : null;
   }
-  var saysAbsent = / absent /.test(t) ||
-    (/ (?:mark|marks|marked|put|make|give) /.test(t) && /(?:^|\s)A(?=[\s.!,]|$)/.test(raw)) ||  // capital A = Absent
+  var saysPresent = / (?:present|presents) /.test(t);
+  var saysAbsent = / (?:absent|absence|absents) /.test(t) ||
+    // a lone capital A meaning Absent: at the very end ("Ravi A", "mark them A") or after as/to ("as A")
+    /(?:^|\s)A\s*(?:please|pls|now)?\s*[.!]*\s*$/.test(raw) || /\b(?:as|to)\s+A\b/.test(raw) ||
     / (?:as|to|them|mark|marks|marked|with|put|give) a (?:(?:please|pls|now|only|also) )*$/.test(t);
-  var meansTheRest = / (?:blank|blanks|black|blacks|empty|remaining|rest|unmarked|left|others|everyone|everybody|all|them) /.test(t);
-  if (saysAbsent && meansTheRest) return 'finish';
-  if (/ (?:status|how many|count|counts|summary|report|check) /.test(t)) return 'status';
+  if (saysAbsent && !saysPresent) {
+    var meansTheRest = / (?:blank|blanks|black|blacks|empty|remaining|rest|unmarked|left|others|everyone|everybody|all|them) /.test(t);
+    return meansTheRest ? 'finish' : 'absent';
+  }
+  if (STATUS_WORDS_RE_.test(t)) return 'status';
   return null;
+}
+
+/** "Mark K John Aditya as absent." → "K John Aditya" (keeps commas / new lines between names). */
+function stripAbsentWords_(text) {
+  return String(text || '')
+    .replace(/\b(?:mark|marks|marked|make|put|give|please|pls|sir|madam|now|them|him|her|student|students|is|are|was|as|to|absent|absence|absents|attendance)\b/gi, ' ')
+    .replace(/(^|\s)A(?=\s*[.!,;]*\s*$|\s*[,;\n])/g, '$1')
+    .replace(/\band\b/gi, ',')
+    .replace(/[.!:]+/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
+}
+
+/** "Mark Farhan Ali as present" → "Farhan Ali". */
+function stripPresentWords_(text) {
+  return String(text || '')
+    .replace(/^\s*(?:mark|marks|make|put)\b/i, ' ')
+    .replace(/\b(?:as|is|are)\s+(?:present|P)\b/gi, ' ')
+    .replace(/\b(?:present|presents)\b/gi, ' ')
+    .replace(/(^|\s)P(?=\s*[.!,;]*\s*$)/g, '$1')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
 }
 
 function helpText_() {
@@ -205,7 +239,9 @@ function helpText_() {
     '<b>Absent</b>\n' +
     '• Tap <b>Finish day</b> (or send /finish) when everyone present is in. ' +
     'It shows who will get <b>A</b> and waits for your Yes.\n' +
-    '• To change a student from P to A send: <code>absent: name</code> (asks first).\n' +
+    '• To mark a student absent send: <code>name absent</code> or <code>Mark name as absent</code> (asks first).\n' +
+    '• To mark an absent student present send: <code>name present</code> (or just the name).\n' +
+    '• Centre brief (P / A / blank): send <code>centre</code> or /status.\n' +
     '• To drop a name from the waiting list send: <code>remove: name</code>\n\n' +
     '<b>Commands</b>\n' +
     '/list — show today\'s waiting list again\n' +
@@ -304,7 +340,9 @@ function handleVoiceMessage_(cfg, message) {
   var spokenIntent = detectIntent_(transcript);
   if (spokenIntent) {
     sendTelegramMessage_(cfg.token, chatId, 'Heard (' + escapeHtml_(engineLabel) + '): <i>' + escapeHtml_(transcript) + '</i>');
-    if (spokenIntent === 'finish') startFinish_(cfg, chatId); else sendTodayStatus_(cfg, chatId);
+    if (spokenIntent === 'finish') startFinish_(cfg, chatId);
+    else if (spokenIntent === 'absent') startAbsentCorrection_(cfg, chatId, parseSpokenNames_(stripAbsentWords_(transcript), sheetInfo.roster));
+    else sendTodayStatus_(cfg, chatId);
     return;
   }
 
@@ -1000,8 +1038,11 @@ function startAbsentCorrection_(cfg, chatId, names) {
         st.waiting = st.waiting.filter(function(w) { return w.row !== s.row; });
         delete st.excluded[s.row];
       }
-      if (s.currentVal === 'P') toA.push({ row: s.row, name: s.name });
-      else if (!inWaiting[s.row]) notP.push(s.name + (s.currentVal ? ' (already ' + s.currentVal + ')' : ' (no mark yet)'));
+      if (s.currentVal === 'P' || s.currentVal === '') {
+        toA.push({ row: s.row, name: s.name, was: s.currentVal || 'blank' });
+      } else {
+        notP.push(s.name + ' (already ' + s.currentVal + ')');
+      }
     });
     st.ver++;
     st.absentDraft = toA.length ? { ver: st.ver, rows: toA } : null;
@@ -1016,7 +1057,7 @@ function startAbsentCorrection_(cfg, chatId, names) {
     msg += '<b>Removed from the waiting list (not written):</b> ' + out.dropped.map(escapeHtml_).join(', ') + '\n\n';
   }
   if (out.notP.length) {
-    msg += '<b>Not Present, nothing to change:</b> ' + out.notP.map(escapeHtml_).join(', ') + '\n\n';
+    msg += '<b>Nothing to change:</b> ' + out.notP.map(escapeHtml_).join(', ') + '\n\n';
   }
   if (match.ambiguous.length) msg += '<b>Which one did you mean?</b> Send the full name:\n' + match.ambiguous.join('\n') + '\n\n';
   if (match.unmatched.length) msg += '<b>Not found:</b>\n' + match.unmatched.join('\n') + '\n\n';
@@ -1025,7 +1066,7 @@ function startAbsentCorrection_(cfg, chatId, names) {
     sendTelegramMessage_(cfg.token, chatId, (msg || 'Nothing to change.').trim());
     return;
   }
-  msg += '<b>Change these from P → A?</b>\n' + out.toA.map(function(r) { return '• ' + escapeHtml_(r.name); }).join('\n');
+  msg += '<b>Mark these Absent (A)?</b>\n' + out.toA.map(function(r) { return '• ' + escapeHtml_(r.name) + ' (now ' + r.was + ')'; }).join('\n');
   var keyboard = { inline_keyboard: [[
     { text: '✅ Yes, change ' + out.toA.length + ' to A', callback_data: 'ay:' + out.ver },
     { text: 'Cancel', callback_data: 'an:' + out.ver }
@@ -1040,7 +1081,7 @@ function applyAbsentCorrection_(cfg, chatId, messageId, ver) {
     var target = {};
     st.absentDraft.rows.forEach(function(r) { target[r.row] = true; });
     var write = writeMarks_(cfg, function(student) {
-      return (target[student.row] && student.currentVal === 'P') ? 'A' : null;
+      return (target[student.row] && (student.currentVal === 'P' || student.currentVal === '')) ? 'A' : null;
     });
     if (write.error) return { error: write.error };
     st.approvedRows = (st.approvedRows || []).filter(function(r) { return !target[r]; });
@@ -1061,7 +1102,7 @@ function applyAbsentCorrection_(cfg, chatId, messageId, ver) {
   }
   var w = result.write;
   editMessageText_(cfg.token, chatId, messageId,
-    '<b>Changed P → A (' + w.changed + '):</b> ' + result.names.map(escapeHtml_).join(', ') + '\n' +
+    '<b>Marked A (' + w.changed + '):</b> ' + result.names.map(escapeHtml_).join(', ') + '\n' +
     'Totals for ' + escapeHtml_(cfg.center) + ': <b>' + w.totals.p + ' P</b> | <b>' + w.totals.a + ' A</b> | ' + w.totals.blank + ' blank');
 }
 
@@ -1141,7 +1182,12 @@ function sendTodayStatus_(cfg, chatId) {
     '• Absent (A): <b>' + c.a + '</b>\n' +
     '• Blank: <b>' + c.blank + '</b>\n' +
     '• Waiting for your approval: <b>' + st.waiting.length + '</b>' + (st.waiting.length ? ' (/list)' : '') +
-    (st.finished ? '\n• Day finished ✅' : '')
+    (st.finished ? '\n• Day finished ✅' : '') +
+    '\n\n<b>To change one student</b>, send: <code>name absent</code> or <code>name present</code>' +
+    (c.blank ? '\n<b>Blanks:</b> tap the button to mark all ' + c.blank + ' Absent (it asks once more).' : ''),
+    c.blank && !st.waiting.length
+      ? { inline_keyboard: [[{ text: '🏁 Mark ' + c.blank + ' blanks Absent', callback_data: 'fi:0' }]] }
+      : undefined
   );
 }
 

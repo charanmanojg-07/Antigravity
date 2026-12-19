@@ -66,7 +66,9 @@ Now **only you** can preview or update attendance!
 - **Approving never marks anyone absent.** Older previews say *outdated* and their buttons do nothing.
 - When everyone present is in, tap **`Finish day`** (or send `/finish`, or just type "mark the blanks A"). It shows how many students will get **`A`** (and lists the Column F = `Yes` ones). Tap **`Yes, mark N Absent`** to write it, or **`Not yet`**.
 - A student came late after Finish? Just send the name — approval flips their `A → P`.
-- Wrong `P`? Send `absent: name` — it asks before changing `P → A`.
+- Someone absent? Send `name absent` or "Mark name as absent" (typed or voice). It asks before changing `P` or blank to `A`.
+- Someone present after all? Send `name present` (or just the name) and approve.
+- Need the numbers? Send `centre` (or "mark up centre", `/status`). You get P / A / blank, plus a button to mark all blanks Absent.
 - Wrong name in the waiting list? Send `remove: name`.
 - Commands: `/list` (show waiting list again), `/status` (today's counts, or just ask "how many are blank?"), `/finish`, `/help`, `/id`.
 
