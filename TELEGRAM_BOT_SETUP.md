@@ -43,16 +43,14 @@ Runs **24/7 in Google's cloud** via Google Apps Script — your laptop and Antig
 
 Now **only you** can preview or update attendance!
 
-## Step 6 — Add the Daily 7:00 PM IST Reminder Trigger (1 min)
-1. In Apps Script left sidebar, click **Triggers (clock icon) → Add Trigger**.
-2. Set:
-   - Function: **`sendDailyReminder`**
-   - Event source: **Time-driven**
-   - Type: **Day timer**
-   - Time of day: **7pm to 8pm** *(India Standard Time)*
-3. Click **Save**.
-
-*(Optional)* Add a second trigger the same way for **`sendFinishReminder`** (e.g. **9pm to 10pm**). If any Adilabad student still has no mark, it sends the counts and a **Finish day** button. It never marks anyone absent by itself.
+## Step 6 — Install the Daily Schedule: 6:45 PM + 7:30 PM IST (1 min)
+1. In the Apps Script editor, pick **`installAttendanceSchedule`** in the function dropdown and click **Run**.
+2. Approve the Google permission popup (it needs access to manage this script's triggers).
+3. The Execution log shows what was booked for today. From now on:
+   - **6:45 PM** — `sendDailyReminder`: "send today's Present names".
+   - **7:30 PM** — `sendFinishReminder`: if anyone still has no mark, sends the counts and a **Finish day** button. It never marks anyone absent by itself.
+   - A daily `planTodayReminders` trigger (1–2 AM) books those two exact times every day. *(Apps Script's own day timers only offer 1-hour windows.)*
+4. Different times? Add Script Properties `REMINDER_TIME` / `FINISH_TIME` (e.g. `18:45`) and run `installAttendanceSchedule` again.
 
 ## Updating the Bot Code (keep the same Web App URL)
 1. Open the Apps Script project → replace all of `Code.gs` with the new [Telegram_Attendance_Bot.gs](Telegram_Attendance_Bot.gs) → **Save**.

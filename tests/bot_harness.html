@@ -20,7 +20,8 @@
 var TZ = 'Asia/Kolkata';
 function istParts(d) {
   var p = {};
-  new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
+  new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
     .formatToParts(d).forEach(function(x) { p[x.type] = x.value; });
   p.mon = new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short' }).format(d);
   return p;
@@ -31,6 +32,8 @@ var Utilities = {
     if (fmt === 'dd-MMM') return p.day + '-' + p.mon;
     if (fmt === 'd-MMM') return Number(p.day) + '-' + p.mon;
     if (fmt === 'yyyy-MM-dd') return p.year + '-' + p.month + '-' + p.day;
+    if (fmt === 'HH:mm') return p.hour + ':' + p.minute;
+    if (fmt === 'dd-MMM HH:mm') return p.day + '-' + p.mon + ' ' + p.hour + ':' + p.minute;
     throw new Error('fmt not mocked: ' + fmt);
   },
   base64Encode: function() { return ''; }
@@ -50,6 +53,25 @@ var CacheService = { getScriptCache: function() { return {
   get: function(k) { return CACHE[k] || null; }, put: function(k, v) { CACHE[k] = v; }
 }; } };
 var LockService = { getScriptLock: function() { return { tryLock: function() { return true; }, releaseLock: function() {} }; } };
+
+var TRIGGERS = [];
+var ScriptApp = {
+  getProjectTriggers: function() { return TRIGGERS.slice(); },
+  deleteTrigger: function(t) { TRIGGERS = TRIGGERS.filter(function(x) { return x !== t; }); },
+  newTrigger: function(fn) {
+    var spec = { fn: fn };
+    var b = {
+      timeBased: function() { return b; },
+      everyDays: function(n) { spec.everyDays = n; return b; },
+      atHour: function(h) { spec.atHour = h; return b; },
+      inTimezone: function(z) { spec.tz = z; return b; },
+      at: function(d) { spec.at = d; return b; },
+      create: function() { var t = { spec: spec, getHandlerFunction: function() { return fn; } }; TRIGGERS.push(t); return t; }
+    };
+    return b;
+  }
+};
+function oldTrigger(fn) { var t = { spec: { fn: fn, old: true }, getHandlerFunction: function() { return fn; } }; TRIGGERS.push(t); return t; }
 
 var GRID = [];
 var WRITES = [];
@@ -136,7 +158,7 @@ function resetAll() {
       GRID.push([n++, 'Kadapa', '11', 'Aarav Kumar', 'K-A', 'Yes', 'A', '', '']);
     }
   });
-  WRITES = []; TG = []; CACHE = {};
+  WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
   PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
 }
 
@@ -349,6 +371,37 @@ test('Two columns with today\'s date → refuses to write', function(check) {
   check(lastText().indexOf('Found 2 columns') !== -1, 'no duplicate-column error');
   check(WRITES.length === 0, 'wrote anyway');
   GRID[0][8] = TMRW;
+});
+
+test('Schedule: 18:45 / 19:30 IST are converted to the right instants', function(check) {
+  check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'HH:mm') === '18:45', '18:45 wrong');
+  check(Utilities.formatDate(istTimeToday_('19:30'), TZ, 'HH:mm') === '19:30', '19:30 wrong');
+  check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'yyyy-MM-dd') === Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), 'not today');
+  check(eq(getScheduleTimes_(), { reminder: '18:45', finish: '19:30' }), 'defaults ' + JSON.stringify(getScheduleTimes_()));
+  check(validHhmm_('7:05') === '07:05' && validHhmm_('24:00') === null && validHhmm_('abc') === null, 'HH:mm validation');
+});
+
+test('Schedule: install replaces old reminder triggers, adds daily planner, books only future times', function(check) {
+  var now = new Date();
+  var hhmm = function(ms) { return Utilities.formatDate(new Date(ms), TZ, 'HH:mm'); };
+  var later = hhmm(now.getTime() + 20 * 60000);
+  var earlier = hhmm(now.getTime() - 20 * 60000);
+  if (later < earlier) return; // test run within 20 min of midnight IST — skip
+  PROPS.REMINDER_TIME = later;
+  PROPS.FINISH_TIME = earlier;
+  oldTrigger('sendDailyReminder');      // the old 7-8pm day timer
+  oldTrigger('sendFinishReminder');
+  oldTrigger('doSomethingElse');        // unrelated trigger must survive
+  var booked = installAttendanceSchedule();
+  var fns = TRIGGERS.map(function(t) { return t.spec.fn + (t.spec.old ? '(old)' : ''); }).sort();
+  check(eq(fns, ['doSomethingElse(old)', 'planTodayReminders', 'sendDailyReminder']), 'triggers now: ' + fns.join(', '));
+  var planner = TRIGGERS.filter(function(t) { return t.spec.fn === 'planTodayReminders'; })[0];
+  check(planner && planner.spec.everyDays === 1 && planner.spec.atHour === 1 && planner.spec.tz === 'Asia/Kolkata', 'planner not daily 1am IST');
+  var rem = TRIGGERS.filter(function(t) { return t.spec.fn === 'sendDailyReminder'; })[0];
+  check(rem && Utilities.formatDate(rem.spec.at, TZ, 'HH:mm') === later, 'reminder not at ' + later);
+  check(/skipped/.test(booked.sendFinishReminder), 'past time was booked');
+  planTodayReminders(); // running the planner again must not duplicate
+  check(TRIGGERS.filter(function(t) { return t.spec.fn === 'sendDailyReminder'; }).length === 1, 'duplicate reminder triggers');
 });
 
 test('Other users are blocked', function(check) {

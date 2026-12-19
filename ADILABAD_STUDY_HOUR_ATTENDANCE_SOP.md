@@ -99,9 +99,10 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - `WEB_APP_URL`
   - `GROQ_API_KEY` *(primary voice transcription — `whisper-large-v3-turbo`)*
   - `GEMINI_API_KEY` *(fallback voice transcription — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`)*
-- **Daily Triggers:**
-  - `sendDailyReminder` → Time-driven → Day timer → `7pm to 8pm` (GMT+05:30).
-  - *(Optional)* `sendFinishReminder` → Time-driven → Day timer → e.g. `9pm to 10pm` — if any Adilabad row is still blank, sends counts + a **Finish day** button (never marks anyone by itself).
+- **Daily Schedule (exact times, IST — study hour 6:45–7:30 PM):**
+  - **6:45 PM** `sendDailyReminder` — "send today's Present names".
+  - **7:30 PM** `sendFinishReminder` — only if any Adilabad row is still blank: counts + a **Finish day** button (never marks anyone by itself).
+  - How: Apps Script day timers only offer 1-hour windows, so `installAttendanceSchedule()` (run once from the editor, approve the permission popup) creates a daily `planTodayReminders` trigger (1–2 AM IST) that books both as one-time triggers at the exact times. Change times via Script Properties `REMINDER_TIME` / `FINISH_TIME` (`HH:mm`) and run `installAttendanceSchedule` again. It also removes the old `7pm to 8pm` day-timer trigger.
 - **Capabilities:**
   - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**), in **as many messages as needed**.
   - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop), deduplicates `update_id` via `CacheService`, and serialises updates with `LockService`.

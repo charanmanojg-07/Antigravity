@@ -33,6 +33,8 @@ var DEFAULT_CENTER = 'Adilabad';
 var SHEET_GID = '1391994392';
 var TIMEZONE = 'Asia/Kolkata';
 var MAX_TOGGLE_BUTTONS = 60;
+var DEFAULT_REMINDER_TIME = '18:45'; // IST — "send today's names" reminder
+var DEFAULT_FINISH_TIME = '19:30';   // IST — "Finish day" reminder
 
 function getConfig_() {
   var props = PropertiesService.getScriptProperties();
@@ -1371,7 +1373,8 @@ function setTelegramWebhook() {
 }
 
 /**
- * Run via a daily 7:00 PM IST Time-driven Trigger in Apps Script.
+ * Daily "send today's names" reminder. Scheduled at REMINDER_TIME (default
+ * 6:45 PM IST) by installAttendanceSchedule() / planTodayReminders().
  */
 function sendDailyReminder() {
   var cfg = getConfig_();
@@ -1392,9 +1395,9 @@ function sendDailyReminder() {
 }
 
 /**
- * Optional second time-driven trigger (e.g. 9pm to 10pm IST): if today still
- * has unmarked students, sends the counts and a Finish button. It never marks
- * anyone absent by itself.
+ * Daily "Finish day" reminder at FINISH_TIME (default 7:30 PM IST): if today
+ * still has unmarked students, sends the counts and a Finish button. It never
+ * marks anyone absent by itself.
  */
 function sendFinishReminder() {
   var cfg = getConfig_();
@@ -1418,4 +1421,76 @@ function sendFinishReminder() {
     '\n\nSend any missing names first, then tap Finish. Nobody is marked absent until you confirm.',
     { inline_keyboard: [[{ text: '🏁 Finish day — mark remaining absent', callback_data: 'fi:0' }]] }
   );
+}
+
+// ---------------------------------------------------------------------------
+// Exact-time daily schedule (Apps Script day timers only offer 1-hour windows)
+// ---------------------------------------------------------------------------
+
+var SCHEDULED_FUNCTIONS_ = ['sendDailyReminder', 'sendFinishReminder'];
+
+/**
+ * RUN THIS ONCE from the Apps Script editor (and approve the permission popup).
+ * Replaces any old reminder triggers with:
+ *   - planTodayReminders every day at 1am–2am IST, which books
+ *   - sendDailyReminder at REMINDER_TIME (default 18:45 IST) and
+ *   - sendFinishReminder at FINISH_TIME (default 19:30 IST).
+ * Change the times with Script Properties REMINDER_TIME / FINISH_TIME ("HH:mm"),
+ * then run this again.
+ */
+function installAttendanceSchedule() {
+  removeTriggersFor_(SCHEDULED_FUNCTIONS_.concat(['planTodayReminders']));
+  ScriptApp.newTrigger('planTodayReminders')
+    .timeBased()
+    .everyDays(1)
+    .atHour(1)
+    .inTimezone(TIMEZONE)
+    .create();
+  var booked = planTodayReminders();
+  Logger.log('Schedule installed. Booked for today: ' + JSON.stringify(booked));
+  return booked;
+}
+
+/** Runs daily (~1am IST): books today's two one-time reminder triggers at exact times. */
+function planTodayReminders() {
+  var times = getScheduleTimes_();
+  removeTriggersFor_(SCHEDULED_FUNCTIONS_);
+  var booked = {};
+  [['sendDailyReminder', times.reminder], ['sendFinishReminder', times.finish]].forEach(function(p) {
+    var when = istTimeToday_(p[1]);
+    if (when.getTime() > new Date().getTime() + 60 * 1000) {
+      ScriptApp.newTrigger(p[0]).timeBased().at(when).create();
+      booked[p[0]] = Utilities.formatDate(when, TIMEZONE, 'dd-MMM HH:mm');
+    } else {
+      booked[p[0]] = 'skipped (time already passed today)';
+    }
+  });
+  return booked;
+}
+
+function getScheduleTimes_() {
+  var props = PropertiesService.getScriptProperties();
+  return {
+    reminder: validHhmm_(props.getProperty('REMINDER_TIME')) || DEFAULT_REMINDER_TIME,
+    finish: validHhmm_(props.getProperty('FINISH_TIME')) || DEFAULT_FINISH_TIME
+  };
+}
+
+function validHhmm_(s) {
+  var m = /^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/.exec(String(s || ''));
+  return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : null;
+}
+
+/** "HH:mm" today in India time (IST has no daylight saving, so +05:30 is fixed). */
+function istTimeToday_(hhmm) {
+  var ymd = Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+  return new Date(ymd + 'T' + hhmm + ':00+05:30');
+}
+
+function removeTriggersFor_(functionNames) {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (functionNames.indexOf(t.getHandlerFunction()) !== -1) {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
 }

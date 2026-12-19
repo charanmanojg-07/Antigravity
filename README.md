@@ -10,7 +10,7 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 - **Mandatory approval gate:** never modifies any cell until you tap **`Mark N Present`**. Approving writes **only `P`** — never `A`.
 - **Absent only on Finish:** **`Finish day`** (button or `/finish`) shows how many blank students will become **`A`** (listing the Column F = `Yes` ones) and waits for a second **Yes**. Only blank cells are filled.
 - **Corrections:** `absent: name` changes a `P` to `A` after you confirm; `remove: name` drops a name from the waiting list. Late arrivals after Finish flip `A → P` on approval.
-- **Daily 7:00 PM IST reminder:** time-driven Apps Script trigger (`sendDailyReminder`), optional Finish nudge (`sendFinishReminder`), + optional sanitized Google Chat reminder template (`send_attendance_reminder.template.ps1`).
+- **Daily schedule (exact, IST):** 6:45 PM names reminder (`sendDailyReminder`) and 7:30 PM Finish reminder (`sendFinishReminder`), installed once with `installAttendanceSchedule()`; + optional sanitized Google Chat reminder template (`send_attendance_reminder.template.ps1`).
 - **Safe & locked down:** strictly filters `Center = Adilabad`, writes contiguous spans only (never touches other centers), deduplicates Telegram `update_id` retries, returns `200 OK` via `HtmlService`, and rejects all chats except `ALLOWED_CHAT_ID`.
 
 ## Files
