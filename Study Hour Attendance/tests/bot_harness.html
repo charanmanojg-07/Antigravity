@@ -539,6 +539,85 @@ test('Other users are blocked', function(check) {
   check(WRITES.length === 0, 'wrote');
 });
 
+// ---------------------------------------------------------------- Group topic
+var GROUP = '-100777';
+function useGroup() { PROPS.GROUP_CHAT_ID = GROUP; PROPS.GROUP_TOPIC_ID = '8'; }
+function sendInGroup(t, thread, fromId) {
+  var m = { chat: { id: Number(GROUP), type: 'supergroup' }, from: { id: Number(fromId || CHAT) }, text: t };
+  if (thread) { m.message_thread_id = thread; m.is_topic_message = true; }
+  post({ message: m });
+}
+function tapInGroup(label, fromId) {
+  var btn = findButton(label);
+  if (!btn) throw new Error('No button starting with "' + label + '"');
+  post({ callback_query: { id: 'cb' + UID, data: btn.data, from: { id: Number(fromId || CHAT) },
+    message: { chat: { id: Number(GROUP), type: 'supergroup' }, message_thread_id: 8, message_id: btn.messageId, text: '' } } });
+}
+function sends() { return TG.filter(function(c) { return c.method === 'sendMessage'; }); }
+
+test('Group topic 8: names → preview in the topic → approve there marks P', function(check) {
+  useGroup();
+  sendInGroup('Aarav Kumar, Bhavya Sri', 8);
+  var s = sends();
+  check(s.length === 1, 'expected one reply, got ' + s.length);
+  check(s[0] && String(s[0].payload.chat_id) === GROUP, 'reply not sent to the group');
+  check(s[0] && s[0].payload.message_thread_id === 8, 'reply not in topic 8');
+  tapInGroup('✅ Mark 2 Present');
+  check(mark('Aarav Kumar') === 'P' && mark('Bhavya Sri') === 'P', 'not marked P from the topic button');
+});
+
+test('Group topics 4 and 6, and the General topic, are ignored completely', function(check) {
+  useGroup();
+  sendInGroup('Aarav Kumar', 4);
+  sendInGroup('/status', 6);
+  sendInGroup('Aarav Kumar');
+  check(TG.length === 0, 'bot replied outside topic 8: ' + JSON.stringify(TG));
+  check(WRITES.length === 0, 'wrote');
+});
+
+test('Someone else writing in topic 8 is ignored silently (no "Not authorized" in the group)', function(check) {
+  useGroup();
+  sendInGroup('Aarav Kumar', 8, 555);
+  check(TG.length === 0, 'bot replied to another member');
+  check(WRITES.length === 0, 'wrote');
+  sendInGroup('Aarav Kumar', 8);
+  tapInGroup('✅ Mark 1 Present', 555);
+  check(mark('Aarav Kumar') === '', 'another member\'s tap wrote to the sheet');
+});
+
+test('A group that is not set up gets no reply at all', function(check) {
+  post({ message: { chat: { id: -100999, type: 'supergroup' }, from: { id: Number(CHAT) }, text: 'Aarav Kumar' } });
+  check(TG.length === 0, 'replied in an unknown group');
+});
+
+test('Private chat and topic share one list for the day', function(check) {
+  useGroup();
+  sendText('Aarav Kumar');
+  sendInGroup('Bhavya Sri', 8);
+  var edits = TG.filter(function(c) { return c.method === 'editMessageText'; });
+  check(edits.length === 1 && String(edits[0].payload.chat_id) === CHAT, 'old private preview not retired in the private chat');
+  tapInGroup('✅ Mark 2 Present');
+  check(mark('Aarav Kumar') === 'P' && mark('Bhavya Sri') === 'P', 'shared list not approved together');
+});
+
+test('"/status@John07071999_bot" in the topic gives the brief in the topic', function(check) {
+  useGroup();
+  sendInGroup('/status@John07071999_bot', 8);
+  var s = sends();
+  check(s.length === 1 && s[0].payload.message_thread_id === 8, 'no reply in topic');
+  check(s[0] && /Blank/.test(s[0].payload.text), 'not the status brief');
+});
+
+test('Reminders go to topic 8 when the group is set up, else to the private chat', function(check) {
+  sendDailyReminder();
+  check(String(sends()[0].payload.chat_id) === CHAT, 'private reminder lost');
+  TG = [];
+  useGroup();
+  sendDailyReminder();
+  var s = sends();
+  check(String(s[0].payload.chat_id) === GROUP && s[0].payload.message_thread_id === 8, 'reminder not in topic 8');
+});
+
 // ---------------------------------------------------------------- Report
 var failed = results.filter(function(r) { return r.fails.length; });
 document.getElementById('summary').innerHTML =

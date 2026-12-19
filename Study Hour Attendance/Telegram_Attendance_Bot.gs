@@ -12,6 +12,12 @@
  *     SPREADSHEET_ID      (optional) Defaults to Daily Absentee Remarks_APTS Sheet
  *     SHEET_NAME          (optional) Defaults to "Study Hour attendance"
  *     CENTER_FILTER       (optional) Defaults to "Adilabad"
+ *     GROUP_CHAT_ID       (optional) Telegram group (with Topics) the bot also works in
+ *     GROUP_TOPIC_ID      (optional) The one topic (message_thread_id) it listens to there.
+ *                         Only ALLOWED_CHAT_ID's own messages in that topic are read;
+ *                         every other topic and member is ignored without a reply.
+ *                         Private chat keeps working; both share one list per day,
+ *                         and the 6:45 / 7:30 PM reminders go to the topic.
  *
  * How a day works (one running list per day):
  *   1. Every text message or voice note ADDS its names to today's waiting list.
@@ -36,11 +42,22 @@ var MAX_TOGGLE_BUTTONS = 60;
 var DEFAULT_REMINDER_TIME = '18:45'; // IST — "send today's names" reminder
 var DEFAULT_FINISH_TIME = '19:30';   // IST — "Finish day" reminder
 
+// Set by getConfig_(): lets the send/state helpers below know the group topic
+// without threading cfg through every call.
+var ROUTE_ = { ownerId: '', groupChatId: '', topicId: '' };
+
 function getConfig_() {
   var props = PropertiesService.getScriptProperties();
+  ROUTE_ = {
+    ownerId: (props.getProperty('ALLOWED_CHAT_ID') || '').trim(),
+    groupChatId: (props.getProperty('GROUP_CHAT_ID') || '').trim(),
+    topicId: (props.getProperty('GROUP_TOPIC_ID') || '').trim()
+  };
   return {
     token: (props.getProperty('TELEGRAM_BOT_TOKEN') || '').trim(),
-    allowedChatId: (props.getProperty('ALLOWED_CHAT_ID') || '').trim(),
+    allowedChatId: ROUTE_.ownerId,
+    groupChatId: ROUTE_.groupChatId,
+    groupTopicId: ROUTE_.topicId,
     geminiApiKey: (props.getProperty('GEMINI_API_KEY') || '').trim(),
     groqApiKey: (props.getProperty('GROQ_API_KEY') || '').trim(),
     webhookSecret: (props.getProperty('WEBHOOK_SECRET') || '').trim(),
@@ -49,6 +66,37 @@ function getConfig_() {
     sheetName: (props.getProperty('SHEET_NAME') || DEFAULT_SHEET_NAME).trim(),
     center: (props.getProperty('CENTER_FILTER') || DEFAULT_CENTER).trim()
   };
+}
+
+/**
+ * Where an update came from:
+ *   'private' — the owner's own chat with the bot
+ *   'topic'   — the owner, inside the attendance topic of the group
+ *   'ignore'  — any other group, topic or member (no reply, nothing written)
+ *   'other'   — someone else's private chat (gets "Not authorized")
+ */
+function updateSource_(cfg, chat, threadId, fromId) {
+  var chatId = String(chat && chat.id);
+  if (cfg.groupChatId && chatId === cfg.groupChatId) {
+    var inTopic = !!cfg.groupTopicId && String(threadId || '') === cfg.groupTopicId;
+    var fromOwner = !!cfg.allowedChatId && String(fromId || '') === cfg.allowedChatId;
+    return (inTopic && fromOwner) ? 'topic' : 'ignore';
+  }
+  if (chat && chat.type && chat.type !== 'private') return 'ignore';
+  if (cfg.allowedChatId && chatId === cfg.allowedChatId) return 'private';
+  return 'other';
+}
+
+/** Group topic and private chat share one list per day, kept under the owner's ID. */
+function stateOwner_(chatId) {
+  chatId = String(chatId);
+  if (ROUTE_.groupChatId && chatId === ROUTE_.groupChatId && ROUTE_.ownerId) return ROUTE_.ownerId;
+  return chatId;
+}
+
+/** Where reminders go: the attendance topic if the group is set up, else the private chat. */
+function homeChatId_(cfg) {
+  return (cfg.groupChatId && cfg.groupTopicId) ? cfg.groupChatId : cfg.allowedChatId;
 }
 
 function doGet() {
@@ -104,21 +152,25 @@ function doPost(e) {
 
 function handleMessage_(cfg, message) {
   var chatId = String(message.chat.id);
-  var text = String(message.text || '').trim();
+  // In groups Telegram may send "/status@BotName"
+  var text = String(message.text || '').trim().replace(/^(\/[a-z]+)@\w+/i, '$1');
+  var source = updateSource_(cfg, message.chat, message.message_thread_id, message.from && message.from.id);
+  if (source === 'ignore') return;
 
   // Always let the user discover their own chat ID during initial setup
   if (text === '/id' || (!cfg.allowedChatId && text === '/start')) {
     sendTelegramMessage_(
       cfg.token,
       chatId,
-      'Your Telegram chat ID is: <code>' + chatId + '</code>\n\n' +
+      'Your Telegram chat ID is: <code>' + chatId + '</code>' +
+      (source === 'topic' ? ' (topic <code>' + message.message_thread_id + '</code>)' : '') + '\n\n' +
       'Save it in Apps Script → Project Settings → Script Properties as <b>ALLOWED_CHAT_ID</b>.'
     );
     return;
   }
 
-  // Strictly block everyone except ALLOWED_CHAT_ID
-  if (!cfg.allowedChatId || chatId !== cfg.allowedChatId) {
+  // Strictly block everyone except ALLOWED_CHAT_ID (private chat or the attendance topic)
+  if (source !== 'private' && source !== 'topic') {
     sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
     return;
   }
@@ -254,7 +306,9 @@ function helpText_() {
 
 function handleVoiceMessage_(cfg, message) {
   var chatId = String(message.chat.id);
-  if (!cfg.allowedChatId || chatId !== cfg.allowedChatId) {
+  var source = updateSource_(cfg, message.chat, message.message_thread_id, message.from && message.from.id);
+  if (source === 'ignore') return;
+  if (source !== 'private' && source !== 'topic') {
     sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
     return;
   }
@@ -504,7 +558,7 @@ function todayKey_() {
 }
 
 function stateKey_(chatId) {
-  return 'DAY_' + chatId + '_' + todayKey_();
+  return 'DAY_' + stateOwner_(chatId) + '_' + todayKey_();
 }
 
 function newState_() {
@@ -541,7 +595,7 @@ function cleanupOldStates_(chatId) {
   var props = PropertiesService.getScriptProperties();
   var keep = stateKey_(chatId);
   props.getKeys().forEach(function(k) {
-    if ((k.indexOf('DAY_') === 0 && k !== keep && k.indexOf('DAY_' + chatId + '_') === 0) ||
+    if ((k.indexOf('DAY_') === 0 && k !== keep && k.indexOf('DAY_' + stateOwner_(chatId) + '_') === 0) ||
         k.indexOf('PENDING_DRAFT_') === 0) {
       props.deleteProperty(k);
     }
@@ -572,7 +626,7 @@ function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLab
   }
 
   var match = matchNames_(inputNames, info.roster);
-  var oldMsgId = null;
+  var oldMsgId = null, oldChat = chatId;
   var state = withLock_(function() {
     cleanupOldStates_(chatId);
     var st = loadState_(chatId);
@@ -616,13 +670,14 @@ function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLab
     st.finishVer = null;
     st.ver++;
     oldMsgId = st.previewMsgId;
+    oldChat = st.previewChat || chatId;
     st.previewMsgId = null;
     saveState_(chatId, st);
     return st;
   });
 
   if (oldMsgId) {
-    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+    editMessageText_(cfg.token, oldChat, oldMsgId, '⤵️ This list was updated — use the newest message below.');
   }
   sendPreview_(cfg, chatId, state);
 }
@@ -640,6 +695,7 @@ function sendPreview_(cfg, chatId, state) {
       var st = loadState_(chatId);
       if (st.ver === state.ver) {
         st.previewMsgId = msgId;
+        st.previewChat = String(chatId);
         saveState_(chatId, st);
       }
     });
@@ -696,7 +752,7 @@ function resendWaitingList_(cfg, chatId) {
     sendTelegramMessage_(cfg.token, chatId, info.error);
     return;
   }
-  var oldMsgId = null;
+  var oldMsgId = null, oldChat = chatId;
   var state = withLock_(function() {
     var st = loadState_(chatId);
     st.notes = [];
@@ -705,12 +761,13 @@ function resendWaitingList_(cfg, chatId) {
     st.colLetter = colToLetter_(info.colIndex);
     st.ver++;
     oldMsgId = st.previewMsgId;
+    oldChat = st.previewChat || chatId;
     st.previewMsgId = null;
     saveState_(chatId, st);
     return st;
   });
   if (oldMsgId) {
-    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+    editMessageText_(cfg.token, oldChat, oldMsgId, '⤵️ This list was updated — use the newest message below.');
   }
   sendPreview_(cfg, chatId, state);
 }
@@ -722,7 +779,7 @@ function removeFromWaiting_(cfg, chatId, names) {
     return;
   }
   var removed = [];
-  var oldMsgId = null;
+  var oldMsgId = null, oldChat = chatId;
   var state = withLock_(function() {
     var st = loadState_(chatId);
     var waitingRoster = st.waiting.map(function(w) {
@@ -746,12 +803,13 @@ function removeFromWaiting_(cfg, chatId, names) {
     st.colLetter = colToLetter_(info.colIndex);
     st.ver++;
     oldMsgId = st.previewMsgId;
+    oldChat = st.previewChat || chatId;
     st.previewMsgId = null;
     saveState_(chatId, st);
     return st;
   });
   if (oldMsgId) {
-    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+    editMessageText_(cfg.token, oldChat, oldMsgId, '⤵️ This list was updated — use the newest message below.');
   }
   sendPreview_(cfg, chatId, state);
 }
@@ -765,7 +823,8 @@ function handleCallback_(cfg, cb) {
   var messageId = cb.message.message_id;
   var data = String(cb.data || '');
 
-  if (!cfg.allowedChatId || chatId !== cfg.allowedChatId) {
+  var source = updateSource_(cfg, cb.message.chat, cb.message.message_thread_id, cb.from && cb.from.id);
+  if (source !== 'private' && source !== 'topic') {
     answerCallback_(cfg.token, cb.id, 'Not authorized.');
     return;
   }
@@ -1443,6 +1502,9 @@ function sendTelegramMessage_(token, chatId, htmlText, replyMarkup) {
     disable_web_page_preview: true
   };
   if (replyMarkup) payload.reply_markup = replyMarkup;
+  if (ROUTE_.groupChatId && ROUTE_.topicId && String(chatId) === ROUTE_.groupChatId) {
+    payload.message_thread_id = Number(ROUTE_.topicId); // keep replies inside the attendance topic
+  }
   return tgApi_(token, 'sendMessage', payload);
 }
 
@@ -1493,7 +1555,7 @@ function sendDailyReminder() {
   var sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.spreadsheetId + '/edit?gid=' + SHEET_GID + '#gid=' + SHEET_GID;
   sendTelegramMessage_(
     cfg.token,
-    cfg.allowedChatId,
+    homeChatId_(cfg),
     '<b>Adilabad Study Hour Attendance — ' + todayLabel + '</b>\n\n' +
     'Send today\'s <b>Present</b> student names — text or voice, in as many messages as you like. ' +
     'Each message is added to one list for today.\n' +
@@ -1514,7 +1576,7 @@ function sendFinishReminder() {
   }
   var info = loadCenterRoster_(cfg);
   if (info.error) {
-    sendTelegramMessage_(cfg.token, cfg.allowedChatId, info.error);
+    sendTelegramMessage_(cfg.token, homeChatId_(cfg), info.error);
     return;
   }
   var c = countMarks_(info.roster);
@@ -1522,7 +1584,7 @@ function sendFinishReminder() {
   var st = loadState_(cfg.allowedChatId);
   sendTelegramMessage_(
     cfg.token,
-    cfg.allowedChatId,
+    homeChatId_(cfg),
     '<b>Attendance not finished — ' + escapeHtml_(info.dateLabel) + '</b>\n' +
     c.p + ' P | ' + c.a + ' A | <b>' + c.blank + ' blank</b>' +
     (st.waiting.length ? '\n' + st.waiting.length + ' name(s) still waiting for approval (/list).' : '') +
