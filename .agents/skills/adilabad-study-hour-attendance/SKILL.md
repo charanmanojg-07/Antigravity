@@ -56,7 +56,7 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
   - Returns **`200 OK`** via `HtmlService` (fixes Telegram's `302 Found` retry loop) + `update_id` deduplication via `CacheService`.
   - **Running list per day:** each text/voice message adds to today's waiting list; the preview has a ✅/⬜ button per student plus **Mark N Present** / **Clear list**; older previews go stale. **Finish day** (button or `/finish`) is the only step that writes `A` (blank cells only, after **Yes**). `absent: name` → confirmed `P → A`; `remove: name` → drops from the waiting list.
   - Required Script Property key names (values stay ONLY in Apps Script Script Properties, never in Git): `ALLOWED_CHAT_ID`, `TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, `GEMINI_API_KEY`.
-  - Daily triggers: `sendDailyReminder` (`Time-driven` → `Day timer` → `7pm to 8pm` GMT+05:30); optional `sendFinishReminder` (e.g. `9pm to 10pm`) nudges with a Finish button if rows are still blank.
+  - Daily schedule (exact, IST): **6:45 PM** `sendDailyReminder`, **7:30 PM** `sendFinishReminder` (Finish button, only if rows are still blank). Installed once with `installAttendanceSchedule()`; a daily `planTodayReminders` trigger (1–2 AM) books both as one-time triggers. Times come from Script Properties `REMINDER_TIME` / `FINISH_TIME`.
   - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`.
   - Offline tests: `tests/build_harness.ps1` → open `tests/.built/harness.html`.
 
