@@ -37,7 +37,7 @@
 ---
 
 ## 3. Daily Attendance Marking Rules (`Study Hour attendance`)
-Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) — never scrape Google Sheets URLs.
+Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in Antigravity, or the **Google Sheets connector** in Claude Code (the `gsheets` CLI is not installed there) — never scrape Google Sheets URLs.
 
 1. **Date Column Selection:**
    - Locate today's column header matching the local `Asia/Kolkata` date (`dd-MMM`, e.g., `19-Dec`).

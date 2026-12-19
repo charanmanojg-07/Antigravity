@@ -1,6 +1,6 @@
 # Student Attendance Automation (Adilabad Study Hour)
 
-Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study Hour attendance** (`Center = Adilabad`), with optional **Gemini voice note transcription**, fuzzy student-name matching, **Column F (`Yes`) priority**, and a mandatory **Approve & Update** button gate before any cell is modified.
+Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study Hour attendance** (`Center = Adilabad`), with optional **voice note transcription (Groq primary, Gemini fallback)**, fuzzy student-name matching, **Column F (`Yes`) priority**, and a mandatory **Approve & Update** button gate before any cell is modified.
 
 ## Features
 - **24/7 cloud execution:** runs on Google Apps Script — laptop does not need to stay on.
@@ -17,7 +17,7 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 | File | Purpose |
 |---|---|
 | `Telegram_Attendance_Bot.gs` | Main Google Apps Script bot code (paste into `Code.gs`) |
-| `TELEGRAM_BOT_SETUP.md` | Step-by-step setup guide (including voice notes via `GEMINI_API_KEY`) |
+| `TELEGRAM_BOT_SETUP.md` | Step-by-step setup guide (including voice notes via `GROQ_API_KEY` and/or `GEMINI_API_KEY`) |
 | `ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md` | Full operational SOP (WhatsApp Desktop rule, sheet layout, matching & approval rules) |
 | `send_attendance_reminder.template.ps1` | Optional Google Chat webhook reminder script template (env-var based) |
 | `.env.example` | Reference list of Script Properties / environment variables (placeholders only) |
@@ -26,5 +26,5 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 See [TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) for the complete 6-step guide.
 
 ## Security & Secret Safety
-- **Zero secrets committed:** `TELEGRAM_BOT_TOKEN`, `ALLOWED_CHAT_ID`, `WEBHOOK_SECRET`, `WEB_APP_URL`, and `GEMINI_API_KEY` live exclusively inside **Apps Script → Project Settings → Script Properties**.
+- **Zero secrets committed:** `TELEGRAM_BOT_TOKEN`, `ALLOWED_CHAT_ID`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, and `GEMINI_API_KEY` live exclusively inside **Apps Script → Project Settings → Script Properties**.
 - **Zero student PII:** no CSV exports, names lists, or screenshots are stored in this repository.
