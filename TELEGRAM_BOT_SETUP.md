@@ -64,11 +64,11 @@ Now **only you** can preview or update attendance!
   - tap a name to untick it (⬜) if that student should not be marked,
   - tap **`Mark N Present`** to write **`P`** for the ticked names, or **`Clear list`** to drop them all.
 - **Approving never marks anyone absent.** Older previews say *outdated* and their buttons do nothing.
-- When everyone present is in, tap **`Finish day`** (or send `/finish`). It shows how many students will get **`A`** (and lists the Column F = `Yes` ones). Tap **`Yes, mark N Absent`** to write it, or **`Not yet`**.
+- When everyone present is in, tap **`Finish day`** (or send `/finish`, or just type "mark the blanks A"). It shows how many students will get **`A`** (and lists the Column F = `Yes` ones). Tap **`Yes, mark N Absent`** to write it, or **`Not yet`**.
 - A student came late after Finish? Just send the name — approval flips their `A → P`.
 - Wrong `P`? Send `absent: name` — it asks before changing `P → A`.
 - Wrong name in the waiting list? Send `remove: name`.
-- Commands: `/list` (show waiting list again), `/status` (today's counts), `/finish`, `/help`, `/id`.
+- Commands: `/list` (show waiting list again), `/status` (today's counts, or just ask "how many are blank?"), `/finish`, `/help`, `/id`.
 
 ## Optional: Voice Notes (Dual-Engine: Groq Primary + Gemini Automatic Fallback!)
 1. Get free API keys (add **either or both**):

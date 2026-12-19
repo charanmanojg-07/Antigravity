@@ -110,10 +110,11 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop), deduplicates `update_id` via `CacheService`, and serialises updates with `LockService`.
   - **Running list per day** (Script Property `DAY_<chatId>_<yyyy-MM-dd>`): every message adds to the waiting list; the preview shows all waiting names with a ✅/⬜ tick button each, plus **Mark N Present** / **Clear list**. Older previews are marked outdated and their buttons do nothing.
   - **Mark N Present** writes only `P` (blank/`A` → `P`), never `A`, and re-reads today's column at the moment of writing.
-  - **Finish day** (button or `/finish`) is the only step that writes `A`: it lists the Column F = `Yes` students who would become `A`, waits for **Yes, mark N Absent**, and fills only blank cells. Blocked while names are still waiting.
+  - **Finish day** (button, `/finish`, or plain text like "mark the blanks A" / "absent all blanks") is the only step that writes `A`: it lists the Column F = `Yes` students who would become `A`, waits for **Yes, mark N Absent**, and fills only blank cells. Blocked while names are still waiting.
   - **`absent: name`** (text, or a voice note starting with "absent") previews a `P → A` change and waits for **Yes**. **`remove: name`** drops a name from the waiting list without writing.
   - Refuses to write if two columns carry today's date.
-  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`.
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`. Questions such as "how many are blank?" or "…marked A or blank, check" get the `/status` counts (never a write).
+  - Voice notes go to Groq as `.ogg`. Telegram names them `.oga`, which made Groq reject every voice note with HTTP 400 (fixed 19-Dec-2026, Version 9). Gemini is retried once on 429/500/503, and errors now show the service's own reason.
 - **Offline tests:** `tests/bot_harness.html` (fake sheet + fake Telegram, made-up names). Build with `tests/build_harness.ps1`, then open `tests/.built/harness.html` in a browser.
 - **Standalone GitHub Repo:** `https://github.com/charanmanojg-07/student-attendance-automation` (local folder: `D:\Vedantu work flow\student-attendance-automation`).
 

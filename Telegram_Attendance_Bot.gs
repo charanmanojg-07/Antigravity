@@ -140,6 +140,17 @@ function handleMessage_(cfg, message) {
     return;
   }
 
+  // Plain-English requests ("mark the blanks A", "how many are blank?")
+  var intent = detectIntent_(text);
+  if (intent === 'finish') {
+    startFinish_(cfg, chatId);
+    return;
+  }
+  if (intent === 'status') {
+    sendTodayStatus_(cfg, chatId);
+    return;
+  }
+
   var absentNames = parseCommandNames_(text, /^\s*(?:mark\s+)?absent\b\s*[:\-]?\s*/i);
   if (absentNames) {
     startAbsentCorrection_(cfg, chatId, absentNames);
@@ -161,6 +172,29 @@ function handleMessage_(cfg, message) {
   addNamesAndPreview_(cfg, chatId, inputNames, null, null);
 }
 
+/**
+ * Recognises plain-English requests so they are not looked up as student names.
+ *   'finish' — "mark the blanks A", "Black students mark them A", "absent all blanks"
+ *              (only opens the Finish confirmation; nothing is written without Yes)
+ *   'status' — "how many are blank?", "check status"
+ *   null     — anything else (treated as names)
+ */
+function detectIntent_(text) {
+  var raw = String(text || '');
+  var t = ' ' + raw.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  // Questions always get the counts, never a write ("is it marked A or blank? check")
+  if (/ (?:want to know|how many|whether|or) /.test(t) || /\?/.test(raw)) {
+    return / (?:status|how many|count|counts|summary|report|check|want to know|blank|blanks|marked|whether) /.test(t) ? 'status' : null;
+  }
+  var saysAbsent = / absent /.test(t) ||
+    (/ (?:mark|marks|marked|put|make|give) /.test(t) && /(?:^|\s)A(?=[\s.!,]|$)/.test(raw)) ||  // capital A = Absent
+    / (?:as|to|them|mark|marks|marked|with|put|give) a (?:(?:please|pls|now|only|also) )*$/.test(t);
+  var meansTheRest = / (?:blank|blanks|black|blacks|empty|remaining|rest|unmarked|left|others|everyone|everybody|all|them) /.test(t);
+  if (saysAbsent && meansTheRest) return 'finish';
+  if (/ (?:status|how many|count|counts|summary|report|check) /.test(t)) return 'status';
+  return null;
+}
+
 function helpText_() {
   return '<b>Adilabad Study Hour Attendance Bot</b>\n\n' +
     '<b>Adding Present students</b>\n' +
@@ -177,6 +211,7 @@ function helpText_() {
     '/list — show today\'s waiting list again\n' +
     '/status — today\'s P / A / blank counts\n' +
     '/finish — mark remaining students absent (asks first)\n' +
+    '   (or just type "mark the blanks A")\n' +
     '/id — show your chat ID\n\n' +
     'Voice notes: Groq first, Gemini as backup.';
 }
@@ -221,6 +256,7 @@ function handleVoiceMessage_(cfg, message) {
   }
   var filePath = fileMeta.result.file_path;
   var ext = filePath.split('.').pop() || 'ogg';
+  if (ext === 'oga') ext = 'ogg'; // Telegram voice notes are OGG/Opus saved as .oga; Groq only accepts .ogg
   var dlUrl = 'https://api.telegram.org/file/bot' + cfg.token + '/' + filePath;
   var audioBlob = UrlFetchApp.fetch(dlUrl, { muteHttpExceptions: true }).getBlob().setName('voice.' + ext);
   var audioB64 = Utilities.base64Encode(audioBlob.getBytes());
@@ -265,6 +301,13 @@ function handleVoiceMessage_(cfg, message) {
     return;
   }
 
+  var spokenIntent = detectIntent_(transcript);
+  if (spokenIntent) {
+    sendTelegramMessage_(cfg.token, chatId, 'Heard (' + escapeHtml_(engineLabel) + '): <i>' + escapeHtml_(transcript) + '</i>');
+    if (spokenIntent === 'finish') startFinish_(cfg, chatId); else sendTodayStatus_(cfg, chatId);
+    return;
+  }
+
   // A voice note that starts with "absent ..." is a P → A correction request
   if (/^\s*(?:mark\s+)?absent\b/i.test(transcript)) {
     var spokenAbsent = parseSpokenNames_(transcript.replace(/^\s*(?:mark\s+)?absent\b\s*[:\-,]?\s*/i, ''), sheetInfo.roster);
@@ -305,11 +348,24 @@ function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
   var text = res.getContentText();
   if (code >= 400) {
     Logger.log('Groq transcribe error (' + code + '): ' + text);
-    throw new Error('Groq failed (HTTP ' + code + '). Check GROQ_API_KEY.');
+    throw new Error('Groq failed (HTTP ' + code + '): ' + apiErrorDetail_(text));
   }
 
   var json = JSON.parse(text);
   return String(json.text || '').trim();
+}
+
+/** Short, safe reason from an API error body (no keys are ever in these bodies). */
+function apiErrorDetail_(body) {
+  var msg = '';
+  try {
+    var j = JSON.parse(body);
+    msg = (j.error && (j.error.message || j.error)) || j.message || '';
+  } catch (e) {
+    msg = body;
+  }
+  msg = String(msg || 'no details').replace(/\s+/g, ' ').trim();
+  return msg.length > 160 ? msg.slice(0, 160) + '…' : msg;
 }
 
 function transcribeVoiceWithGemini_(apiKey, audioB64, mimeType, customVocab) {
@@ -331,7 +387,7 @@ function transcribeVoiceWithGemini_(apiKey, audioB64, mimeType, customVocab) {
     }
   };
 
-  var res = UrlFetchApp.fetch(url, {
+  var request = {
     method: 'post',
     contentType: 'application/json',
     headers: {
@@ -340,13 +396,19 @@ function transcribeVoiceWithGemini_(apiKey, audioB64, mimeType, customVocab) {
     },
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
-  });
-
+  };
+  var res = UrlFetchApp.fetch(url, request);
   var code = res.getResponseCode();
+  if (code === 429 || code === 500 || code === 503) { // busy / temporary — try once more
+    Utilities.sleep(3000);
+    res = UrlFetchApp.fetch(url, request);
+    code = res.getResponseCode();
+  }
+
   var text = res.getContentText();
   if (code >= 400) {
     Logger.log('Gemini transcribe error (' + code + '): ' + text);
-    throw new Error('Transcription failed (HTTP ' + code + '). Check GEMINI_API_KEY.');
+    throw new Error('Gemini failed (HTTP ' + code + '): ' + apiErrorDetail_(text));
   }
 
   var json = JSON.parse(text);

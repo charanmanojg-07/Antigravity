@@ -36,6 +36,7 @@ var Utilities = {
     if (fmt === 'dd-MMM HH:mm') return p.day + '-' + p.mon + ' ' + p.hour + ':' + p.minute;
     throw new Error('fmt not mocked: ' + fmt);
   },
+  sleep: function() {},
   base64Encode: function() { return ''; }
 };
 var Logger = { log: function(m) { console.log(m); } };
@@ -106,10 +107,21 @@ var SpreadsheetApp = { openById: function() { return {
 var TG = [];        // every Telegram API call {method, payload}
 var NEXT_MSG = 100;
 var GROQ_TEXT = '';
+var LAST_BLOB_NAME = '';
+var LAST_BLOB_TYPE = '';
+var GROQ_FAIL = null;     // e.g. {code: 400, body: '...'}
+var GEMINI_CODES = [];    // response codes to return, in order (then 200)
+var GEMINI_CALLS = 0;
 var UrlFetchApp = { fetch: function(url, opts) {
   var body = '{"ok":true}';
+  var code = 200;
   if (url.indexOf('api.groq.com') !== -1) {
-    body = JSON.stringify({ text: GROQ_TEXT });
+    if (GROQ_FAIL) { code = GROQ_FAIL.code; body = GROQ_FAIL.body; }
+    else body = JSON.stringify({ text: GROQ_TEXT });
+  } else if (url.indexOf('generativelanguage.googleapis.com') !== -1) {
+    GEMINI_CALLS++;
+    code = GEMINI_CODES.length ? GEMINI_CODES.shift() : 200;
+    body = code === 200 ? JSON.stringify({ output_text: GROQ_TEXT }) : '{"error":{"message":"The model is overloaded."}}';
   } else if (url.indexOf('/file/bot') !== -1) {
     body = '';
   } else {
@@ -120,9 +132,13 @@ var UrlFetchApp = { fetch: function(url, opts) {
     if (method === 'getFile') body = JSON.stringify({ ok: true, result: { file_path: 'voice/file_1.oga' } });
   }
   return {
-    getResponseCode: function() { return 200; },
+    getResponseCode: function() { return code; },
     getContentText: function() { return body; },
-    getBlob: function() { return { setName: function() { return this; }, getBytes: function() { return []; } }; }
+    getBlob: function() { return {
+      setName: function(n) { LAST_BLOB_NAME = n; return this; },
+      setContentType: function(t) { LAST_BLOB_TYPE = t; return this; },
+      getBytes: function() { return []; }
+    }; }
   };
 } };
 </script>
@@ -159,6 +175,7 @@ function resetAll() {
     }
   });
   WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
+  GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
   PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
 }
 
@@ -371,6 +388,64 @@ test('Two columns with today\'s date → refuses to write', function(check) {
   check(lastText().indexOf('Found 2 columns') !== -1, 'no duplicate-column error');
   check(WRITES.length === 0, 'wrote anyway');
   GRID[0][8] = TMRW;
+});
+
+test('Typed "Black students mark them A" asks to Finish, then marks only blanks A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  sendText('Black  students mark them A');
+  check(WRITES.length === 1, 'wrote without the Yes');
+  check(findButton('✅ Yes, mark 18 Absent') !== null, 'no Finish confirmation, last message: ' + lastText().slice(0, 120));
+  tap('✅ Yes, mark 18 Absent');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), 'counts ' + JSON.stringify(adiCounts()));
+  check(mark('Aarav Kumar') === 'P', 'P was overwritten');
+});
+
+test('Other ways of saying "mark the blanks absent" all go to Finish', function(check) {
+  ['Marks them A', 'mark all blanks as absent', 'absent all blanks', 'Mark remaining students A', 'mark empty ones to A'].forEach(function(t) {
+    TG = [];
+    sendText(t);
+    check(findButton('✅ Yes, mark') !== null, '"' + t + '" did not ask to Finish; got: ' + lastText().slice(0, 80));
+    var no = findButton('Not yet'); if (no) tapData(no.data, no.messageId);
+  });
+  check(WRITES.length === 0, 'something was written');
+});
+
+test('Typed question about counts gets the status, not a name lookup', function(check) {
+  sendText('I want to know 174 students attendence is marked A or they are blank check');
+  check(lastText().indexOf('Blank: <b>20</b>') !== -1, 'no status reply; got: ' + lastText().slice(0, 120));
+  check(findButton('✅ Yes, mark') === null && findButton('✅ Mark') === null, 'showed a Finish/approve button');
+  check(WRITES.length === 0, 'wrote something');
+});
+
+test('Names and "absent: name" still work as before', function(check) {
+  sendText('Aarav Kumar, Kiran Rao');
+  check(findButton('✅ Mark 2 Present') !== null, 'names not previewed');
+  tap('✅ Mark 2 Present');
+  sendText('absent: Kiran Rao');
+  check(findButton('✅ Yes, mark') === null || lastText().indexOf('Kiran') !== -1, 'absent: went to Finish');
+  check(lastText().indexOf('Kiran Rao') !== -1, 'absent correction did not name the student');
+});
+
+test('Voice note is sent to Groq as .ogg (Telegram saves .oga, which Groq rejects)', function(check) {
+  sendVoice('Aarav Kumar');
+  check(/\.ogg$/.test(LAST_BLOB_NAME), 'blob name was ' + LAST_BLOB_NAME);
+  check(findButton('✅ Mark 1 Present') !== null, 'voice names not previewed');
+});
+
+test('Groq down + Gemini busy once: Gemini is retried and the names still arrive', function(check) {
+  PROPS.GEMINI_API_KEY = 'test-gemini';
+  GROQ_FAIL = { code: 400, body: '{"error":{"message":"file must be one of the following types"}}' };
+  GEMINI_CODES = [503];
+  sendVoice('Aarav Kumar');
+  check(GEMINI_CALLS === 2, 'Gemini calls: ' + GEMINI_CALLS);
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview after retry; got: ' + lastText().slice(0, 120));
+});
+
+test('Spoken "mark all the blanks absent" goes to Finish', function(check) {
+  sendVoice('Mark all the blanks absent.');
+  check(findButton('✅ Yes, mark 20 Absent') !== null, 'no Finish confirmation; got: ' + lastText().slice(0, 120));
+  check(WRITES.length === 0, 'wrote without Yes');
 });
 
 test('Schedule: 18:45 / 19:30 IST are converted to the right instants', function(check) {
