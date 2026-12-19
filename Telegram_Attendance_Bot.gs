@@ -5,8 +5,8 @@
  *   Project Settings -> Script Properties:
  *     TELEGRAM_BOT_TOKEN  (required) Token from @BotFather
  *     ALLOWED_CHAT_ID     (required after /id) Your numeric Telegram chat ID
- *     GEMINI_API_KEY      (optional, for voice notes - primary) Free key from aistudio.google.com
- *     GROQ_API_KEY        (optional, for voice notes - fast fallback) Free key from console.groq.com
+ *     GROQ_API_KEY        (optional, for voice notes - primary) Free key from console.groq.com
+ *     GEMINI_API_KEY      (optional, for voice notes - fallback) Free key from aistudio.google.com
  *     WEBHOOK_SECRET      (optional, recommended) Any random text you choose
  *     WEB_APP_URL         (optional, for setTelegramWebhook()) Your /exec URL
  *     SPREADSHEET_ID      (optional) Defaults to Daily Absentee Remarks_APTS Sheet
@@ -192,28 +192,28 @@ function handleVoiceMessage_(cfg, message) {
 
   var transcript = '';
   var engineLabel = '';
-  var geminiError = null;
+  var groqError = null;
 
-  // Primary: Gemini Transcribe 1 (best accuracy via custom_vocabulary for all 197 names)
-  if (cfg.geminiApiKey) {
+  // Primary: Groq Whisper-large-v3-turbo (blazing fast)
+  if (cfg.groqApiKey) {
     try {
-      transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
-      if (transcript) engineLabel = 'Gemini';
+      transcript = transcribeVoiceWithGroq_(cfg.groqApiKey, audioBlob, groqPrompt);
+      if (transcript) engineLabel = 'Groq';
     } catch (err) {
-      geminiError = String(err.message || err);
-      Logger.log('Gemini failed, trying Groq fallback: ' + geminiError);
+      groqError = String(err.message || err);
+      Logger.log('Groq failed, trying Gemini fallback: ' + groqError);
     }
   }
 
-  // Fallback (or standalone): Groq Whisper-large-v3-turbo (blazing fast)
-  if (!transcript && cfg.groqApiKey) {
+  // Fallback (or standalone): Gemini Transcribe 1 (best accuracy via custom_vocabulary for all 197 names)
+  if (!transcript && cfg.geminiApiKey) {
     try {
-      transcript = transcribeVoiceWithGroq_(cfg.groqApiKey, audioBlob, groqPrompt);
-      if (transcript) engineLabel = geminiError ? 'Groq fallback' : 'Groq';
+      transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
+      if (transcript) engineLabel = groqError ? 'Gemini fallback' : 'Gemini';
     } catch (err2) {
-      Logger.log('Groq transcribe error: ' + String(err2.message || err2));
-      if (geminiError) {
-        throw new Error('Both transcription engines failed. Gemini: ' + geminiError + ' | Groq: ' + String(err2.message || err2));
+      Logger.log('Gemini transcribe error: ' + String(err2.message || err2));
+      if (groqError) {
+        throw new Error('Both transcription engines failed. Groq: ' + groqError + ' | Gemini: ' + String(err2.message || err2));
       }
       throw err2;
     }

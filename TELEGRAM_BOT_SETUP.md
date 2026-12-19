@@ -60,9 +60,9 @@ Now **only you** can preview or update attendance!
 - Sending missed names later that same day automatically switches to **Add Missed Only** (`A → P` without overwriting existing `P`s).
 - Useful commands: `/status` (today's counts), `/help`, `/id`.
 
-## Optional: Voice Notes (Dual-Engine: Gemini + Groq Automatic Fallback!)
+## Optional: Voice Notes (Dual-Engine: Groq Primary + Gemini Automatic Fallback!)
 1. Get free API keys (add **either or both**):
-   - **Gemini (Primary — best accuracy for all 197 student names via `custom_vocabulary`):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → add as **`GEMINI_API_KEY`**
-   - **Groq (Fast fallback — `whisper-large-v3-turbo`):** [console.groq.com/keys](https://console.groq.com/keys) → add as **`GROQ_API_KEY`**
+   - **Groq (Primary — blazing fast `whisper-large-v3-turbo`):** [console.groq.com/keys](https://console.groq.com/keys) → add as **`GROQ_API_KEY`**
+   - **Gemini (Fallback — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → add as **`GEMINI_API_KEY`**
 2. Paste them in Apps Script **Project Settings → Script Properties** (never commit keys to Git).
-3. Send a **voice note** to `@John07071999_bot` reading the **Present** student names — it tries **Gemini first**, automatically falls back to **Groq** if Gemini fails/rate-limits (or uses Groq standalone if only `GROQ_API_KEY` is set), shows what it heard + the fuzzy-matched preview, and still waits for you to tap **Approve & Update**!
+3. Send a **voice note** to `@John07071999_bot` reading the **Present** student names — it tries **Groq first**, automatically falls back to **Gemini** if Groq fails/rate-limits (or uses Gemini standalone if only `GEMINI_API_KEY` is set), shows what it heard + the fuzzy-matched preview, and still waits for you to tap **Approve & Update**!

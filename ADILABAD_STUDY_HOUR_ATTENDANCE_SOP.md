@@ -91,10 +91,11 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) �
   - `ALLOWED_CHAT_ID` (`<YOUR_TELEGRAM_CHAT_ID>` — blocks all other users)
   - `WEBHOOK_SECRET`
   - `WEB_APP_URL`
-  - `GEMINI_API_KEY` *(optional free key from Google AI Studio for voice notes)*
+  - `GROQ_API_KEY` *(primary voice transcription — `whisper-large-v3-turbo`)*
+  - `GEMINI_API_KEY` *(fallback voice transcription — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`)*
 - **Daily Trigger:** `sendDailyReminder` → Time-driven → Day timer → `7pm to 8pm` (GMT+05:30).
 - **Capabilities:**
-  - Accepts **text lists** OR **voice notes** (transcribed via `gemini-transcribe-1` with all 197 Adilabad student names loaded as `custom_vocabulary`).
+  - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**).
   - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop) and deduplicates `update_id` via `CacheService`.
   - Auto-selects **`FULL_MARK`** (when today's column is blank: matched `P`, remaining Adilabad `A`) or **`ADD_MISSED`** (when today already has marks: flips only `A → P`, never overwrites existing `P`s).
   - Enforces the mandatory **Approve & Update** / **Cancel** button gate before editing any cell.
