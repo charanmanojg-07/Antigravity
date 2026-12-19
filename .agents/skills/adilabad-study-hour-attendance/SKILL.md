@@ -54,11 +54,11 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
 - **24/7 Telegram Bot (`@John07071999_bot`, Apps Script Version 6):**
   - Accepts **text lists** and **voice notes** (**Groq `whisper-large-v3-turbo` primary** → **Gemini `gemini-transcribe-1` automatic fallback** with all 197 Adilabad names in `custom_vocabulary`).
   - Returns **`200 OK`** via `HtmlService` (fixes Telegram's `302 Found` retry loop) + `update_id` deduplication via `CacheService`.
-  - **Running list per day:** each text/voice message adds to today's waiting list; the preview has a ✅/⬜ button per student plus **Mark N Present** / **Clear list**; older previews go stale. **Finish day** (button or `/finish`) is the only step that writes `A` (blank cells only, after **Yes**). `absent: name` → confirmed `P → A`; `remove: name` → drops from the waiting list.
+  - **Running list per day:** each text/voice message adds to today's waiting list; the preview has a ✅/⬜ button per student plus **Mark N Present** / **Clear list**; older previews go stale. **Finish day** (button, `/finish`, or plain text like "mark the blanks A") is the only step that writes `A` (blank cells only, after **Yes**). `absent: name` → confirmed `P → A`; `remove: name` → drops from the waiting list.
   - Required Script Property key names (values stay ONLY in Apps Script Script Properties, never in Git): `ALLOWED_CHAT_ID`, `TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, `GEMINI_API_KEY`.
   - Daily schedule (exact, IST): **6:45 PM** `sendDailyReminder`, **7:30 PM** `sendFinishReminder` (Finish button, only if rows are still blank). Installed once with `installAttendanceSchedule()`; a daily `planTodayReminders` trigger (1–2 AM) books both as one-time triggers. Times come from Script Properties `REMINDER_TIME` / `FINISH_TIME`. Live since 19-Dec-2026 (Version 8).
   - Claude cloud scheduled task `Adilabad attendance 6:30 PM check` (daily 6:30 PM IST, `trig_01GuZepybFC83FvsAg77bhay`): read-only, emails P/A/blank counts (no names) via Gmail; never writes to the sheet.
-  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`.
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`. Count questions ("how many are blank?") get `/status`. Voice goes to Groq as `.ogg` (not `.oga`); Gemini is retried once when busy.
   - Offline tests: `tests/build_harness.ps1` → open `tests/.built/harness.html`.
 
 ## Secret & PII Safety
