@@ -7,6 +7,7 @@ Shared GitHub repository (`charanmanojg-07/Antigravity`) for keeping **Antigravi
 - `AGENTS.md` — Shared instructions automatically loaded by Antigravity on any machine that opens this repo.
 - `.agents/skills/<skill-name>/SKILL.md` — Project-scoped Antigravity skills shared across machines.
 - `Test  Scheduling/` — Vedantu bulk test scheduling scripts, templates, and documentation.
+- `Study Hour Attendance/` — Adilabad Study Hour attendance Telegram bot (Apps Script code, SOP, setup guide, offline tests). Merged in from the old `student-attendance-automation` repo with full history.
 
 ## Syncing from Another Laptop
 

@@ -116,5 +116,5 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`. Questions such as "how many are blank?" or "…marked A or blank, check" get the `/status` counts (never a write).
   - Voice notes go to Groq as `.ogg`. Telegram names them `.oga`, which made Groq reject every voice note with HTTP 400 (fixed 19-Dec-2026, Version 9). Gemini is retried once on 429/500/503, and errors now show the service's own reason.
 - **Offline tests:** `tests/bot_harness.html` (fake sheet + fake Telegram, made-up names). Build with `tests/build_harness.ps1`, then open `tests/.built/harness.html` in a browser.
-- **Standalone GitHub Repo:** `https://github.com/charanmanojg-07/student-attendance-automation` (local folder: `D:\Vedantu work flow\student-attendance-automation`).
+- **GitHub:** `Study Hour Attendance/` folder in `https://github.com/charanmanojg-07/Antigravity` (local folder: `D:\Vedantu work flow\Antigravity\Study Hour Attendance`). Merged in from the old `student-attendance-automation` repo on 19-Dec-2026 with full history; that repo is retired. The skill lives at `.agents/skills/adilabad-study-hour-attendance/SKILL.md` in the Antigravity repo.
 

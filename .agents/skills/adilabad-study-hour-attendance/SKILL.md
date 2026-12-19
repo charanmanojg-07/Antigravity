@@ -5,7 +5,7 @@ description: Use when checking, previewing, marking, or automating daily Adilaba
 
 # Adilabad Study Hour Attendance SOP & Skill
 
-Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%20flow/student-attendance-automation/ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md) (canonical copy in the standalone repo)
+Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](../../../Study%20Hour%20Attendance/ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md) (canonical copy, in this repo's `Study Hour Attendance/` folder)
 
 ## Saved Core Resources (Use Directly — Do NOT Open WhatsApp for the Link)
 
@@ -21,8 +21,8 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
   - `Pivot Table Adilabad` (`gid=1736296626`)
 - **Adilabad Scope:** strictly filter **`Column B (Center) = Adilabad`** (197 students across 6 batches: `Dhristi-JEE-WD-Adilabad-(26-27)-A` [40], `Dhristi-NEET-WD-Adilabad-(26-27)-A` [10], `Manthan-NEET-WD-Adilabad-(26-27)-A` [21], `Sankalp-JEE-WD-Adilabad-(26-27)-A` [45], `Sankalp-JEE-WD-Adilabad-(26-27)-B` [41], `Sankalp-NEET-WD-Adilabad-(26-27)-A` [40]).
 - **Auth Webhook Space (send-only reminders):** `spaces/AAQANaJox5E` (loaded at runtime from `adilabad-test-scheduler-check/notify_chat.ps1` / `$env:ADILABAD_AUTH_WEBHOOK` — never hardcode secrets).
-- **Cloud Telegram Bot (24/7):** `John` (`@John07071999_bot`) backed by Apps Script `Adilabad Attendance Bot` (`1QZJGn8e-p4ELjNm086gZ7T-PSADky6sc6dtXoo-2p2oHElXTQgIl75-y`, `Asia/Kolkata`, Version 6 live).
-- **Standalone GitHub Repo:** `https://github.com/charanmanojg-07/student-attendance-automation` (local: `D:\Vedantu work flow\student-attendance-automation`).
+- **Cloud Telegram Bot (24/7):** `John` (`@John07071999_bot`) backed by Apps Script `Adilabad Attendance Bot` (`1QZJGn8e-p4ELjNm086gZ7T-PSADky6sc6dtXoo-2p2oHElXTQgIl75-y`, `Asia/Kolkata`, Version 10 live).
+- **Code & docs:** `Study Hour Attendance/` in the Antigravity repo (`https://github.com/charanmanojg-07/Antigravity`, local `D:\Vedantu work flow\Antigravity\Study Hour Attendance`) — bot code, SOP, setup guide, offline tests. Merged in on 19-Dec-2026 with full history; the old `student-attendance-automation` repo is retired, do not commit there.
 
 ## Step-by-Step Attendance Workflow
 
