@@ -8,19 +8,49 @@
   - Master Schedule Tab: `Test DUMP 2026` (`gid=1891700820`)
   - Rolling Log Tab: `Test Log` (`gid=1194786180`)
 - **Test Scheduling Bulk (Vedantu Bulk Upload Portal):** `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`
-  - **Login & 404 Recovery Flow (from videos `2026-12-18 02-35-16.mp4` and `VTools bug Fix.mp4`):**
-    1. If not signed in or redirected to `https://www.vedantu.com/`, click **`Sign in`** (top-right).
-    2. Check the **`I agree to Vedantu's Terms & Conditions and Privacy Policy...`** checkbox if visible (if not shown, skip checking it).
-    3. Click **`Continue with Google`** (`gadarla.charanmanoj@vedantu.com`), which redirects to `https://tools.vedantu.com/tools/welcome`. *(Note: `accounts.google.com` is a protected authentication host in Antigravity's browser sandbox, so if the Vedantu session expires, the agent pauses with `I agree` checked and the user clicks **`Continue with Google`** directly in the browser pane.)*
-    4. Wait a few seconds for `"Loading your access rights, here..."` to finish loading the tools menu.
-    5. Navigate to **`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`** (labeled **"Test Scheduling Bulk"**) or click **`Bulk Test Scheduling`** in the menu.
-    6. **Inbuilt Browser / Chrome 404 Glitch Fix (`VTools bug Fix.mp4`):** If pasting or opening `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling` shows **`This page isn't working — HTTP ERROR 404`**, **do not get stuck reloading the same tab**:
-       - Click **`+`** to open a **new tab** in the browser (e.g., `https://www.google.com` or any other existing Chrome/browser tab).
-       - Immediately **switch back** to the `tools.vedantu.com/tools/classroom-bulk-test-scheduling` tab — the page (`Vedantu - Tools` / **`1. Bulk Upload`**) immediately renders and works normally.
+  - **End-to-End Sign-In & Debugging Recovery Flow (from videos `2026-12-18 02-35-16.mp4` and `VTools bug Fix.mp4`):**
+    1. **Open the Scheduling Link:** Navigate to **`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`** (after confirming the upcoming test and generating/preparing the CSV).
+    2. **Sign-In Steps (if not signed in or redirected to `https://www.vedantu.com/`):**
+       - Click **`Sign in`** (top-right on `https://www.vedantu.com/`).
+       - Check the **`I agree to Vedantu's Terms & Conditions and Privacy Policy...`** checkbox if visible and unchecked (skip if not shown).
+       - Click **`Continue with Google`** (`gadarla.charanmanoj@vedantu.com`), which redirects to `https://tools.vedantu.com/tools/welcome`. *(Note: `accounts.google.com` is a protected authentication host in Antigravity's browser sandbox, so if the Vedantu session expires, the agent completes up through checking **`I agree`** and stops at **`Continue with Google`**.)*
+       - **CRITICAL — `Continue with Google` Notify, Hold & 2-Minute Polling Rule (Max 10 Min):**
+         - Do **NOT** abort or exit immediately when reaching **`Continue with Google`**. Keep the browser tab and workflow **on hold** in active waiting mode.
+         - **Notify the user immediately** via **both**:
+           1. **Google Chat Auth-Alert Webhook (`spaces/AAQANaJox5E`, `notify_chat.ps1 -AuthAlert`):** Sends a **short Card v2 alert** (no extra text/temp files):
+              - Header: `🚨 URGENT AUTHORIZATION REQUIRED`
+              - Body:
+                `Login required for website`
+                `1️⃣ Click *Continue with Google*`
+                `2️⃣ Wait for V-Tools to load`
+              - Button: `🔑 Open V-Tools`
+              *(Dedicated **`Continue with Google` webhook** — never `spaces/AAQAAUsM138`.)*
+           2. **Antigravity message/notification:** Clearly ask the user to click **`Continue with Google`** in the browser pane.
+         - **2× Auth Alert Cadence (5-Min Interval within 10-Min Hold):**
+           - Send `notify_chat.ps1 -AuthAlert` **immediately (at `0 min`)**, and **send it a 2nd time at `5 min`** if still not signed in (2× alerts, 5 minutes apart; at `10 min`, send `notify_chat.ps1 -TimeoutAlert`).
+         - **Active 2-Minute Re-Check Loop (up to 10 Minutes Total = 5 checks at 2, 4, 6, 8, 10 min):**
+           - Use Antigravity `schedule` timers (`DurationSeconds: 120`, `TimerCondition: "any"` — never shell `sleep`).
+           - Every **2 minutes**, actively check the inbuilt browser by **re-pasting `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`**.
+           - **Mandatory 404 Fix & Do-Not-Stop Rule:** If **any** `HTTP ERROR 404`, blank body, or "unable to use" error appears after re-pasting, do **NOT** stop! Immediately run the **V-Tools Debugging & Error-Recovery Ladder** below (primary: open a new browser tab `+` such as `https://www.google.com`, then switch right back to the `tools.vedantu.com` tab so it renders cleanly; then new-tab paste + wait → `/tools/welcome` menu route → single reload → re-auth check) and keep moving straight into the next steps without stopping.
+           - **If sign-in worked** (`1. Bulk Upload` / `Download the test details` renders, or `tools.vedantu.com/tools` is authenticated): **immediately continue** with the rest of the scheduling workflow (`Listing ID` lookup, edits, upload, verification, `Test Log`, report).
+           - **If still not signed in** (redirected back to `www.vedantu.com` sign-in): leave it at `Continue with Google`, wait another **2 minutes**, and check again — up to **10 minutes total**.
+         - **After 10-Minute Timeout (no sign-in after 5 × 2-min checks):** Leave the browser at `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`, stop cleanly, and notify via Antigravity + **`notify_chat.ps1 -TimeoutAlert`** (`spaces/AAQANaJox5E`): `⏰ AUTHORIZATION TIMED OUT` → `Sign in at *V-Tools*, then reply *continue*.`
+       - Once redirected to `https://tools.vedantu.com/tools/welcome`, wait a few seconds for `"Loading your access rights, here..."` to finish loading the tools menu.
+    3. **Re-Paste the Scheduling Link:** After sign-in completes, paste/navigate to **`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`** again (or click **`Bulk Test Scheduling`** in the menu). **If ANY `HTTP ERROR 404` / blank body appears after re-pasting, do NOT stop** — immediately execute step 4's **404 Fix Ladder** (Tab-Switch Glitch Fix first) and proceed straight into **`Listing ID` lookup** and the remaining scheduling steps without stopping.
+    4. **V-Tools Debugging & Error-Recovery Ladder (if `This page isn't working — HTTP ERROR 404`, blank body, or "unable to use" error appears):**
+       - **Step A — Tab-Switch Glitch Fix (`VTools bug Fix.mp4`, primary):** Do **not** get stuck reloading the same tab. Click **`+`** to open a **new tab** (e.g., `https://www.google.com` or switch to any other tab), then immediately **switch back** to the `tools.vedantu.com/tools/classroom-bulk-test-scheduling` tab — it renders **`Vedantu - Tools` / `1. Bulk Upload`** cleanly.
+       - **Step B — New-Tab Paste & Wait:** Open a fresh tab, paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`, and wait 3–5 seconds for access rights/SPA state to load.
+       - **Step C — Menu Route Fallback:** Open `https://tools.vedantu.com/tools/welcome` (or `/tools`), wait for `"Loading your access rights, here..."` to complete, then click **`Bulk Test Scheduling`** (near `VLC Tools`).
+       - **Step D — Single Reload:** Reload the tab once if still blank.
+       - **Step E — Re-Auth Check:** If it redirects back to `https://www.vedantu.com/` with **`Sign in`**, repeat the **Sign-In Steps** above.
+       - **Step F — Escalate Safely:** If the page still fails to render **`1. Bulk Upload`** / **`Download the test details`**, do **not** claim scheduling is done — keep the exported CSV in `D:\Vedantu work flow\Test  Scheduling`, record the exact error in **`Test Log`**, and notify the user.
 - **Working Folder (CSV exports, logs, scripts):** `D:\Vedantu work flow\Test  Scheduling`
   - Workspace folder also in: `d:\Test Scheduling Adilabad`
-- **Google Chat Notification Space:** **Adilabad Test Reminders** (`spaces/AAQAAUsM138`, triggered via `notify_chat.ps1` / `Adilabad_Test_Scheduler.ps1`)
-  - **Webhook URL:** `https://chat.googleapis.com/v1/spaces/AAQAAUsM138/messages?key=<YOUR_GOOGLE_CHAT_KEY>&token=<YOUR_GOOGLE_CHAT_TOKEN> (stored in local .env as ADILABAD_CHAT_WEBHOOK)`
+- **Google Chat Notification Webhooks (2 Dedicated Spaces):**
+  - **Post-Scheduling Completion Webhook (`Adilabad Test Reminders`, `spaces/AAQAAUsM138`, default `notify_chat.ps1`):** Used **ONLY** once scheduling/uploading is completed via the browser on that day.
+    `https://chat.googleapis.com/v1/spaces/AAQAAUsM138/messages?key=<YOUR_GOOGLE_CHAT_KEY>&token=<YOUR_GOOGLE_CHAT_TOKEN>`
+  - **`Continue with Google` Auth-Alert Webhook (`spaces/AAQANaJox5E`, `notify_chat.ps1 -AuthAlert`):** Used **specifically** when sign-in pauses at **`Continue with Google`** (and on 10-minute timeout paused alerts).
+    `https://chat.googleapis.com/v1/spaces/AAQANaJox5E/messages?key=<YOUR_GOOGLE_CHAT_KEY>&token=<YOUR_AUTH_WEBHOOK_TOKEN>`
 - **Account:** `gadarla.charanmanoj@vedantu.com` (host `vd-lse0528`, timezone `Asia/Kolkata` / `India Standard Time`)
 
 ---
@@ -35,7 +65,15 @@
      - **`Yes`:** Shows tests already linked/scheduled in Vedantu (use to verify what is already done).
      - **`No`:** Shows pre-created unlinked listings (e.g., `TL-RT-10-JEE-Mains`, `TL-RT-10-Advance-TS`) that already have a **`Listing ID`** in Vedantu's system.
 3. Click **`Search`** (or **`Download`**).
-4. Copy each matching **`Listing ID`** from the **`Test Details`** table (matching Mains vs Advance / test title) and paste it into **Column A (`Listing ID`)** of the generated `VLC_Classroom_*` sheet before uploading.
+4. **Inspect ALL columns in `Test Details` — especially `Test Cancelled?`:**
+   - **If `Test Cancelled? = No`:**
+     - `Test Linked = Yes` (with valid matching `Test ID`): genuinely scheduled (**`Scheduled? = Yes`**).
+     - `Test Linked = No`: copy its **`Listing ID`** into **Column A (`Listing ID`)** of the generated `VLC_Classroom_*` sheet before uploading.
+   - **CRITICAL — If `Test Cancelled? = Yes` (Cancelled Listing Rule):**
+     - **Do NOT** treat that test as scheduled — even if `Test Linked = Yes`!
+     - **Do NOT** reuse or copy that cancelled **`Listing ID`** into Column A (`Listing ID`).
+     - **Ignore the cancelled `Listing ID` and leave Column A (`Listing ID`) BLANK** so V-Tools creates a **brand-new active listing** when scheduling (keeping the valid 24-hex **`Test Id`** in Column K).
+     - Note in **`Test Log`** `Remarks / Status`: `Old Listing ID <id> had Test Cancelled? = Yes; scheduled as new listing`.
 
 ---
 
@@ -46,7 +84,7 @@
   `Logged Date` | `Exam Date` | `Classroom ID` | `Classroom Name` | `Test Name` | `Test ID` | `Listing ID` | `Scheduled?` | `Remarks / Status`
 - **Rules:**
   1. Always cross-verify **`Test DUMP 2026`** + **`Test Log`** together before deciding what needs scheduling vs what is already done.
-  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) to confirm the **`Listing ID`** is actually linked (`Test Linked = Yes`), and ONLY THEN mark **`Scheduled? = Yes`** in **`Test Log`**.
+  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No`**. If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing!
   3. Update `Test Log` on every check/schedule run with `Yes`/`No` and the exact reason in `Remarks / Status` whenever scheduling is not done.
   4. **30-Day Retention:** Whenever analyzing `Test DUMP 2026` and `Test Log`, automatically **delete any `Test Log` entries older than 30 days** so the log stays clean and accurate.
 
@@ -54,17 +92,24 @@
 
 ## 4. Step-by-Step Scheduling & CSV Rules (From Video + Instructions)
 
-1. **Generate CSV Tab from Google Sheet:**
+1. **Generate CSV Tab from Google Sheet (or Direct from `Test DUMP 2026` as Sub-Sheet):**
    - Open `TEST Planner Adilabad (2026)` → top menu **VLC CSV Generator** → **Open Control Panel** (`VLC CSV Generator v4.5`).
    - Select the target exam date(s) under **Date Range** and verify **Test Categories**, **Curriculum**, and **Grade** filters.
    - Click **Preview Count**, verify breakdown/count, then click **Generate CSV** (creates `VLC_Classroom_<start>_to_<end>_<generated>`).
    - If only a single missed session needs recovery for an already-scheduled date (e.g., `Eklavya-NEET-2027-Revision Test-06`), select only the matching date + class/category/curriculum filters for that single session.
+   - **Mandatory Sub-Sheet & Planner Reference Rule (when generated directly from `Test DUMP 2026`):** If the Apps Script sidebar is blocked (e.g., cross-site `script.googleusercontent.com` frame) or you generate a VLC CSV directly from `Test DUMP 2026`, you **MUST create a matching `VLC_Classroom_<start>_to_<end>_<generated>` sub-sheet tab directly inside `TEST Planner Adilabad (2026)` matching the EXACT visual template of `19-12-2026` / `21-12-2026`** — preferred method: `gsheets mutate raw-batch` **`duplicateSheet`** from an existing `VLC_Classroom_*` tab (`2032914824` = `19-12-2026`) followed by **`updateCells` (`fields: "userEnteredValue"`)** and **`note`** updates on Column B (`Classroom Ids*`)! Exact template spec:
+     - **2 frozen rows** (`Rows 1–2`), `0` frozen columns, uncolored sheet tab, placed right beside existing `VLC_Classroom_*` tabs.
+     - **Row 1 (`A1:O1` headers):** `#00B050` bright green fill, Arial 10 Bold White, `CENTER` / `MIDDLE`, `SOLID_MEDIUM` `#00B050` bottom border, `SOLID` `#A8D5B5` side/top borders.
+     - **Row 2 (`A2:O2` instructions):** `#E2EFDA` pale sage-mint fill, Arial 9 Italic `#1F4E22`, `LEFT` / `MIDDLE`, `SOLID` `#A8D5B5` borders (preserve exact template instruction row including `E2`/`G2`).
+     - **Data rows (`Rows 3+`):** Alternating row banding (**odd rows `3, 5, ...` = `#F0FFF4` pale mint**, **even rows `4, 6, ...` = `#FFFFFF` white**), Arial 10 `#212121`, `TOP` aligned, `SOLID` `#A8D5B5` 1px borders, numeric right-aligned `180` in Col F (`Joining Grace Time(mins)*`), string timestamps (`DD/MM/YYYY HH:MM:SS`) in Col E & Col G, wrapped multiline `Syllabus` in Col J (`Chemistry; \nMath; \nPhysics`), and **cell notes (black triangle) on `B3:B*`** holding each row's exact **`Classroom Name`**.
+     - Also record the tab name and full status in **`Test Log`** (and once verified linked in V-Tools, keep `Listing ID`, `Test ID`, and `Schedule Status` updated in **`TEST Planner Adilabad (2026)`** / **`Test DUMP 2026`**). Do **NOT** export draft CSVs before verifying formatting & Test IDs when the user asks to inspect the sheet first.
 
 2. **Mandatory Edits on the Generated Sheet Before Uploading:**
    - **Column A (`Listing ID`):** Populate from **Download the test details** (`Test Linked = No`) if a pre-created listing exists in Vedantu.
    - **Rule A — Same-Classroom Same-Time Collision (`Test Start Date Time`):** If the same `Classroom Ids*` has two tests scheduled at the same morning slot (`09:00:00`, e.g., `Eklavya-JEE-Rev-*` and `EAPCET-Part Test-*`), shift the second test to **`14:00:00`** (2:00 PM).
    - **Rule B — Evening 6:00 PM Sessions (`Test Start Date Time` & `Result Date Time`):** If any session starts at **`18:00:00`** (6:00 PM, e.g., `RT-10(A)`), change `Test Start Date Time` to **`19:00:00`** (7:00 PM) and shift its `Result Date Time` **+1 hour forward** (e.g., `22/12/2026 01:00:00` → `22/12/2026 02:00:00`).
    - **Rule C — Missing Valid Test Id (`Test Id`):** Every valid test needs a 24-character hex `Test Id` extracted from a Vedantu `Test Link`. If a test lacks a valid `Test Id` (e.g., `Test Link` = `"Eklavya-NEET-2027-Revision Test-06"` → `Test Id` = `"ET-2027-Revision Test-06"`), **delete that row** from the generated CSV tab, log it in **`Test Log`** with the remark, **inform the user**, and proceed with the remaining tests.
+   - **Rule D — Eklavya NEET Afternoon → Morning `09:00:00`:** If any **`Eklavya`** test for **`NEET`** (e.g., `Eklavya-NEET-2027-Revision Test-06`, `-07`, etc., where `Curriculum = NEET` and `Test Title*` contains `Eklavya`) is scheduled in the **afternoon** (e.g., `02:00 PM - 05:00 PM` / `14:00:00`, start hour `12`–`16`), shift its **`Test Start Date Time`** to **`09:00:00`** (9:00 AM). Standard `Result Date Time` remains `+3 days at 20:00:00` (unless Sunday, in which case `Start + 7 hours` = `16:00:00`).
 
 3. **Export & Upload:**
    - Export via **File → Download → Comma Separated Values (.csv)** (or `gsheets readonly export` to `D:\Vedantu work flow\Test  Scheduling\<tab>.csv`).
@@ -73,7 +118,7 @@
 ---
 
 ## 5. Automation Cadence & Rules (Morning vs Evening)
-- **Runs twice daily (`10:00 AM` and `6:00 PM` `Asia/Kolkata`):**
+- **Runs twice daily (`10:00 AM` and `6:00 PM` `Asia/Kolkata`) in ONE reused conversation (`--reuse-conversation` in `sidecar.json`):**
   1. **Morning (`10:00 AM`) — Check Only:**
      - Prune `Test Log` rows older than 30 days, cross-verify `Test DUMP 2026` + `Test Log` for upcoming exams (1–3 days ahead), and update `Test Log` / `morning_precheck_latest.md`.
      - Do **NOT** export `VLC_Classroom_*.csv`, do **NOT** schedule/upload, and do **NOT** send a Google Chat message.
@@ -82,12 +127,15 @@
      - **Webhook Rule:** Send the concise Google Chat report (`notify_chat.ps1`) **ONLY after scheduling/uploading is actually completed via the browser (`classroom-bulk-test-scheduling`) on that day**. If the run only analyzed/checked existing status without performing new browser scheduling that day, do **NOT** send any webhook message.
      - **If NO exam falls within the next 2 days:** Behave strictly like Morning (**check-only** — no CSV export, no scheduling, no Google Chat message).
 
-- **Required Short Google Chat Message Format:**
-  - Keep it short (no start/result timestamps, no Test IDs, no long paragraphs).
-  - Format per test:
-    `1. <Classroom Name> (<Classroom ID>) | <Exam Date> | <Test Name> — Scheduling is done`
-    or if skipped/pending:
-    `4. <Classroom Name> (<Classroom ID>) | <Exam Date> | <Test Name> — Not scheduled (Remark: <reason>; will schedule tomorrow / once Test ID is received)`
+- **Required Short Rich Google Chat Message Format (`notify_chat.ps1` sends Card v2 + emojis + buttons):**
+  - Keep each test line short and scannable (no start/result timestamps, no Test IDs, no long paragraphs).
+  - Format:
+    ```
+    🎯 *Scheduled Tests Summary*
+    ━━━━━━━━━━━━━━━━━━━━
+    ✅ *1.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Scheduling is done
+    ⚠️ *2.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Not scheduled (Remark: <reason>)
+    ```
 
 
 ---
@@ -98,3 +146,27 @@
   - `Eklavya-NEET-2027-Revision Test-06` (`68ad51fbc4ea38216bf7ebeb`) — **`Scheduled? = No`** (Test ID missing in `Test DUMP 2026`; `0 rows` in V-Tools; pending single-session generation & upload once Test ID is added).
 - **`19-Dec-2026`:** `Test Date` cleared in `Test DUMP 2026`; `Test Log` retains the 4 confirmed rows (`6b23d0818630862bd2f565eb`–`ee`, `Scheduled? = Yes`).
 - **Upcoming `Test DUMP 2026` Dates:** `24-Dec-2026`, `28-Dec-2026`, `31-Dec-2026`.
+
+---
+
+## 7. Exact Apps Script Logic Spec (`VLC CSV Generator v4.5`)
+*(Summary mirrored in [VLC_CSV_Generator_v4.5_reference.gs](file:///D:/Vedantu%20work%20flow/Test%20%20Scheduling/VLC_CSV_Generator_v4.5_reference.gs) — use this exact logic whenever replicating CSV/sheet generation without the Apps Script sidebar.)*
+
+- **`Test DUMP 2026` 0-Based Columns:** `C(2)=Classroom Name`, `D(3)=Classroom ID`, `E(4)=Curriculum`, `F(5)=Grade Curriculum`, `G(6)=Batch Type`, `H(7)=Test Name`, `I(8)=Test Pattern`, `J(9)=Test Type`, `K(10)=Test Date`, `M(12)=Time`, `N(13)=Day`, `Q(16)=Physics`, `R(17)=Chemistry`, `S(18)=Math`, `T(19)=Botany/Biology`, `U(20)=Zoology`, `AB(27)=Test Link`, `AZ(52)=Listing ID`.
+- **Filtering:** Skip rows with blank `Test Name` or non-Date `Test Date`. **No** Listing ID gate, **no** Subjective-type skip.
+- **Cleanup & `Test Id`:** `clean()` treats `""`, `"none"`, `"n/a"` as `""`; `cleanSyllabus()` also strips `"na"`, `"n.a"`. `extractTestIdFromLink()` trims → strips `?query`/`#fragment` → strips trailing `/` → takes **last 24 chars**. *(Adilabad post-check **Rule C** still drops any row whose extracted `Test Id` fails `/^[0-9a-f]{24}$/i` before uploading.)*
+- **Start Time Parsing:** Take text before `" - "`, match `/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i`, fallback `"09:00:00"`.
+- **Category Timing Rules (v4.0+):**
+  - **Special (`UT`, `QT`, `HY`, `PF` — exact, `prefix-`, or `prefix `):** Grace **`30` mins**, Result **`+5 days` at `20:00:00`**.
+  - **Standard (`RT`, `CT`, `BLT`, `Practice Test`, `EAPCET`, `Other`):** Grace **`180` mins**, Result **`+3 days` at `20:00:00`**.
+  - **Evening (`startHour >= 17`) OR Sunday (`Day === "sun"`), ANY category:** Result = **`Start + 7 hours`**.
+  - *(Then apply Adilabad post-check Rules A & B: same Classroom ID `09:00:00` → shift 2nd to `14:00:00`; `18:00:00` start → shift to `19:00:00` and Result `+1 hr`.)*
+- **Subjects & Syllabus (v4.3):**
+  - **NEET:** `Subjects*` = `Chemistry,Physics,Biology`; `Syllabus` joins Botany & Zoology into **one line separated by `,`** (no dangling comma), then joins `[Chemistry, Physics, BiologyLine]` with `"; \n"` (strip `\r`).
+  - **JEE / EAPCET / default:** `Subjects*` = `Chemistry,Mathematics,Physics` (`Math` → `Mathematics`); joined with `"; \n"`.
+  - Fallback: if no subjects & Chemistry present → `Chemistry`.
+- **Fixed 15-Col Output (v4.4):** `Test Type*` = `"REGULAR"`, `Syllabus Type*` = `"OPEN"`, `Test Cancelled?` / `Number of Days Test is Valid` / `tags` = `""`, **`Jumbling Allowed?` (Col 15)** = `"N"`.
+- **Exact Sheet Formatting (`saveCSVToSheet`):**
+  - Row 1 (`#00b050` bg, `#ffffff` bold 10pt `CENTER`/`MIDDLE`, `h=28px`, bottom border `#00b050` `SOLID_MEDIUM`), Row 2 (`#e2efda` bg, `#1f4e22` italic 9pt `MIDDLE`, `h=40px`, verbatim `INSTRUCTION_ROW` incl. `\x01` in `E2`/`G2`), Rows `3+` (odd `#f0fff4` / even `#ffffff`, `#212121` 10pt `TOP`, `h=60px`), Col 10 wrapped width `320px`, other cols auto-resized `<= 220px`, full grid border `#a8d5b5` `SOLID`, **2 frozen rows**, **Column B cell note = `Classroom Name` (`col C`)**.
+  - Sheet & Drive file name: `VLC_Classroom_<dd-MM-yyyy>_to_<dd-MM-yyyy>_<today dd-MM-yyyy>` (Asia/Kolkata; Drive folder `"VLC CSV Outputs"`, replacing any prior file of same name).
+- **WhatsApp Messages (v4.5 read-only):** `WA_CENTRE_NAME = "Vedantu Learning Centre, Adilabad"`, grouped by `classroom` (col C), `batch` (strip trailing `-A`/`-B`, deduping duplicate exams), or `grade` (col F + `" • "` + col G).
