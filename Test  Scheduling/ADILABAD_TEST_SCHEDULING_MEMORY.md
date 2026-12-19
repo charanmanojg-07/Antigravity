@@ -174,6 +174,15 @@
 
 ---
 
+## 5c. Cloud Automation (added 20-Dec-2026 - runs with the laptop OFF)
+- **Apps Script project `Adilabad Test Automation`** (standalone, owner gadarla.charanmanoj@vedantu.com, script id `1W4-rMstd5NSOxfIaf4jyqI3FrXqg3-qYNbT4zB5iyA1VRGRNtiNDOSuJ`; code in the Antigravity repo `Test  Scheduling/apps-script/`). Time triggers `runMorning` 10:00 and `runEvening` 18:00 IST.
+  - Every run: Listing ID check (Test Log vs `VLC_Classroom_*` tabs ending today or later; fills one-sided gaps, reports the rest) -> 7-day upcoming-tests digest from `Test DUMP 2026` (Rules A/B/D, statuses from `Test Log`, "due within 2 days" bell) -> posts it to Telegram topic 4 **and** the `Adilabad Test Reminders` Google Chat space (user decision 20-Dec-2026: the digest goes to both) -> Telegram 30-day cleanup.
+  - Failures: a Google access/permission problem goes to the **authentication** Chat space + Telegram topic 6 (fix: open the project, run `previewDigest`, approve access again); any other failure goes to Test Reminders + topic 4.
+  - Script Properties (entered by the user in their own Chrome - never in code or git): `TELEGRAM_BOT_TOKEN`, `GCHAT_WEBHOOK_TESTS` (Test Reminders space), `GCHAT_WEBHOOK_AUTH` (authentication space). Names must match exactly. Manual helpers: `previewDigest` (sends nothing), `sendDigestNow`, `testChatWebhook`, `installTriggers`.
+  - Because of this, the laptop run no longer sends the digest (sidecar step 6a). Completion cards and `Continue with Google` alerts still come from the laptop run, exactly as in section 5.
+- **Cloud planner (Claude scheduled tasks, read-only):** 10:30 and 18:00 IST, read the SOP from GitHub + the sheet, work out the upload rows and email the owner only when a test is pending or something is wrong. They never write to the sheet and never open V-Tools.
+- **Still laptop/browser only:** the V-Tools upload, Listing ID look-up and `Test Cancelled?` check (needs a browser signed in with `Continue with Google`).
+- **30-day retention:** Telegram bots can only delete messages younger than 48h, so use the group's Auto-delete = 1 month; Google Chat retention is set on the space / by the Workspace admin.
 ## 6. Current Verified Status (18-Dec-2026)
 - **`21-Dec-2026`:**
   - `RT-10` (`6a2021e8a1ac984e08399945`), `RT-10(A)` (`6a2021e8a1ac984e08399946`), and `CT-09` (`6b23dcac8630862bd2f6a430`) — **`Scheduled? = Yes`** (`Test Linked = Yes` verified live in Test Scheduling Bulk browser; Listing IDs restored in `VLC_Classroom_21-12-2026_to_21-12-2026_17-12-2026` and `Test Log`).
