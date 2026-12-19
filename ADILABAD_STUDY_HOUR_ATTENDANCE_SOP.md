@@ -4,11 +4,14 @@
 
 ---
 
-## 1. WhatsApp Desktop App Rule
-- Always check WhatsApp using the **installed Windows WhatsApp Desktop app** (`5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App`, process `WhatsApp.Root`).
-- **Do NOT use WhatsApp Web** in the built-in browser (WhatsApp Web blocks it with an unsupported-browser error, and the user explicitly wants desktop-app-only access).
-- **Reading messages:** WhatsApp Desktop renders its chat pane inside a container that does not expose inner chat text to Windows UI Automation. Bring the window to front, maximize it, capture a screenshot to the scratch folder, and read it visually (zoom-cropping any URLs to avoid `l`/`I`/`1` or `0`/`O` transcription errors).
-- **Key Group:** `APTS CAH's and Acad associates` — where `Uday Kumar Sir Vedantu` posts study hour attendance reminders and sheet links.
+## 1. Direct Sheet Link Rule (Do NOT Open WhatsApp for the Link)
+- **Saved Sheet URL (use directly every time — do NOT open WhatsApp just to copy or fetch it):**
+  `https://docs.google.com/spreadsheets/d/1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU/edit?gid=1391994392#gid=1391994392`
+- **WhatsApp Desktop Rule (only when explicitly asked to check WhatsApp messages):**
+  - Always use the **installed Windows WhatsApp Desktop app** (`5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App`, process `WhatsApp.Root`).
+  - **Do NOT use WhatsApp Web** in the built-in browser (WhatsApp Web blocks it with an unsupported-browser error, and the user explicitly wants desktop-app-only access).
+  - **Reading messages:** WhatsApp Desktop renders its chat pane inside a container that does not expose inner chat text to Windows UI Automation. Bring the window to front, maximize it, capture a screenshot to the scratch folder, and read it visually (zoom-cropping any URLs to avoid `l`/`I`/`1` or `0`/`O` transcription errors).
+  - **Key Group:** `APTS CAH's and Acad associates` — where `Uday Kumar Sir Vedantu` posts study hour attendance reminders and updates.
 
 ---
 
