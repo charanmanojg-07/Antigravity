@@ -47,6 +47,8 @@ Follow the full runbook in `Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md`
 6. **Post-Upload Verify, Write-Back & Automatic Webhook (no approval):**
    - Re-check V-Tools (`Linked = Yes`, `Cancelled = No`, date/time/result/grace/Test ID = expected).
    - Write the final `Listing ID` into **Column A of the generated `VLC_Classroom_*` tab** and into `Test Log` (`Scheduled? = Yes`, remark new / rescheduled / already OK); append to `logs/scheduler.log`.
+   - Re-export the local `<tab>.csv` from the tab so it carries the Listing IDs too.
+   - **Final Listing ID gate (every run, before the card AND before stopping):** `powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Vedantu work flow\Test  Scheduling\Verify_Listing_IDs.ps1" -Fix` must end with `RESULT: PASS` — it checks the Test Log (`Scheduled? = Yes` rows have a 24-hex Listing ID) and every `VLC_Classroom_*` tab + local CSV (column A filled, equal to the Test Log). Resolve any `FAIL` via a V-Tools look-up and re-run. `notify_chat.ps1` runs the same gate and refuses to send on FAIL.
    - Then **send the completion card immediately — never ask the user for approval** (scheduled and manual runs alike). Card lines: `Scheduling is done` / `Rescheduled (time corrected)` / `Not scheduled (Remark: …)`. No card if nothing new was scheduled that day.
 7. **30-Day `Test Log`, Cadence & Single Thread:**
    - Prune any `Test Log` row older than 30 days on every run.

@@ -123,8 +123,12 @@
    1. Re-run **Download the test details** (`Classroom ID`, `±1 day`, `Test Linked = Yes`) and confirm for every uploaded test: `Test Linked = Yes`, `Test Cancelled? = No`, and start date/time, grace, result date/time and Test ID equal the expected row.
    2. **Write the final `Listing ID` into Column A (`Listing ID`) of the generated `VLC_Classroom_*` tab** (the row for that test) via `gsheets mutate batch` (`value_input: "RAW"`), and read it back.
    3. **Update `Test Log`**: `Listing ID`, `Scheduled? = Yes`, and `Remarks / Status` = `Scheduled (new listing)` / `Rescheduled on Listing <id>: <what changed>` / `Already scheduled correctly`. If verification fails, `Scheduled? = No` with the exact reason.
-   4. Append a line to `logs\scheduler.log`.
-   5. **Immediately send the completion card** (Section 5 webhook rule) — do **not** ask the user for approval.
+   4. **Re-export the local CSV** from the tab (`gsheets readonly export ... --sheet "<tab>"` → `D:\Vedantu work flow\Test  Scheduling\<tab>.csv`) so the local copy also carries the Listing IDs.
+   5. Append a line to `logs\scheduler.log`.
+   6. **FINAL LISTING ID GATE (MANDATORY — before sending ANY completion card AND before ending/stopping ANY run, scheduled or manual, even if you stop early):** run
+      `powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Vedantu work flow\Test  Scheduling\Verify_Listing_IDs.ps1" -Fix`
+      It checks two things for every exam from today onwards: **(a) `Test Log`** — every `Scheduled? = Yes` row has a valid 24-hex `Listing ID`; **(b) the generated `VLC_Classroom_*` tab(s) + their local `.csv`** — every row has a Test Log entry and its column A `Listing ID` is filled and equals the Test Log. `-Fix` copies a missing ID from one side to the other and re-exports the local CSV; a mismatch between two different IDs, or an ID missing on both sides, is **not** auto-fixed — look it up in V-Tools (`Download the test details`) and write it in. Re-run until it prints **`RESULT: PASS`** (exit 0). Never end a run or send the card on `FAIL`.
+   7. **Immediately send the completion card** (Section 5 webhook rule) — do **not** ask the user for approval. `notify_chat.ps1` runs the same gate itself and **refuses to send** (`CARD NOT SENT`, exit 1) if anything is still missing.
 
 ---
 
@@ -136,6 +140,7 @@
   2. **Evening (`6:00 PM`) — 2-Day Gate & Browser-Scheduling Webhook Rule:**
      - **Only if at least 1 exam falls within the next 2 days (`1` or `2` days ahead):** Run scheduling/CSV export and update **`Test Log`**.
      - **Webhook Rule:** Send the concise Google Chat report (`notify_chat.ps1`) **ONLY after scheduling/uploading (new or reschedule) is actually completed via the browser (`classroom-bulk-test-scheduling`) on that day AND verified** (Section 4 step 4). **Send it automatically right after the Test Log / VLC tab write-back — never ask the user for approval first** (applies to scheduled sidecar runs AND manual runs by any agent). If the run only analyzed/checked existing status without performing new browser scheduling that day, do **NOT** send any webhook message.
+     - **Final gate on every run:** before ending ANY run (morning, evening, manual, even a check-only or failed run), run `Verify_Listing_IDs.ps1 -Fix` (Section 4 step 4.6) and resolve every `FAIL` line, so `Test Log`, the `VLC_Classroom_*` tabs and the local CSVs never stay with a missing `Listing ID`.
      - **If NO exam falls within the next 2 days:** Behave strictly like Morning (**check-only** — no CSV export, no scheduling, no Google Chat message).
 
 - **Required Short Rich Google Chat Message Format (`notify_chat.ps1` sends Card v2 + emojis + buttons):**

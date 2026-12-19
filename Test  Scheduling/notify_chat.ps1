@@ -66,6 +66,19 @@ if ($TimeoutAlert) {
     )
 }
 
+# ---- Final Listing ID gate (completion card only) ----
+# Never send the completion card while the Test Log / VLC_Classroom tab / local CSV is missing a Listing ID.
+if (-not ($AuthAlert -or $TimeoutAlert)) {
+    $verify = Join-Path $PSScriptRoot "Verify_Listing_IDs.ps1"
+    if (-not (Test-Path $verify)) { throw "Listing ID gate script not found: $verify - card NOT sent." }
+    $gateOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $verify -Fix
+    $gateCode = $LASTEXITCODE
+    $gateOut | Where-Object { $_ -notmatch '^\s+OK ' } | ForEach-Object { Write-Output $_ }
+    if ($gateCode -ne 0) {
+        Write-Output "CARD NOT SENT: Listing ID check failed (exit $gateCode). Fix the FAIL lines above, then send again."
+        exit 1
+    }
+}
 $Text = $Text.Trim()
 if ($Text.Length -gt 3500) { $Text = $Text.Substring(0, 3500) + "`n..." }
 
