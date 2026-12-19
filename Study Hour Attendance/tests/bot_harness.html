@@ -1,0 +1,552 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Attendance bot — offline tests</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; }
+  .pass { color: #1a7f37; } .fail { color: #cf222e; font-weight: bold; }
+  pre { background: #f6f8fa; padding: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Attendance bot — offline tests</h1>
+<p>Runs <code>Telegram_Attendance_Bot.gs</code> against a fake sheet (made-up names) and a fake Telegram. Nothing leaves this page.</p>
+<div id="summary"></div>
+<div id="out"></div>
+
+<script>
+// ---------------------------------------------------------------- Apps Script mocks
+var TZ = 'Asia/Kolkata';
+function istParts(d) {
+  var p = {};
+  new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).forEach(function(x) { p[x.type] = x.value; });
+  p.mon = new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short' }).format(d);
+  return p;
+}
+var Utilities = {
+  formatDate: function(d, tz, fmt) {
+    var p = istParts(d);
+    if (fmt === 'dd-MMM') return p.day + '-' + p.mon;
+    if (fmt === 'd-MMM') return Number(p.day) + '-' + p.mon;
+    if (fmt === 'yyyy-MM-dd') return p.year + '-' + p.month + '-' + p.day;
+    if (fmt === 'HH:mm') return p.hour + ':' + p.minute;
+    if (fmt === 'dd-MMM HH:mm') return p.day + '-' + p.mon + ' ' + p.hour + ':' + p.minute;
+    throw new Error('fmt not mocked: ' + fmt);
+  },
+  sleep: function() {},
+  base64Encode: function() { return ''; }
+};
+var Logger = { log: function(m) { console.log(m); } };
+var HtmlService = { createHtmlOutput: function(s) { return s; } };
+
+var PROPS = {};
+var PropertiesService = { getScriptProperties: function() { return {
+  getProperty: function(k) { return PROPS.hasOwnProperty(k) ? PROPS[k] : null; },
+  setProperty: function(k, v) { PROPS[k] = String(v); },
+  deleteProperty: function(k) { delete PROPS[k]; },
+  getKeys: function() { return Object.keys(PROPS); }
+}; } };
+var CACHE = {};
+var CacheService = { getScriptCache: function() { return {
+  get: function(k) { return CACHE[k] || null; }, put: function(k, v) { CACHE[k] = v; }
+}; } };
+var LockService = { getScriptLock: function() { return { tryLock: function() { return true; }, releaseLock: function() {} }; } };
+
+var TRIGGERS = [];
+var ScriptApp = {
+  getProjectTriggers: function() { return TRIGGERS.slice(); },
+  deleteTrigger: function(t) { TRIGGERS = TRIGGERS.filter(function(x) { return x !== t; }); },
+  newTrigger: function(fn) {
+    var spec = { fn: fn };
+    var b = {
+      timeBased: function() { return b; },
+      everyDays: function(n) { spec.everyDays = n; return b; },
+      atHour: function(h) { spec.atHour = h; return b; },
+      inTimezone: function(z) { spec.tz = z; return b; },
+      at: function(d) { spec.at = d; return b; },
+      create: function() { var t = { spec: spec, getHandlerFunction: function() { return fn; } }; TRIGGERS.push(t); return t; }
+    };
+    return b;
+  }
+};
+function oldTrigger(fn) { var t = { spec: { fn: fn, old: true }, getHandlerFunction: function() { return fn; } }; TRIGGERS.push(t); return t; }
+
+var GRID = [];
+var WRITES = [];
+var SHEET = {
+  getLastRow: function() { return GRID.length; },
+  getLastColumn: function() { return GRID[0].length; },
+  getRange: function(r, c, nr, nc) {
+    return {
+      getValues: function() {
+        var out = [];
+        for (var i = 0; i < nr; i++) {
+          var row = [];
+          for (var j = 0; j < nc; j++) {
+            var v = GRID[r - 1 + i] ? GRID[r - 1 + i][c - 1 + j] : '';
+            row.push(v === undefined ? '' : v);
+          }
+          out.push(row);
+        }
+        return out;
+      },
+      setValues: function(vals) {
+        WRITES.push({ r: r, c: c, vals: vals });
+        vals.forEach(function(row, i) { row.forEach(function(v, j) { GRID[r - 1 + i][c - 1 + j] = v; }); });
+      }
+    };
+  }
+};
+var SpreadsheetApp = { openById: function() { return {
+  getSheetByName: function(n) { return n === 'Study Hour attendance' ? SHEET : null; }
+}; } };
+
+var TG = [];        // every Telegram API call {method, payload}
+var NEXT_MSG = 100;
+var GROQ_TEXT = '';
+var LAST_BLOB_NAME = '';
+var LAST_BLOB_TYPE = '';
+var GROQ_FAIL = null;     // e.g. {code: 400, body: '...'}
+var GEMINI_CODES = [];    // response codes to return, in order (then 200)
+var GEMINI_CALLS = 0;
+var UrlFetchApp = { fetch: function(url, opts) {
+  var body = '{"ok":true}';
+  var code = 200;
+  if (url.indexOf('api.groq.com') !== -1) {
+    if (GROQ_FAIL) { code = GROQ_FAIL.code; body = GROQ_FAIL.body; }
+    else body = JSON.stringify({ text: GROQ_TEXT });
+  } else if (url.indexOf('generativelanguage.googleapis.com') !== -1) {
+    GEMINI_CALLS++;
+    code = GEMINI_CODES.length ? GEMINI_CODES.shift() : 200;
+    body = code === 200 ? JSON.stringify({ output_text: GROQ_TEXT }) : '{"error":{"message":"The model is overloaded."}}';
+  } else if (url.indexOf('/file/bot') !== -1) {
+    body = '';
+  } else {
+    var method = url.split('/').pop();
+    var payload = opts && opts.payload ? JSON.parse(opts.payload) : {};
+    TG.push({ method: method, payload: payload });
+    if (method === 'sendMessage') body = JSON.stringify({ ok: true, result: { message_id: ++NEXT_MSG } });
+    if (method === 'getFile') body = JSON.stringify({ ok: true, result: { file_path: 'voice/file_1.oga' } });
+  }
+  return {
+    getResponseCode: function() { return code; },
+    getContentText: function() { return body; },
+    getBlob: function() { return {
+      setName: function(n) { LAST_BLOB_NAME = n; return this; },
+      setContentType: function(t) { LAST_BLOB_TYPE = t; return this; },
+      getBytes: function() { return []; }
+    }; }
+  };
+} };
+</script>
+
+<script>
+/*__BOT_CODE__*/
+</script>
+
+<script>
+// ---------------------------------------------------------------- Fixture
+var CHAT = '111';
+var now = new Date();
+var TODAY = Utilities.formatDate(now, TZ, 'dd-MMM');
+var YDAY = Utilities.formatDate(new Date(now.getTime() - 86400000), TZ, 'dd-MMM');
+var TMRW = Utilities.formatDate(new Date(now.getTime() + 86400000), TZ, 'dd-MMM');
+var COL_TODAY = 8; // H
+
+var ADI = [ // made-up names only
+  ['Aarav Kumar', 'Yes'], ['Bhavya Sri', 'Yes'], ['Chaitanya Varma', 'Yes'], ['Deepika Nair', 'Yes'],
+  ['Eshwar Prasad', 'Yes'], ['Farhan Ali', 'No'], ['Gowtham Reddy', 'Yes'], ['Harika Rani', 'No'],
+  ['Ishaan Joshi', 'Yes'], ['Jahnavi Menon', 'Yes'], ['Kiran Rao', 'Yes'], ['Lakshmi Devi', 'No'],
+  ['Meena Kumari', 'Yes'], ['Nikhil Sharma', 'No'], ['Omkar Patil', 'No'], ['Pranavi Goud', 'Yes'],
+  ['Qasim Khan', 'No'], ['Rithvik Naidu', 'Yes'], ['Sanjana Iyer', 'No'], ['Tarun Chowdary', 'No']
+];
+
+function resetAll() {
+  GRID = [['S.No', 'Center', 'Grade', 'Student Name', 'Batch', 'Student Availability for Study hour', YDAY, TODAY, TMRW]];
+  var n = 1;
+  ADI.forEach(function(s, i) {
+    GRID.push([n++, 'Adilabad', '11', s[0], 'Batch-' + (i % 3), s[1], 'P', '', '']);
+    if (i === 6 || i === 13) { // other centers in between, with marks that must never change
+      GRID.push([n++, 'Warangal', '11', 'Other Student ' + i, 'W-A', 'Yes', 'P', 'P', '']);
+      GRID.push([n++, 'Kadapa', '11', 'Aarav Kumar', 'K-A', 'Yes', 'A', '', '']);
+    }
+  });
+  WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
+  GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
+  PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
+}
+
+var UID = 1;
+function post(update) {
+  update.update_id = UID++;
+  doPost({ parameter: {}, postData: { contents: JSON.stringify(update) } });
+}
+function sendText(t) { post({ message: { chat: { id: Number(CHAT) }, text: t } }); }
+function sendVoice(heard) {
+  GROQ_TEXT = heard;
+  post({ message: { chat: { id: Number(CHAT) }, voice: { file_id: 'f1', mime_type: 'audio/ogg' } } });
+}
+function tapData(data, messageId) {
+  post({ callback_query: { id: 'cb' + UID, data: data, message: { chat: { id: Number(CHAT) }, message_id: messageId || 1, text: '' } } });
+}
+// Find the newest message (sent or edited) whose buttons include one starting with `label`
+function findButton(label) {
+  for (var i = TG.length - 1; i >= 0; i--) {
+    var p = TG[i].payload;
+    if (!p.reply_markup) continue;
+    var rows = p.reply_markup.inline_keyboard;
+    for (var r = 0; r < rows.length; r++) for (var b = 0; b < rows[r].length; b++) {
+      if (rows[r][b].text.indexOf(label) === 0) {
+        return { data: rows[r][b].callback_data, messageId: p.message_id || messageIdOfSend(i) };
+      }
+    }
+  }
+  return null;
+}
+function messageIdOfSend(i) { // sendMessage ids are allocated in order
+  var count = 0;
+  for (var j = 0; j <= i; j++) if (TG[j].method === 'sendMessage') count++;
+  return 100 + count;
+}
+function tap(label) {
+  var btn = findButton(label);
+  if (!btn) throw new Error('No button starting with "' + label + '"');
+  tapData(btn.data, btn.messageId);
+  return btn;
+}
+function lastText() {
+  for (var i = TG.length - 1; i >= 0; i--) if (TG[i].payload.text) return TG[i].payload.text;
+  return '';
+}
+function adiCounts() {
+  var c = { P: 0, A: 0, blank: 0 };
+  GRID.slice(1).forEach(function(r) {
+    if (r[1] !== 'Adilabad') return;
+    var v = r[COL_TODAY - 1];
+    if (v === 'P') c.P++; else if (v === 'A') c.A++; else c.blank++;
+  });
+  return c;
+}
+function mark(name) {
+  for (var i = 1; i < GRID.length; i++) if (GRID[i][1] === 'Adilabad' && GRID[i][3] === name) return GRID[i][COL_TODAY - 1];
+}
+function otherCentersSnapshot() {
+  return JSON.stringify(GRID.filter(function(r) { return r[1] !== 'Adilabad'; }));
+}
+function otherColumnsSnapshot() {
+  return JSON.stringify(GRID.map(function(r) { return r.slice(0, COL_TODAY - 1).concat(r.slice(COL_TODAY)); }));
+}
+
+// ---------------------------------------------------------------- Test runner
+var results = [];
+function test(name, fn) {
+  resetAll();
+  var others = otherCentersSnapshot();
+  var cols = otherColumnsSnapshot();
+  var fails = [];
+  var check = function(cond, msg) { if (!cond) fails.push(msg); };
+  try {
+    fn(check);
+    check(otherCentersSnapshot() === others, 'other centers changed');
+    check(otherColumnsSnapshot() === cols, 'a column other than today changed');
+  } catch (e) {
+    fails.push('threw: ' + (e && e.stack || e));
+  }
+  results.push({ name: name, fails: fails });
+}
+function eq(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+// ---------------------------------------------------------------- Tests
+test('Reported bug: 10 names approved, then 2 more — the first 10 stay P and nobody gets A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri, Chaitanya Varma, Deepika Nair, Eshwar Prasad, Gowtham Reddy, Ishaan Joshi, Jahnavi Menon, Meena Kumari, Pranavi Goud');
+  check(WRITES.length === 0, 'wrote before approval');
+  tap('✅ Mark 10 Present');
+  check(eq(adiCounts(), { P: 10, A: 0, blank: 10 }), 'after first approval: ' + JSON.stringify(adiCounts()));
+  sendVoice('Kiran Rao and Rithvik Naidu');
+  tap('✅ Mark 2 Present');
+  check(eq(adiCounts(), { P: 12, A: 0, blank: 8 }), 'after second approval: ' + JSON.stringify(adiCounts()));
+  check(mark('Aarav Kumar') === 'P' && mark('Pranavi Goud') === 'P', 'earlier names lost their P');
+});
+
+test('Several messages before approving are added together, not replaced', function(check) {
+  sendText('Aarav Kumar\nBhavya Sri\nChaitanya Varma');
+  var oldBtn = findButton('✅ Mark 3 Present');
+  sendVoice('Deepika Nair and Eshwar Prasad');
+  check(lastText().indexOf('msg #1') !== -1 && lastText().indexOf('msg #2') !== -1, 'preview does not show both messages');
+  tapData(oldBtn.data, oldBtn.messageId); // stale button
+  check(WRITES.length === 0, 'old preview button still wrote');
+  tap('✅ Mark 5 Present');
+  check(eq(adiCounts(), { P: 5, A: 0, blank: 15 }), 'counts ' + JSON.stringify(adiCounts()));
+});
+
+test('Untick one student, approve the rest', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri, Chaitanya Varma');
+  tap('✅ Bhavya');
+  check(findButton('⬜ Bhavya') !== null, 'tick did not turn off');
+  tap('✅ Mark 2 Present');
+  check(mark('Bhavya Sri') === '' && mark('Aarav Kumar') === 'P' && mark('Chaitanya Varma') === 'P', 'wrong rows marked');
+  check(lastText().indexOf('Unticked, not marked') !== -1, 'summary does not mention unticked name');
+});
+
+test('Finish day asks first, then marks only blank students A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  tap('🏁 Finish day');
+  check(adiCounts().A === 0, 'finish wrote before confirmation');
+  check(lastText().indexOf('Expected students (Col F = Yes)') !== -1, 'confirmation does not list expected students');
+  tap('✅ Yes, mark 18 Absent');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), 'counts ' + JSON.stringify(adiCounts()));
+});
+
+test('Finish "Not yet" changes nothing', function(check) {
+  sendText('Aarav Kumar');
+  tap('✅ Mark 1 Present');
+  sendText('/finish');
+  tap('Not yet');
+  check(eq(adiCounts(), { P: 1, A: 0, blank: 19 }), 'counts ' + JSON.stringify(adiCounts()));
+});
+
+test('Finish is blocked while names are waiting', function(check) {
+  sendText('Aarav Kumar');
+  sendText('/finish');
+  check(lastText().indexOf('still have') !== -1, 'no waiting warning');
+  check(findButton('✅ Yes, mark') === null, 'offered finish anyway');
+  check(adiCounts().A === 0, 'marked absent');
+});
+
+test('Late name after Finish flips A → P, and keeps everyone else', function(check) {
+  sendText('Aarav Kumar');
+  tap('✅ Mark 1 Present');
+  tap('🏁 Finish day');
+  tap('✅ Yes, mark');
+  sendText('Meena');
+  tap('✅ Mark 1 Present');
+  check(mark('Meena Kumari') === 'P' && mark('Aarav Kumar') === 'P', 'late flip failed');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), 'counts ' + JSON.stringify(adiCounts()));
+});
+
+test('"absent: name" asks before changing P → A; Cancel keeps P', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  sendText('absent: Bhavya');
+  check(mark('Bhavya Sri') === 'P', 'changed without confirmation');
+  tap('Cancel');
+  check(mark('Bhavya Sri') === 'P', 'Cancel still changed it');
+  sendText('absent: Bhavya');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Bhavya Sri') === 'A' && mark('Aarav Kumar') === 'P', 'correction wrong');
+});
+
+test('Voice note starting with "absent" goes through the same confirmation', function(check) {
+  sendText('Aarav Kumar');
+  tap('✅ Mark 1 Present');
+  sendVoice('Absent Aarav Kumar');
+  check(mark('Aarav Kumar') === 'P', 'changed without confirmation');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Aarav Kumar') === 'A', 'not changed after Yes');
+});
+
+test('"remove: name" drops it from the waiting list only', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  sendText('remove: Bhavya');
+  check(findButton('✅ Mark 1 Present') !== null, 'waiting list not reduced');
+  tap('✅ Mark 1 Present');
+  check(mark('Bhavya Sri') === '' && mark('Aarav Kumar') === 'P', 'wrong rows');
+});
+
+test('A name that is already P is not added again; existing P never overwritten', function(check) {
+  sendText('Aarav Kumar');
+  tap('✅ Mark 1 Present');
+  var before = WRITES.length;
+  sendText('Aarav Kumar');
+  check(lastText().indexOf('already Present') !== -1, 'no "already Present" note');
+  check(findButton('✅ Mark') === null || findButton('✅ Mark').data.indexOf('ap:') === 0 && lastText().indexOf('Waiting list is empty') !== -1, 'offered to re-mark');
+  check(WRITES.length === before, 'wrote again');
+});
+
+test('Clear list writes nothing', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('🗑 Clear list');
+  check(WRITES.length === 0, 'wrote something');
+  sendText('/finish');
+  tap('✅ Yes, mark 20 Absent');
+  check(eq(adiCounts(), { P: 0, A: 20, blank: 0 }), 'counts ' + JSON.stringify(adiCounts()));
+});
+
+test('Buttons from the old bot version do nothing', function(check) {
+  tapData('approve:12345678', 5);
+  tapData('cancel:12345678', 5);
+  check(WRITES.length === 0, 'old button wrote');
+});
+
+test('Two columns with today\'s date → refuses to write', function(check) {
+  GRID[0][8] = TODAY;
+  sendText('Aarav Kumar');
+  check(lastText().indexOf('Found 2 columns') !== -1, 'no duplicate-column error');
+  check(WRITES.length === 0, 'wrote anyway');
+  GRID[0][8] = TMRW;
+});
+
+test('Typed "Black students mark them A" asks to Finish, then marks only blanks A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  sendText('Black  students mark them A');
+  check(WRITES.length === 1, 'wrote without the Yes');
+  check(findButton('✅ Yes, mark 18 Absent') !== null, 'no Finish confirmation, last message: ' + lastText().slice(0, 120));
+  tap('✅ Yes, mark 18 Absent');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), 'counts ' + JSON.stringify(adiCounts()));
+  check(mark('Aarav Kumar') === 'P', 'P was overwritten');
+});
+
+test('Other ways of saying "mark the blanks absent" all go to Finish', function(check) {
+  ['Marks them A', 'mark all blanks as absent', 'absent all blanks', 'Mark remaining students A', 'mark empty ones to A'].forEach(function(t) {
+    TG = [];
+    sendText(t);
+    check(findButton('✅ Yes, mark') !== null, '"' + t + '" did not ask to Finish; got: ' + lastText().slice(0, 80));
+    var no = findButton('Not yet'); if (no) tapData(no.data, no.messageId);
+  });
+  check(WRITES.length === 0, 'something was written');
+});
+
+test('Typed question about counts gets the status, not a name lookup', function(check) {
+  sendText('I want to know 174 students attendence is marked A or they are blank check');
+  check(lastText().indexOf('Blank: <b>20</b>') !== -1, 'no status reply; got: ' + lastText().slice(0, 120));
+  check(findButton('✅ Yes, mark') === null && findButton('✅ Mark') === null, 'showed a Finish/approve button');
+  check(WRITES.length === 0, 'wrote something');
+});
+
+test('Names and "absent: name" still work as before', function(check) {
+  sendText('Aarav Kumar, Kiran Rao');
+  check(findButton('✅ Mark 2 Present') !== null, 'names not previewed');
+  tap('✅ Mark 2 Present');
+  sendText('absent: Kiran Rao');
+  check(findButton('✅ Yes, mark') === null || lastText().indexOf('Kiran') !== -1, 'absent: went to Finish');
+  check(lastText().indexOf('Kiran Rao') !== -1, 'absent correction did not name the student');
+});
+
+test('Voice note is sent to Groq as .ogg (Telegram saves .oga, which Groq rejects)', function(check) {
+  sendVoice('Aarav Kumar');
+  check(/\.ogg$/.test(LAST_BLOB_NAME), 'blob name was ' + LAST_BLOB_NAME);
+  check(findButton('✅ Mark 1 Present') !== null, 'voice names not previewed');
+});
+
+test('Groq down + Gemini busy once: Gemini is retried and the names still arrive', function(check) {
+  PROPS.GEMINI_API_KEY = 'test-gemini';
+  GROQ_FAIL = { code: 400, body: '{"error":{"message":"file must be one of the following types"}}' };
+  GEMINI_CODES = [503];
+  sendVoice('Aarav Kumar');
+  check(GEMINI_CALLS === 2, 'Gemini calls: ' + GEMINI_CALLS);
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview after retry; got: ' + lastText().slice(0, 120));
+});
+
+test('Spoken "mark all the blanks absent" goes to Finish', function(check) {
+  sendVoice('Mark all the blanks absent.');
+  check(findButton('✅ Yes, mark 20 Absent') !== null, 'no Finish confirmation; got: ' + lastText().slice(0, 120));
+  check(WRITES.length === 0, 'wrote without Yes');
+});
+
+test('Voice "Mark Kiran Rao as absent." asks once, then P → A', function(check) {
+  sendText('Kiran Rao, Aarav Kumar');
+  tap('✅ Mark 2 Present');
+  sendVoice('Mark Kiran Rao as absent.');
+  check(mark('Kiran Rao') === 'P', 'changed before Yes');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Kiran Rao') === 'A' && mark('Aarav Kumar') === 'P', 'Kiran ' + mark('Kiran Rao') + ', Aarav ' + mark('Aarav Kumar'));
+});
+
+test('Typed "Mark Kiran Rao as absent" / "Kiran Rao absent" / "Kiran Rao A" all ask P → A', function(check) {
+  sendText('Kiran Rao');
+  tap('✅ Mark 1 Present');
+  ['Mark Kiran Rao as absent', 'Kiran Rao absent', 'Kiran Rao A'].forEach(function(t) {
+    TG = [];
+    sendText(t);
+    check(findButton('✅ Yes, change 1 to A') !== null, '"' + t + '" did not ask; got: ' + lastText().slice(0, 100));
+  });
+  check(mark('Kiran Rao') === 'P', 'changed without Yes');
+});
+
+test('A blank student can be marked absent by name (asks first)', function(check) {
+  sendText('Mark Farhan Ali absent');
+  tap('✅ Yes, change 1 to A');
+  check(mark('Farhan Ali') === 'A', 'Farhan is ' + mark('Farhan Ali'));
+  check(adiCounts().A === 1, 'others changed: ' + JSON.stringify(adiCounts()));
+});
+
+test('Absent student can be marked present by name ("Mark X as present")', function(check) {
+  sendText('mark the blanks A');
+  tap('✅ Yes, mark 20 Absent');
+  sendText('Mark Farhan Ali as present');
+  tap('✅ Mark 1 Present');
+  check(mark('Farhan Ali') === 'P', 'Farhan is ' + mark('Farhan Ali'));
+  check(eq(adiCounts(), { P: 1, A: 19, blank: 0 }), JSON.stringify(adiCounts()));
+});
+
+test('"Mark up centre" gives P / A / blank brief with a button to mark blanks A', function(check) {
+  sendText('Aarav Kumar, Bhavya Sri');
+  tap('✅ Mark 2 Present');
+  sendText('Mark up centre');
+  var t = lastText();
+  check(t.indexOf('Present (P): <b>2</b>') !== -1 && t.indexOf('Blank: <b>18</b>') !== -1, 'no brief; got: ' + t.slice(0, 120));
+  tap('🏁 Mark 18 blanks Absent');
+  check(WRITES.length === 1, 'wrote before the Yes');
+  tap('✅ Yes, mark 18 Absent');
+  check(eq(adiCounts(), { P: 2, A: 18, blank: 0 }), JSON.stringify(adiCounts()));
+});
+
+test('Initials like "A" inside a name are not read as Absent', function(check) {
+  check(detectIntent_('Mark A Kiran Rao present') === null, 'present with initial A: ' + detectIntent_('Mark A Kiran Rao present'));
+  check(detectIntent_('A Kiran Rao, Bhavya Sri') === null, 'name list with initial A');
+  check(detectIntent_('Mark K John Aditya as absent') === 'absent', 'absent request missed');
+});
+
+test('Schedule: 18:45 / 19:30 IST are converted to the right instants', function(check) {
+  check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'HH:mm') === '18:45', '18:45 wrong');
+  check(Utilities.formatDate(istTimeToday_('19:30'), TZ, 'HH:mm') === '19:30', '19:30 wrong');
+  check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'yyyy-MM-dd') === Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), 'not today');
+  check(eq(getScheduleTimes_(), { reminder: '18:45', finish: '19:30' }), 'defaults ' + JSON.stringify(getScheduleTimes_()));
+  check(validHhmm_('7:05') === '07:05' && validHhmm_('24:00') === null && validHhmm_('abc') === null, 'HH:mm validation');
+});
+
+test('Schedule: install replaces old reminder triggers, adds daily planner, books only future times', function(check) {
+  var now = new Date();
+  var hhmm = function(ms) { return Utilities.formatDate(new Date(ms), TZ, 'HH:mm'); };
+  var later = hhmm(now.getTime() + 20 * 60000);
+  var earlier = hhmm(now.getTime() - 20 * 60000);
+  if (later < earlier) return; // test run within 20 min of midnight IST — skip
+  PROPS.REMINDER_TIME = later;
+  PROPS.FINISH_TIME = earlier;
+  oldTrigger('sendDailyReminder');      // the old 7-8pm day timer
+  oldTrigger('sendFinishReminder');
+  oldTrigger('doSomethingElse');        // unrelated trigger must survive
+  var booked = installAttendanceSchedule();
+  var fns = TRIGGERS.map(function(t) { return t.spec.fn + (t.spec.old ? '(old)' : ''); }).sort();
+  check(eq(fns, ['doSomethingElse(old)', 'planTodayReminders', 'sendDailyReminder']), 'triggers now: ' + fns.join(', '));
+  var planner = TRIGGERS.filter(function(t) { return t.spec.fn === 'planTodayReminders'; })[0];
+  check(planner && planner.spec.everyDays === 1 && planner.spec.atHour === 1 && planner.spec.tz === 'Asia/Kolkata', 'planner not daily 1am IST');
+  var rem = TRIGGERS.filter(function(t) { return t.spec.fn === 'sendDailyReminder'; })[0];
+  check(rem && Utilities.formatDate(rem.spec.at, TZ, 'HH:mm') === later, 'reminder not at ' + later);
+  check(/skipped/.test(booked.sendFinishReminder), 'past time was booked');
+  planTodayReminders(); // running the planner again must not duplicate
+  check(TRIGGERS.filter(function(t) { return t.spec.fn === 'sendDailyReminder'; }).length === 1, 'duplicate reminder triggers');
+});
+
+test('Other users are blocked', function(check) {
+  post({ message: { chat: { id: 999 }, text: 'Aarav Kumar' } });
+  check(lastText().indexOf('Not authorized') !== -1, 'not blocked');
+  check(WRITES.length === 0, 'wrote');
+});
+
+// ---------------------------------------------------------------- Report
+var failed = results.filter(function(r) { return r.fails.length; });
+document.getElementById('summary').innerHTML =
+  '<h2 class="' + (failed.length ? 'fail' : 'pass') + '">' + (results.length - failed.length) + ' / ' + results.length + ' passed</h2>';
+document.getElementById('out').innerHTML = results.map(function(r) {
+  return '<div class="' + (r.fails.length ? 'fail' : 'pass') + '">' + (r.fails.length ? '✗ ' : '✓ ') + r.name +
+    (r.fails.length ? '<pre>' + r.fails.join('\n').replace(/</g, '&lt;') + '</pre>' : '') + '</div>';
+}).join('');
+</script>
+</body>
+</html>

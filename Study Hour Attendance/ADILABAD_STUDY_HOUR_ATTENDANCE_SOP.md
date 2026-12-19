@@ -1,0 +1,120 @@
+﻿# Adilabad Study Hour Attendance — Standard Operating Procedure (SOP)
+
+**Last Updated:** 2026-12-19
+
+---
+
+## 1. Direct Sheet Link Rule (Do NOT Open WhatsApp for the Link)
+- **Saved Sheet URL (use directly every time — do NOT open WhatsApp just to copy or fetch it):**
+  `https://docs.google.com/spreadsheets/d/1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU/edit?gid=1391994392#gid=1391994392`
+- **WhatsApp Desktop Rule (only when explicitly asked to check WhatsApp messages):**
+  - Always use the **installed Windows WhatsApp Desktop app** (`5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App`, process `WhatsApp.Root`).
+  - **Do NOT use WhatsApp Web** in the built-in browser (WhatsApp Web blocks it with an unsupported-browser error, and the user explicitly wants desktop-app-only access).
+  - **Reading messages:** WhatsApp Desktop renders its chat pane inside a container that does not expose inner chat text to Windows UI Automation. Bring the window to front, maximize it, capture a screenshot to the scratch folder, and read it visually (zoom-cropping any URLs to avoid `l`/`I`/`1` or `0`/`O` transcription errors).
+  - **Key Group:** `APTS CAH's and Acad associates` — where `Uday Kumar Sir Vedantu` posts study hour attendance reminders and updates.
+
+---
+
+## 2. Master Attendance Google Sheet
+- **Title:** `Daily Absentee Remarks_APTS Sheet`
+- **Spreadsheet ID:** `1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU`
+- **Target Tab:** **`Study Hour attendance`** (`gid=1391994392`)
+  - Direct URL: `https://docs.google.com/spreadsheets/d/1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU/edit?gid=1391994392#gid=1391994392`
+- **Related Tabs (reference only unless asked to edit):**
+  - `Daily attendance` (`gid=2022497188`) — center/grade summary table
+  - `Adilabad` (`gid=0`) — daily absentee remarks log
+  - `15days absent ` (`gid=145582850`)
+  - `Pivot Table Adilabad` (`gid=1736296626`)
+- **Center Filter:** **Strictly `Column B (Center) = Adilabad` only.** Never modify rows belonging to other centers (Kadapa, Warangal, etc.).
+- **Adilabad Scope (as of 19-Dec-2026):** 197 students across 6 batches:
+  - `Dhristi-JEE-WD-Adilabad-(26-27)-A` (40)
+  - `Dhristi-NEET-WD-Adilabad-(26-27)-A` (10)
+  - `Manthan-NEET-WD-Adilabad-(26-27)-A` (21)
+  - `Sankalp-JEE-WD-Adilabad-(26-27)-A` (45)
+  - `Sankalp-JEE-WD-Adilabad-(26-27)-B` (41)
+  - `Sankalp-NEET-WD-Adilabad-(26-27)-A` (40)
+
+---
+
+## 3. Daily Attendance Marking Rules (`Study Hour attendance`)
+Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in Antigravity, or the **Google Sheets connector** in Claude Code (the `gsheets` CLI is not installed there) — never scrape Google Sheets URLs.
+
+1. **Date Column Selection:**
+   - Locate today's column header matching the local `Asia/Kolkata` date (`dd-MMM`, e.g., `19-Dec`).
+   - Verify the exact column letter before writing.
+2. **Mandatory Approval Gate (NEVER Edit Before Permission):**
+   - When the user provides student names, **ONLY analyze and match them first — do NOT write or edit ANY cell (`P` or `A`) in the sheet until the user explicitly grants permission/authorization** (e.g., "approved", "go ahead", "mark it").
+   - Present a clear preview showing:
+     - `Input Name → Sheet Student Name (Batch, Col F)` for every matched student
+     - Any unmatched or ambiguous names needing clarification
+     - Exact counts that will be marked `P` and `A`
+   - Once approved, apply the updates strictly to **Adilabad** rows in today's date column.
+3. **Present vs. Absent Rule (one running list per day):**
+   - The user provides **Present (`P`)** names in **one or many messages / voice notes**. Every new message is **added** to today's list — never replaces earlier names.
+   - Each preview shows the **whole** waiting list (all messages so far) and asks the user to confirm all of them or say which to leave out.
+   - Approval writes **only `P`**. It **never** writes `A`.
+   - **`A` only at "Finish day":** when the user says everyone present is in, preview how many blank Adilabad rows (including Column F = `No`) will become `A` — listing the Column F = `Yes` students among them — and write `A` only after a second explicit approval. Only **blank** cells become `A`.
+   - Changing an existing **`P` → `A`** needs an explicit request naming the student plus its own approval.
+   - *(Confirmed from 18-Dec baseline: 49 `Yes` rows → 23 `P`, 26 `A`; 148 `No` rows → all 148 `A`.)*
+   - *(19-Dec-2026 incident: the old bot marked everyone not in the latest message `A` on every approval, so a second voice note turned the first 10 students absent. Fixed by the running-list design above.)*
+4. **Fuzzy Name Matching & Column F Priority:**
+   - Handle **spelling mismatches, phonetic typos, shortened names, or missing words/surnames** when matching user-provided names against **Column D (`Student Name`)** in Adilabad rows.
+   - **Always consult Column F (`Student Availability for Study hour`):** students marked **`Yes`** are the primary expected attendees (49 students). When a partial/fuzzy name could match multiple students, **prioritize `Column F = Yes`**.
+   - If a name is genuinely ambiguous (two `Yes` candidates or very weak match), **flag and ask the user** instead of guessing silently.
+5. **Adding Missed Names Later:**
+   - If the user sends additional/missed names later for the same date (before or after Finish), verify/preview them first and (after approval) **only set those specific rows to `P`** (blank → `P`, or `A` → `P` for late arrivals).
+   - **Never overwrite** students already marked `P` for that date, and never mark anyone else `A` as a side effect.
+6. **Post-Update Confirmation:**
+   - After writing (post-approval), report the exact date & column updated, rows changed, and final counts (`Present (P)`, `Absent (A)`, `Total Adilabad rows`).
+7. **Batching & Safety:**
+   - Write only the **Adilabad rows** inside today's date column (never rewrite full sheets or other centers' rows).
+   - Never print full student PII lists unprompted outside of the requested attendance preview/confirmation.
+
+---
+
+## 4. Continuous Learning / Question-First Rule
+- Whenever unsure about sheet navigation, tab structure, column meaning, date format, or student name matching, **always ask the user a short clarifying question** so their answer can be incorporated into this SOP.
+
+---
+
+## 5. Daily 7:00 PM IST Reminder Automation
+- **Display Name:** `Daily Study Hour Attendance Reminder`
+- **Automation ID:** `daily-study-hour-attendance-reminder`
+- **Schedule:** `CRON_TZ=Asia/Kolkata 0 19 * * *` (every day at **7:00 PM IST**)
+- **Webhook Space:** Same **authorization webhook** (`spaces/AAQANaJox5E`), loaded dynamically at runtime from `C:\Users\Charanmanoj_VMDRE341\.gemini\config\sidecars\adilabad-test-scheduler-check\notify_chat.ps1` (`$authWebhook`).
+  - **Secret Safety:** Never hardcode or commit `?key=...&token=...` webhook credentials into markdown/SOP/Git files.
+- **Sender Script:** `C:\Users\Charanmanoj_VMDRE341\.gemini\config\sidecars\daily-study-hour-attendance-reminder\send_attendance_reminder.ps1`
+- **Action:** Posts a Google Chat card with an **Open Study Hour Attendance** button linking directly to `gid=1391994392`.
+- **Enablement:** Starts **DISABLED** until explicitly enabled by the user on the automation card or Automations dashboard.
+
+---
+
+## 6. Cloud Telegram Bot (`@John07071999_bot` — 24/7, No Laptop Needed)
+- **Bot Name / Username:** `John` (`@John07071999_bot`)
+- **Apps Script Project:** `Adilabad Attendance Bot` (`1QZJGn8e-p4ELjNm086gZ7T-PSADky6sc6dtXoo-2p2oHElXTQgIl75-y`, Time zone `Asia/Kolkata`, deployed as Web App `Execute as: Me`, `Who has access: Anyone`).
+- **Script Properties Keys (values stored ONLY inside Apps Script, never in Git):**
+  - `TELEGRAM_BOT_TOKEN`
+  - `ALLOWED_CHAT_ID` (`<YOUR_TELEGRAM_CHAT_ID>` — blocks all other users)
+  - `WEBHOOK_SECRET`
+  - `WEB_APP_URL`
+  - `GROQ_API_KEY` *(primary voice transcription — `whisper-large-v3-turbo`)*
+  - `GEMINI_API_KEY` *(fallback voice transcription — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`)*
+- **Daily Schedule (exact times, IST — study hour 6:45–7:30 PM):**
+  - **6:45 PM** `sendDailyReminder` — "send today's Present names".
+  - **7:30 PM** `sendFinishReminder` — only if any Adilabad row is still blank: counts + a **Finish day** button (never marks anyone by itself).
+  - How: Apps Script day timers only offer 1-hour windows, so `installAttendanceSchedule()` (run once from the editor, approve the permission popup) creates a daily `planTodayReminders` trigger (1–2 AM IST) that books both as one-time triggers at the exact times. Change times via Script Properties `REMINDER_TIME` / `FINISH_TIME` (`HH:mm`) and run `installAttendanceSchedule` again. It also removes the old `7pm to 8pm` day-timer trigger.
+  - Installed and live since 19-Dec-2026 (web app Version 8; Version 7 kept for rollback). The `script.scriptapp` permission had to be approved from a normal Chrome window — the popup in Claude's browser pane kept failing.
+- **Claude cloud scheduled task (read-only check):** `Adilabad attendance 6:30 PM check` runs daily at **6:30 PM IST** (`CRON_TZ=Asia/Kolkata 30 18 * * *`, Claude Sonnet 5.5, connectors: Google Sheets + Gmail). It reads today's Adilabad column and emails the counts (P / A / blank, blanks among Column F = `Yes`) to the user's work Gmail — **counts only, no student names, never writes to the sheet**. Manage, pause or delete at `https://claude.ai/code/routines/trig_01GuZepybFC83FvsAg77bhay`. If the Sheets connector can't open the sheet, the email says so.
+- **Capabilities:**
+  - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**), in **as many messages as needed**.
+  - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop), deduplicates `update_id` via `CacheService`, and serialises updates with `LockService`.
+  - **Running list per day** (Script Property `DAY_<chatId>_<yyyy-MM-dd>`): every message adds to the waiting list; the preview shows all waiting names with a ✅/⬜ tick button each, plus **Mark N Present** / **Clear list**. Older previews are marked outdated and their buttons do nothing.
+  - **Mark N Present** writes only `P` (blank/`A` → `P`), never `A`, and re-reads today's column at the moment of writing.
+  - **Finish day** (button, `/finish`, or plain text like "mark the blanks A" / "absent all blanks") is the only step that writes `A`: it lists the Column F = `Yes` students who would become `A`, waits for **Yes, mark N Absent**, and fills only blank cells. Blocked while names are still waiting.
+  - **Mark a named student absent:** "name absent", "Mark name as absent", "name A" or `absent: name` (typed or spoken, anywhere in the sentence) previews the change for students who are `P` or blank and waits for **Yes**. **Mark present:** "name present", "Mark name as present" or just the name (A/blank → P after **Mark N Present**). **Centre brief:** "centre", "mark up centre", "summary" or `/status` → P / A / blank counts plus a **🏁 Mark N blanks Absent** button (asks once more). **`remove: name`** drops a name from the waiting list without writing.
+  - Refuses to write if two columns carry today's date.
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`. Questions such as "how many are blank?" or "…marked A or blank, check" get the `/status` counts (never a write).
+  - Voice notes go to Groq as `.ogg`. Telegram names them `.oga`, which made Groq reject every voice note with HTTP 400 (fixed 19-Dec-2026, Version 9). Gemini is retried once on 429/500/503, and errors now show the service's own reason.
+- **Offline tests:** `tests/bot_harness.html` (fake sheet + fake Telegram, made-up names). Build with `tests/build_harness.ps1`, then open `tests/.built/harness.html` in a browser.
+- **Standalone GitHub Repo:** `https://github.com/charanmanojg-07/student-attendance-automation` (local folder: `D:\Vedantu work flow\student-attendance-automation`).
+
