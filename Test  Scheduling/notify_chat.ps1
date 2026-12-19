@@ -105,6 +105,17 @@ $payloadObj = @{
     )
 }
 
+# ---- Mirror to Telegram (runs alongside Google Chat; a Telegram problem never blocks the Chat card) ----
+try {
+    $tgScript = Join-Path $PSScriptRoot "notify_telegram.ps1"
+    if (Test-Path $tgScript) {
+        $tgKind = if ($TimeoutAlert) { "TimeoutAlert" } elseif ($AuthAlert) { "AuthAlert" } else { "Completion" }
+        $tgMsg = Join-Path $env:TEMP ("tg_msg_" + [guid]::NewGuid().ToString("N").Substring(0, 8) + ".md")
+        [System.IO.File]::WriteAllText($tgMsg, $Text, (New-Object System.Text.UTF8Encoding($false)))
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $tgScript -Kind $tgKind -MessageFile $tgMsg | ForEach-Object { Write-Output $_ }
+        Remove-Item $tgMsg -ErrorAction SilentlyContinue
+    }
+} catch { Write-Output ("Telegram mirror failed: " + $_.Exception.Message) }
 $payload = $payloadObj | ConvertTo-Json -Depth 12
 $bytes   = [System.Text.Encoding]::UTF8.GetBytes($payload)
 $resp    = Invoke-RestMethod -Uri $WebhookUrl -Method Post -ContentType "application/json; charset=utf-8" -Body $bytes

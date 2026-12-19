@@ -50,7 +50,11 @@ Follow the full runbook in `Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md`
    - Re-export the local `<tab>.csv` from the tab so it carries the Listing IDs too.
    - **Final Listing ID gate (every run, before the card AND before stopping):** `powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Vedantu work flow\Test  Scheduling\Verify_Listing_IDs.ps1" -Fix` must end with `RESULT: PASS` — it checks the Test Log (`Scheduled? = Yes` rows have a 24-hex Listing ID) and every `VLC_Classroom_*` tab + local CSV (column A filled, equal to the Test Log). Resolve any `FAIL` via a V-Tools look-up and re-run. `notify_chat.ps1` runs the same gate and refuses to send on FAIL.
    - Then **send the completion card immediately — never ask the user for approval** (scheduled and manual runs alike). Card lines: `Scheduling is done` / `Rescheduled (time corrected)` / `Not scheduled (Remark: …)`. No card if nothing new was scheduled that day.
-7. **30-Day `Test Log`, Cadence & Single Thread:**
+7. **Telegram (alongside Google Chat; MEMORY Section 5b):**
+   - Config with the bot token is local only: `C:\Users\Charanmanoj_VMDRE341\.gemini\config\telegram\telegram.json` — never commit it.
+   - `notify_chat.ps1` mirrors completion cards and auth/timeout alerts to the Telegram topics automatically.
+   - Every 10:00 and 18:00 run: `Upcoming_Tests_Digest.ps1 -Send` (next 7 days from `Test DUMP 2026`, nothing sent for an empty week) and `Telegram_Cleanup.ps1` (30-day retention).
+8. **30-Day `Test Log`, Cadence & Single Thread:**
    - Prune any `Test Log` row older than 30 days on every run.
    - Morning (`10:00 AM IST`) or Evening with no exam in the next 2 days: Check-only (no CSV export, no upload, no completion webhook).
    - Scheduled automation runs with `--reuse-conversation` so all `10:00 AM` / `6:00 PM` runs stay in one persistent thread.

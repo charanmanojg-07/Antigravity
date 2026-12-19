@@ -1,4 +1,6 @@
 # Secrets & environment files
+telegram.json
+sent_messages.csv
 .env
 .env.*
 *.pem

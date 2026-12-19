@@ -157,6 +157,23 @@
 
 ---
 
+## 5b. Telegram Notifications (added 20-Dec-2026; runs alongside Google Chat)
+- **Group:** one Telegram supergroup with **Topics** on; the bot is admin (Manage topics, Delete messages). Topics:
+  - `📋 Test Notification & Scheduling` — completion cards + the 7-day upcoming-tests digest.
+  - `🔐 Google Authentication` — `Continue with Google` auth / timeout alerts (and future Google approvals).
+  - `🕒 Study Hour Attendance` — attendance chat with the bot (owned by the study-hour-attendance workflow).
+  - Add a topic later: add it under `topics` in the config, run `Telegram_Setup.ps1` again.
+- **Config (local only, NEVER in git):** `C:\Users\Charanmanoj_VMDRE341\.gemini\config\telegram\telegram.json` (`bot_token`, `chat_id`, topic `thread_id`s, `retention_days` = 30). Sent-message list for cleanup: `sent_messages.csv` in the same folder.
+- **Scripts (working folder, copies in the repo):** `Telegram_Common.ps1` (helpers), `Telegram_Setup.ps1` (finds the group, checks permissions, creates topics), `notify_telegram.ps1` (`-Topic`, `-Kind Completion|Digest|AuthAlert|TimeoutAlert|Info`), `Upcoming_Tests_Digest.ps1` (`-Send`), `Telegram_Cleanup.ps1`.
+- **What goes out automatically:**
+  1. `notify_chat.ps1` mirrors every completion card and every `-AuthAlert` / `-TimeoutAlert` to the matching Telegram topic. A Telegram failure never blocks the Google Chat card.
+  2. **Every 10:00 and 18:00 run:** `Upcoming_Tests_Digest.ps1 -Send` posts the tests of the next **7 days** from `Test DUMP 2026` (times after Rules A/B/D; ✅ scheduled with Listing ID / ⏳ pending / ⚠️ to check, e.g. unreadable time cell or missing Test ID). Nothing is sent when the week is empty. This digest is Telegram-only and is allowed on the morning check-only run.
+  3. **Completion cards on Telegram obey the same final Listing ID gate** (`notify_telegram.ps1 -Kind Completion` needs a `RESULT: PASS` from the last 15 minutes, else runs `Verify_Listing_IDs.ps1 -Fix` and refuses on FAIL).
+- **30-day retention:** set the group's own **Auto-delete messages = 1 month** (Telegram setting, primary). `Telegram_Cleanup.ps1` on every run deletes bot messages older than 30 days as a backup (Telegram may refuse very old ones; those are reported and dropped).
+- **`Continue with Google` cannot be approved from Telegram:** Google blocks automated sign-in and V-Tools needs a real browser login; the alert only speeds up the human click. Real fix = ask Vedantu for an API key / service account for bulk scheduling.
+
+---
+
 ## 6. Current Verified Status (18-Dec-2026)
 - **`21-Dec-2026`:**
   - `RT-10` (`6a2021e8a1ac984e08399945`), `RT-10(A)` (`6a2021e8a1ac984e08399946`), and `CT-09` (`6b23dcac8630862bd2f6a430`) — **`Scheduled? = Yes`** (`Test Linked = Yes` verified live in Test Scheduling Bulk browser; Listing IDs restored in `VLC_Classroom_21-12-2026_to_21-12-2026_17-12-2026` and `Test Log`).

@@ -202,6 +202,11 @@ try {
         exit 1
     }
     Write-Output "RESULT: PASS - Test Log, VLC tabs and local CSVs all have their Listing IDs."
+    try {
+        $logDir = Join-Path $PSScriptRoot "logs"
+        if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir | Out-Null }
+        Set-Content -Path (Join-Path $logDir "listing_gate_pass.txt") -Value ([DateTime]::UtcNow.ToString("o")) -Encoding ASCII
+    } catch { }
     exit 0
 } catch {
     Write-Output "ERROR: $($_.Exception.Message)"
