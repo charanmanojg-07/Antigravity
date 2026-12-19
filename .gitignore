@@ -19,3 +19,6 @@ scratch/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Built test page
+tests/.built/

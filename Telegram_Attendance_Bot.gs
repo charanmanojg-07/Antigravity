@@ -13,19 +13,26 @@
  *     SHEET_NAME          (optional) Defaults to "Study Hour attendance"
  *     CENTER_FILTER       (optional) Defaults to "Adilabad"
  *
- * SOP Rules Enforced:
- *   1. Strictly filters Center = Adilabad (never touches other centers).
- *   2. Fuzzy-matches typed/voice-dictated student names (typos, missing words).
- *   3. Prioritizes Column F ("Student Availability for Study hour") = "Yes".
- *   4. NEVER edits the sheet until you tap "Approve & Update".
- *   5. If today's column is blank: marks matched = P, remaining Adilabad = A.
- *   6. If today's column already has marks: ONLY flips matched rows to P (never overwrites existing P).
+ * How a day works (one running list per day):
+ *   1. Every text message or voice note ADDS its names to today's waiting list.
+ *      Names from earlier messages are never dropped or replaced.
+ *   2. The preview shows the whole waiting list with a tick per student.
+ *      Tap a name to untick it, then tap "Mark N Present".
+ *   3. Approving writes ONLY "P". It never writes "A".
+ *   4. "A" is written only by "Finish day", which asks for a second
+ *      confirmation and only fills students who have no mark yet.
+ *   5. Turning an existing "P" into "A" needs an explicit "absent: name"
+ *      message and its own confirmation.
+ *   6. Strictly filters Center = Adilabad (never touches other centers).
+ *   7. Fuzzy-matches names (typos, missing words), prioritising Column F = Yes.
  */
 
 var DEFAULT_SPREADSHEET_ID = '1neZL9mKJoH04SSMfdpK5ExYWMR2pZNV8H-8WlX0gzrU';
 var DEFAULT_SHEET_NAME = 'Study Hour attendance';
 var DEFAULT_CENTER = 'Adilabad';
+var SHEET_GID = '1391994392';
 var TIMEZONE = 'Asia/Kolkata';
+var MAX_TOGGLE_BUTTONS = 60;
 
 function getConfig_() {
   var props = PropertiesService.getScriptProperties();
@@ -79,15 +86,19 @@ function doPost(e) {
       handleMessage_(cfg, body.message);
     }
   } catch (err) {
-    Logger.log('doPost error: ' + err.stack);
+    Logger.log('doPost error: ' + (err && err.stack ? err.stack : err));
     try {
       if (cfg.token && cfg.allowedChatId) {
-        sendTelegramMessage_(cfg.token, cfg.allowedChatId, 'Error: ' + String(err.message || err));
+        sendTelegramMessage_(cfg.token, cfg.allowedChatId, 'Error: ' + escapeHtml_(String(err.message || err)));
       }
     } catch (_) {}
   }
   return HtmlService.createHtmlOutput('OK');
 }
+
+// ---------------------------------------------------------------------------
+// Incoming messages
+// ---------------------------------------------------------------------------
 
 function handleMessage_(cfg, message) {
   var chatId = String(message.chat.id);
@@ -111,33 +122,61 @@ function handleMessage_(cfg, message) {
   }
 
   if (text === '/start' || text === '/help') {
-    sendTelegramMessage_(
-      cfg.token,
-      chatId,
-      '<b>Adilabad Study Hour Attendance Bot</b>\n\n' +
-      '• Send a <b>text list</b> OR a <b>voice note</b> of <b>Present</b> student names.\n' +
-      '• I will transcribe voice notes (using Gemini), fuzzy-match names (prioritizing Col F = Yes), and send a preview.\n' +
-      '• Nothing is edited until you tap <b>Approve &amp; Update</b>.\n\n' +
-      'Commands:\n' +
-      '/status — Check today\'s P / A / blank counts\n' +
-      '/id — Show your chat ID'
-    );
+    sendTelegramMessage_(cfg.token, chatId, helpText_());
     return;
   }
-
   if (text === '/status') {
     sendTodayStatus_(cfg, chatId);
     return;
   }
+  if (text === '/list') {
+    resendWaitingList_(cfg, chatId);
+    return;
+  }
+  if (text === '/finish') {
+    startFinish_(cfg, chatId);
+    return;
+  }
 
-  // Treat any other message as a list of Present student names
+  var absentNames = parseCommandNames_(text, /^\s*(?:mark\s+)?absent\b\s*[:\-]?\s*/i);
+  if (absentNames) {
+    startAbsentCorrection_(cfg, chatId, absentNames);
+    return;
+  }
+
+  var removeNames = parseCommandNames_(text, /^\s*remove\b\s*[:\-]?\s*/i);
+  if (removeNames) {
+    removeFromWaiting_(cfg, chatId, removeNames);
+    return;
+  }
+
+  // Anything else is a list of Present student names
   var inputNames = parseNameList_(text);
   if (inputNames.length === 0) {
     sendTelegramMessage_(cfg.token, chatId, 'No student names detected. Send names separated by commas or new lines.');
     return;
   }
+  addNamesAndPreview_(cfg, chatId, inputNames, null, null);
+}
 
-  buildAndSendPreview_(cfg, chatId, inputNames, null, null);
+function helpText_() {
+  return '<b>Adilabad Study Hour Attendance Bot</b>\n\n' +
+    '<b>Adding Present students</b>\n' +
+    '• Send names as text or a voice note, as many messages as you like.\n' +
+    '• Every message is ADDED to today\'s waiting list. Nothing earlier is lost.\n' +
+    '• Tap a name in the list to untick it, then tap <b>Mark N Present</b>.\n' +
+    '• Approving only writes <b>P</b>. It never marks anyone absent.\n\n' +
+    '<b>Absent</b>\n' +
+    '• Tap <b>Finish day</b> (or send /finish) when everyone present is in. ' +
+    'It shows who will get <b>A</b> and waits for your Yes.\n' +
+    '• To change a student from P to A send: <code>absent: name</code> (asks first).\n' +
+    '• To drop a name from the waiting list send: <code>remove: name</code>\n\n' +
+    '<b>Commands</b>\n' +
+    '/list — show today\'s waiting list again\n' +
+    '/status — today\'s P / A / blank counts\n' +
+    '/finish — mark remaining students absent (asks first)\n' +
+    '/id — show your chat ID\n\n' +
+    'Voice notes: Groq first, Gemini as backup.';
 }
 
 function handleVoiceMessage_(cfg, message) {
@@ -150,9 +189,9 @@ function handleVoiceMessage_(cfg, message) {
     sendTelegramMessage_(
       cfg.token,
       chatId,
-      'Voice notes need a free <b>GEMINI_API_KEY</b> and/or <b>GROQ_API_KEY</b>.\n\n' +
-      '1. Gemini: aistudio.google.com/apikey\n' +
-      '2. Groq: console.groq.com/keys\n' +
+      'Voice notes need a free <b>GROQ_API_KEY</b> and/or <b>GEMINI_API_KEY</b>.\n\n' +
+      '1. Groq: console.groq.com/keys\n' +
+      '2. Gemini: aistudio.google.com/apikey\n' +
       '3. Add either (or both) in Apps Script → Project Settings → Script Properties.\n' +
       '4. Send the voice note again!'
     );
@@ -194,7 +233,7 @@ function handleVoiceMessage_(cfg, message) {
   var engineLabel = '';
   var groqError = null;
 
-  // Primary: Groq Whisper-large-v3-turbo (blazing fast)
+  // Primary: Groq Whisper-large-v3-turbo (fast)
   if (cfg.groqApiKey) {
     try {
       transcript = transcribeVoiceWithGroq_(cfg.groqApiKey, audioBlob, groqPrompt);
@@ -205,7 +244,7 @@ function handleVoiceMessage_(cfg, message) {
     }
   }
 
-  // Fallback (or standalone): Gemini Transcribe 1 (best accuracy via custom_vocabulary for all 197 names)
+  // Fallback (or standalone): Gemini Transcribe 1 (custom_vocabulary with all names)
   if (!transcript && cfg.geminiApiKey) {
     try {
       transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
@@ -224,13 +263,21 @@ function handleVoiceMessage_(cfg, message) {
     return;
   }
 
-  var inputNames = parseSpokenNames_(transcript, sheetInfo.roster);
-  if (inputNames.length === 0) {
-    sendTelegramMessage_(cfg.token, chatId, 'Heard (' + engineLabel + '): <i>' + escapeHtml_(transcript) + '</i>\n\nNo student names detected.');
+  // A voice note that starts with "absent ..." is a P → A correction request
+  if (/^\s*(?:mark\s+)?absent\b/i.test(transcript)) {
+    var spokenAbsent = parseSpokenNames_(transcript.replace(/^\s*(?:mark\s+)?absent\b\s*[:\-,]?\s*/i, ''), sheetInfo.roster);
+    sendTelegramMessage_(cfg.token, chatId, 'Heard (' + escapeHtml_(engineLabel) + '): <i>' + escapeHtml_(transcript) + '</i>');
+    startAbsentCorrection_(cfg, chatId, spokenAbsent);
     return;
   }
 
-  buildAndSendPreview_(cfg, chatId, inputNames, transcript, engineLabel);
+  var inputNames = parseSpokenNames_(transcript, sheetInfo.roster);
+  if (inputNames.length === 0) {
+    sendTelegramMessage_(cfg.token, chatId, 'Heard (' + escapeHtml_(engineLabel) + '): <i>' + escapeHtml_(transcript) + '</i>\n\nNo student names detected.');
+    return;
+  }
+
+  addNamesAndPreview_(cfg, chatId, inputNames, transcript, engineLabel);
 }
 
 function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
@@ -346,6 +393,271 @@ function parseSpokenNames_(transcript, roster) {
   return split;
 }
 
+// ---------------------------------------------------------------------------
+// Today's running list (stored in Script Properties, one key per chat per day)
+// ---------------------------------------------------------------------------
+
+function todayKey_() {
+  return Utilities.formatDate(new Date(), TIMEZONE, 'yyyy-MM-dd');
+}
+
+function stateKey_(chatId) {
+  return 'DAY_' + chatId + '_' + todayKey_();
+}
+
+function newState_() {
+  return {
+    day: todayKey_(),
+    ver: 1,
+    msgCount: 0,
+    waiting: [],       // [{ row, name, avail, input, msg }]
+    excluded: {},      // row -> true when unticked in the preview
+    notes: [],         // ambiguous / unmatched lines from the latest message
+    previewMsgId: null,
+    approvedRows: [],  // rows this bot marked P today (never auto-marked A)
+    absentDraft: null, // { ver, rows: [{row, name}] }
+    finishVer: null,
+    finished: false
+  };
+}
+
+function loadState_(chatId) {
+  var raw = PropertiesService.getScriptProperties().getProperty(stateKey_(chatId));
+  if (!raw) return newState_();
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    return newState_();
+  }
+}
+
+function saveState_(chatId, state) {
+  PropertiesService.getScriptProperties().setProperty(stateKey_(chatId), JSON.stringify(state));
+}
+
+function cleanupOldStates_(chatId) {
+  var props = PropertiesService.getScriptProperties();
+  var keep = stateKey_(chatId);
+  props.getKeys().forEach(function(k) {
+    if ((k.indexOf('DAY_') === 0 && k !== keep && k.indexOf('DAY_' + chatId + '_') === 0) ||
+        k.indexOf('PENDING_DRAFT_') === 0) {
+      props.deleteProperty(k);
+    }
+  });
+}
+
+function withLock_(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) {
+    throw new Error('The bot is busy with another update. Please try again in a few seconds.');
+  }
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Adding names → preview with ticks
+// ---------------------------------------------------------------------------
+
+function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLabel) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+
+  var match = matchNames_(inputNames, info.roster);
+  var oldMsgId = null;
+  var state = withLock_(function() {
+    cleanupOldStates_(chatId);
+    var st = loadState_(chatId);
+    st.msgCount++;
+    var inWaiting = {};
+    st.waiting.forEach(function(w) { inWaiting[w.row] = true; });
+
+    var lines = [];
+    match.matched.forEach(function(m) {
+      var s = m.student;
+      var label = escapeHtml_(m.input) + ' → <b>' + escapeHtml_(s.name) + '</b> (' + escapeHtml_(s.availLabel) + ')';
+      if (s.currentVal === 'P') {
+        lines.push('• ' + label + ' — already Present');
+      } else if (inWaiting[s.row]) {
+        delete st.excluded[s.row];
+        lines.push('• ' + label + ' — already in list');
+      } else {
+        st.waiting.push({ row: s.row, name: s.name, avail: s.availLabel, input: m.input, msg: st.msgCount });
+        inWaiting[s.row] = true;
+        lines.push('• ' + label + ' — <b>added</b>' + (s.currentVal === 'A' ? ' (now A → will become P)' : ''));
+      }
+    });
+
+    var notes = [];
+    if (heardTranscript) {
+      notes.push('Heard' + (engineLabel ? ' (' + escapeHtml_(engineLabel) + ')' : '') + ': <i>' +
+        escapeHtml_(heardTranscript.length > 260 ? heardTranscript.slice(0, 260) + '...' : heardTranscript) + '</i>');
+    }
+    if (lines.length) notes.push('<b>This message (#' + st.msgCount + '):</b>\n' + lines.join('\n'));
+    if (match.ambiguous.length) {
+      notes.push('<b>Not added — which one did you mean?</b> Send the full name:\n' + match.ambiguous.join('\n'));
+    }
+    if (match.unmatched.length) {
+      notes.push('<b>Not found in ' + escapeHtml_(cfg.center) + ':</b>\n' + match.unmatched.join('\n'));
+    }
+    st.notes = notes;
+    st.counts = countMarks_(info.roster);
+    st.dateLabel = info.dateLabel;
+    st.colLetter = colToLetter_(info.colIndex);
+    st.absentDraft = null;
+    st.finishVer = null;
+    st.ver++;
+    oldMsgId = st.previewMsgId;
+    st.previewMsgId = null;
+    saveState_(chatId, st);
+    return st;
+  });
+
+  if (oldMsgId) {
+    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+  }
+  sendPreview_(cfg, chatId, state);
+}
+
+function sendPreview_(cfg, chatId, state) {
+  var view = renderPreview_(state);
+  var resp = sendTelegramMessage_(cfg.token, chatId, view.text, view.keyboard);
+  var msgId = null;
+  try {
+    var parsed = JSON.parse(resp);
+    if (parsed && parsed.ok && parsed.result) msgId = parsed.result.message_id;
+  } catch (_) {}
+  if (msgId) {
+    withLock_(function() {
+      var st = loadState_(chatId);
+      if (st.ver === state.ver) {
+        st.previewMsgId = msgId;
+        saveState_(chatId, st);
+      }
+    });
+  }
+}
+
+function renderPreview_(state) {
+  var selected = state.waiting.filter(function(w) { return !state.excluded[w.row]; });
+  var text = '<b>Today\'s list — ' + escapeHtml_(state.dateLabel || '') +
+    (state.colLetter ? ' (Col ' + state.colLetter + ')' : '') + '</b>\n';
+  if (state.counts) {
+    text += 'Sheet now: ' + state.counts.p + ' P | ' + state.counts.a + ' A | ' + state.counts.blank + ' blank\n';
+  }
+  text += '\n';
+  if (state.notes && state.notes.length) text += state.notes.join('\n\n') + '\n\n';
+
+  if (state.waiting.length === 0) {
+    text += '<b>Waiting list is empty.</b> Nothing to approve.';
+    return { text: truncateForTelegram_(text), keyboard: null };
+  }
+
+  text += '<b>Waiting for your approval (' + selected.length + ' of ' + state.waiting.length + ' ticked):</b>\n';
+  state.waiting.forEach(function(w) {
+    text += (state.excluded[w.row] ? '⬜ ' : '✅ ') + escapeHtml_(w.name) + ' (' + escapeHtml_(w.avail) + ')' +
+      ' — msg #' + w.msg + '\n';
+  });
+  text += '\nNames from ALL your messages are included. Tap a name to untick it. ' +
+    'Approve writes only <b>P</b> — nobody is marked absent here.';
+
+  var rows = [];
+  if (state.waiting.length <= MAX_TOGGLE_BUTTONS) {
+    var row = [];
+    state.waiting.forEach(function(w) {
+      row.push({
+        text: (state.excluded[w.row] ? '⬜ ' : '✅ ') + shortName_(w.name),
+        callback_data: 't:' + state.ver + ':' + w.row
+      });
+      if (row.length === 2) { rows.push(row); row = []; }
+    });
+    if (row.length) rows.push(row);
+  } else {
+    text += '\n(Too many names for tick buttons — send <code>remove: name</code> to drop one.)';
+  }
+  rows.push([
+    { text: '✅ Mark ' + selected.length + ' Present', callback_data: 'ap:' + state.ver },
+    { text: '🗑 Clear list', callback_data: 'cl:' + state.ver }
+  ]);
+  return { text: truncateForTelegram_(text), keyboard: { inline_keyboard: rows } };
+}
+
+function resendWaitingList_(cfg, chatId) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+  var oldMsgId = null;
+  var state = withLock_(function() {
+    var st = loadState_(chatId);
+    st.notes = [];
+    st.counts = countMarks_(info.roster);
+    st.dateLabel = info.dateLabel;
+    st.colLetter = colToLetter_(info.colIndex);
+    st.ver++;
+    oldMsgId = st.previewMsgId;
+    st.previewMsgId = null;
+    saveState_(chatId, st);
+    return st;
+  });
+  if (oldMsgId) {
+    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+  }
+  sendPreview_(cfg, chatId, state);
+}
+
+function removeFromWaiting_(cfg, chatId, names) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+  var removed = [];
+  var oldMsgId = null;
+  var state = withLock_(function() {
+    var st = loadState_(chatId);
+    var waitingRoster = st.waiting.map(function(w) {
+      return { row: w.row, name: w.name, isYes: w.avail === 'Yes', availLabel: w.avail };
+    });
+    var match = matchNames_(names, waitingRoster);
+    var drop = {};
+    match.matched.forEach(function(m) { drop[m.student.row] = true; removed.push(m.student.name); });
+    st.waiting = st.waiting.filter(function(w) { return !drop[w.row]; });
+    Object.keys(drop).forEach(function(r) { delete st.excluded[r]; });
+    var notes = [];
+    notes.push(removed.length
+      ? '<b>Removed from the waiting list:</b> ' + removed.map(escapeHtml_).join(', ')
+      : 'None of those names are in the waiting list.');
+    if (match.ambiguous.length || match.unmatched.length) {
+      notes.push('Not removed: ' + match.ambiguous.concat(match.unmatched).join(' '));
+    }
+    st.notes = notes;
+    st.counts = countMarks_(info.roster);
+    st.dateLabel = info.dateLabel;
+    st.colLetter = colToLetter_(info.colIndex);
+    st.ver++;
+    oldMsgId = st.previewMsgId;
+    st.previewMsgId = null;
+    saveState_(chatId, st);
+    return st;
+  });
+  if (oldMsgId) {
+    editMessageText_(cfg.token, chatId, oldMsgId, '⤵️ This list was updated — use the newest message below.');
+  }
+  sendPreview_(cfg, chatId, state);
+}
+
+// ---------------------------------------------------------------------------
+// Buttons
+// ---------------------------------------------------------------------------
+
 function handleCallback_(cfg, cb) {
   var chatId = String(cb.message.chat.id);
   var messageId = cb.message.message_id;
@@ -358,221 +670,363 @@ function handleCallback_(cfg, cb) {
 
   var parts = data.split(':');
   var action = parts[0];
-  var draftId = parts[1] || '';
+  var ver = Number(parts[1] || 0);
+  var arg = parts[2];
 
-  var props = PropertiesService.getScriptProperties();
-  var key = 'PENDING_DRAFT_' + chatId;
-  var raw = props.getProperty(key);
-
-  if (!raw) {
-    answerCallback_(cfg.token, cb.id, 'No pending draft found.');
-    editMessageButtons_(cfg.token, chatId, messageId, cb.message.text + '\n\n(Expired or already handled)');
+  // Buttons from the old (pre-running-list) bot version
+  if (action === 'approve' || action === 'cancel') {
+    answerCallback_(cfg.token, cb.id, 'Old preview — send the names again.');
+    editMessageText_(cfg.token, chatId, messageId, 'This preview is from an older bot version. No changes were made. Send the names again.');
     return;
   }
 
-  var draft = JSON.parse(raw);
-  if (draft.draftId !== draftId) {
-    answerCallback_(cfg.token, cb.id, 'This preview is outdated. Use the latest one.');
+  if (action === 'fi') {
+    answerCallback_(cfg.token, cb.id, 'Checking who has no mark...');
+    startFinish_(cfg, chatId);
     return;
   }
 
-  if (action === 'cancel') {
-    props.deleteProperty(key);
-    answerCallback_(cfg.token, cb.id, 'Cancelled — no changes made.');
-    editMessageText_(cfg.token, chatId, messageId, 'Cancelled. No edits were made to the sheet.');
+  var state = loadState_(chatId);
+  if (state.ver !== ver) {
+    answerCallback_(cfg.token, cb.id, 'This message is outdated — use the newest one.');
     return;
   }
 
-  if (action === 'approve') {
-    answerCallback_(cfg.token, cb.id, 'Updating sheet...');
-    var result = applyAttendanceDraft_(cfg, draft);
-    props.deleteProperty(key);
-
-    var summary =
-      '<b>Updated ' + escapeHtml_(draft.dateLabel) + ' (Col ' + colToLetter_(draft.colIndex) + ')</b>\n' +
-      'Mode: ' + (draft.mode === 'FULL_MARK' ? 'Full Mark (P + remaining A)' : 'Add Missed Only (A → P)') + '\n' +
-      '• Marked P now: <b>' + result.markedPNow + '</b>\n' +
-      (draft.mode === 'FULL_MARK' ? '• Marked A now: <b>' + result.markedANow + '</b>\n' : '') +
-      '• Totals for ' + escapeHtml_(cfg.center) + ': <b>' + result.totalP + ' P</b> | <b>' + result.totalA + ' A</b>' +
-      (result.totalBlank > 0 ? ' | ' + result.totalBlank + ' blank' : '');
-
-    editMessageText_(cfg.token, chatId, messageId, summary);
-  }
-}
-
-function buildAndSendPreview_(cfg, chatId, inputNames, heardTranscript, engineLabel) {
-  var sheetInfo = loadCenterRoster_(cfg);
-  if (sheetInfo.error) {
-    sendTelegramMessage_(cfg.token, chatId, sheetInfo.error);
-    return;
-  }
-
-  var roster = sheetInfo.roster;
-  var existingP = 0;
-  var existingA = 0;
-  roster.forEach(function(r) {
-    if (r.currentVal === 'P') existingP++;
-    else if (r.currentVal === 'A') existingA++;
-  });
-
-  var mode = (existingP === 0 && existingA === 0) ? 'FULL_MARK' : 'ADD_MISSED';
-  var matchedMap = {}; // sheetRow -> { student, inputs, score }
-  var matchedLines = [];
-  var ambiguousLines = [];
-  var unmatchedLines = [];
-
-  inputNames.forEach(function(rawName) {
-    var scored = roster.map(function(student) {
-      return { student: student, score: matchScore_(rawName, student) };
-    }).sort(function(a, b) {
-      return b.score - a.score;
+  if (action === 't') {
+    var toggled = withLock_(function() {
+      var st = loadState_(chatId);
+      if (st.ver !== ver) return null;
+      var row = Number(arg);
+      if (st.excluded[row]) delete st.excluded[row];
+      else st.excluded[row] = true;
+      st.ver++;
+      saveState_(chatId, st);
+      return st;
     });
-
-    var top = scored[0];
-    var second = scored[1];
-
-    if (!top || top.score < 0.48) {
-      unmatchedLines.push('• <i>' + escapeHtml_(rawName) + '</i>');
+    if (!toggled) {
+      answerCallback_(cfg.token, cb.id, 'This message is outdated — use the newest one.');
       return;
     }
-
-    var isAmbiguous = second && second.score >= 0.55 && (top.score - second.score) < 0.08 &&
-      !(top.student.isYes && !second.student.isYes);
-
-    if (isAmbiguous) {
-      ambiguousLines.push(
-        '• <i>' + escapeHtml_(rawName) + '</i> → ' +
-        escapeHtml_(top.student.name) + ' (' + top.student.availLabel + ') OR ' +
-        escapeHtml_(second.student.name) + ' (' + second.student.availLabel + ')'
-      );
-      return;
-    }
-
-    var s = top.student;
-    if (!matchedMap[s.row]) {
-      matchedMap[s.row] = s;
-      var tag = s.currentVal === 'P' ? ' [already P]' : '';
-      matchedLines.push(
-        '• ' + escapeHtml_(rawName) + ' → <b>' + escapeHtml_(s.name) + '</b> (' +
-        escapeHtml_(s.availLabel) + ')' + tag
-      );
-    }
-  });
-
-  var rowsToMarkP = Object.keys(matchedMap).map(function(k) { return Number(k); });
-  var alreadyPCount = 0;
-  var willFlipToP = 0;
-  rowsToMarkP.forEach(function(rowNum) {
-    var s = matchedMap[rowNum];
-    if (s.currentVal === 'P') alreadyPCount++;
-    else willFlipToP++;
-  });
-
-  var draftId = String(new Date().getTime()).slice(-8);
-  var draft = {
-    draftId: draftId,
-    dateLabel: sheetInfo.dateLabel,
-    colIndex: sheetInfo.colIndex,
-    mode: mode,
-    rowsToMarkP: rowsToMarkP,
-    createdAt: new Date().toISOString()
-  };
-
-  PropertiesService.getScriptProperties().setProperty('PENDING_DRAFT_' + chatId, JSON.stringify(draft));
-
-  var willMarkA = (mode === 'FULL_MARK') ? (roster.length - rowsToMarkP.length) : 0;
-  var msg =
-    '<b>Preview — ' + escapeHtml_(sheetInfo.dateLabel) + ' (Col ' + colToLetter_(sheetInfo.colIndex) + ')</b>\n' +
-    (heardTranscript ? 'Heard' + (engineLabel ? ' (' + escapeHtml_(engineLabel) + ')' : '') + ': <i>' + escapeHtml_(heardTranscript.length > 260 ? heardTranscript.slice(0, 260) + '...' : heardTranscript) + '</i>\n' : '') +
-    'Mode: <b>' + (mode === 'FULL_MARK' ? 'Full Mark (P + remaining A)' : 'Add Missed Only (A → P)') + '</b>\n' +
-    'Matched: <b>' + rowsToMarkP.length + '</b>' +
-    (mode === 'FULL_MARK' ? ' | Remaining A: <b>' + willMarkA + '</b>' : ' | New P flips: <b>' + willFlipToP + '</b> | Existing P kept: ' + existingP) +
-    '\n\n';
-
-  if (matchedLines.length > 0) {
-    msg += '<b>Will mark P:</b>\n' + matchedLines.join('\n') + '\n\n';
-  }
-  if (ambiguousLines.length > 0) {
-    msg += '<b>Needs confirmation (skipped for now):</b>\n' + ambiguousLines.join('\n') + '\n\n';
-  }
-  if (unmatchedLines.length > 0) {
-    msg += '<b>Unmatched:</b>\n' + unmatchedLines.join('\n') + '\n\n';
+    answerCallback_(cfg.token, cb.id, '');
+    var view = renderPreview_(toggled);
+    editMessageText_(cfg.token, chatId, messageId, view.text, view.keyboard);
+    return;
   }
 
-  msg += '<i>No edits made yet. Tap Approve only when this looks right.</i>';
-  if (msg.length > 3900) {
-    msg = msg.slice(0, 3850) + '\n...\n<i>(Preview truncated — check counts above.)</i>';
+  if (action === 'cl') {
+    withLock_(function() {
+      var st = loadState_(chatId);
+      st.waiting = [];
+      st.excluded = {};
+      st.notes = [];
+      st.previewMsgId = null;
+      st.ver++;
+      saveState_(chatId, st);
+    });
+    answerCallback_(cfg.token, cb.id, 'Cleared — no changes made.');
+    editMessageText_(cfg.token, chatId, messageId, 'Waiting list cleared. Nothing was written to the sheet.');
+    return;
   }
 
-  var keyboard = {
-    inline_keyboard: [[
-      { text: 'Approve & Update', callback_data: 'approve:' + draftId },
-      { text: 'Cancel', callback_data: 'cancel:' + draftId }
-    ]]
-  };
+  if (action === 'ap') {
+    answerCallback_(cfg.token, cb.id, 'Updating sheet...');
+    approveWaiting_(cfg, chatId, messageId, ver);
+    return;
+  }
 
-  sendTelegramMessage_(cfg.token, chatId, msg, keyboard);
+  if (action === 'fy') {
+    answerCallback_(cfg.token, cb.id, 'Marking absent...');
+    applyFinish_(cfg, chatId, messageId, ver);
+    return;
+  }
+
+  if (action === 'ay') {
+    answerCallback_(cfg.token, cb.id, 'Changing to absent...');
+    applyAbsentCorrection_(cfg, chatId, messageId, ver);
+    return;
+  }
+
+  if (action === 'fn' || action === 'an') {
+    withLock_(function() {
+      var st = loadState_(chatId);
+      st.finishVer = null;
+      st.absentDraft = null;
+      st.ver++;
+      saveState_(chatId, st);
+    });
+    answerCallback_(cfg.token, cb.id, 'OK — nothing changed.');
+    editMessageText_(cfg.token, chatId, messageId, 'Cancelled. No changes were made to the sheet.');
+    return;
+  }
+
+  answerCallback_(cfg.token, cb.id, 'Unknown button.');
 }
 
-function applyAttendanceDraft_(cfg, draft) {
-  var ss = SpreadsheetApp.openById(cfg.spreadsheetId);
-  var sheet = ss.getSheetByName(cfg.sheetName);
-  if (!sheet) throw new Error('Tab not found: ' + cfg.sheetName);
+function approveWaiting_(cfg, chatId, messageId, ver) {
+  var result = withLock_(function() {
+    var st = loadState_(chatId);
+    if (st.ver !== ver) return { outdated: true };
+    var selected = st.waiting.filter(function(w) { return !st.excluded[w.row]; });
+    var dropped = st.waiting.filter(function(w) { return st.excluded[w.row]; });
+    if (selected.length === 0) return { empty: true };
 
-  var lastRow = sheet.getLastRow();
-  var colIndex = draft.colIndex;
-  var centerVals = sheet.getRange(1, 2, lastRow, 1).getValues();
-  var attVals = sheet.getRange(1, colIndex, lastRow, 1).getValues();
+    var targetRows = {};
+    selected.forEach(function(w) { targetRows[w.row] = true; });
+    // Write P only — never A — and only where the cell is not already P
+    var write = writeMarks_(cfg, function(student) {
+      return (targetRows[student.row] && student.currentVal !== 'P') ? 'P' : null;
+    });
+    if (write.error) return { error: write.error };
 
-  var targetP = {};
-  draft.rowsToMarkP.forEach(function(r) { targetP[r] = true; });
+    var approved = {};
+    (st.approvedRows || []).forEach(function(r) { approved[r] = true; });
+    selected.forEach(function(w) { approved[w.row] = true; });
+    st.approvedRows = Object.keys(approved).map(Number);
+    st.waiting = [];
+    st.excluded = {};
+    st.notes = [];
+    st.previewMsgId = null;
+    st.ver++;
+    saveState_(chatId, st);
+    return { write: write, selected: selected, dropped: dropped, ver: st.ver };
+  });
 
-  var centerLower = cfg.center.toLowerCase();
-  var updates = []; // { row, val }
-  var markedPNow = 0;
-  var markedANow = 0;
+  if (result.outdated) {
+    sendTelegramMessage_(cfg.token, chatId, 'That list is outdated — use the newest message.');
+    return;
+  }
+  if (result.empty) {
+    sendTelegramMessage_(cfg.token, chatId, 'No names are ticked, so nothing was written.');
+    return;
+  }
+  if (result.error) {
+    sendTelegramMessage_(cfg.token, chatId, escapeHtml_(result.error));
+    return;
+  }
 
-  for (var i = 1; i < lastRow; i++) {
-    var c = String(centerVals[i][0] || '').trim().toLowerCase();
-    if (c !== centerLower) continue;
+  var w = result.write;
+  var msg = '<b>Updated ' + escapeHtml_(w.dateLabel) + ' (Col ' + colToLetter_(w.colIndex) + ')</b>\n' +
+    '• Marked P now: <b>' + w.changed + '</b>' +
+    (result.selected.length - w.changed > 0 ? ' (' + (result.selected.length - w.changed) + ' were already P)' : '') + '\n' +
+    (result.dropped.length ? '• Unticked, not marked: ' + result.dropped.map(function(d) { return escapeHtml_(d.name); }).join(', ') + '\n' : '') +
+    '• Totals for ' + escapeHtml_(cfg.center) + ': <b>' + w.totals.p + ' P</b> | <b>' + w.totals.a + ' A</b> | ' + w.totals.blank + ' blank\n\n' +
+    'Nobody was marked absent. More names? Just send them.\n' +
+    'When everyone present is in, tap <b>Finish day</b>.';
+  var keyboard = { inline_keyboard: [[{ text: '🏁 Finish day — mark remaining absent', callback_data: 'fi:' + result.ver }]] };
+  editMessageText_(cfg.token, chatId, messageId, msg, keyboard);
+}
 
-    var rowNum = i + 1;
-    var cur = String(attVals[i][0] || '').trim().toUpperCase();
+// ---------------------------------------------------------------------------
+// Finish day: the ONLY place remaining students get "A"
+// ---------------------------------------------------------------------------
 
-    if (draft.mode === 'FULL_MARK') {
-      var newVal = targetP[rowNum] ? 'P' : 'A';
-      updates.push({ row: rowNum, val: newVal });
-      if (newVal === 'P') markedPNow++;
-      else markedANow++;
-    } else {
-      // ADD_MISSED: NEVER overwrite existing P
-      if (targetP[rowNum] && cur !== 'P') {
-        updates.push({ row: rowNum, val: 'P' });
-        markedPNow++;
+function startFinish_(cfg, chatId) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+  var out = withLock_(function() {
+    var st = loadState_(chatId);
+    if (st.waiting.length > 0) return { waiting: st.waiting.length };
+    var approved = {};
+    (st.approvedRows || []).forEach(function(r) { approved[r] = true; });
+    var blanks = info.roster.filter(function(s) { return s.currentVal === '' && !approved[s.row]; });
+    if (blanks.length === 0) return { none: true };
+    st.ver++;
+    st.finishVer = st.ver;
+    st.absentDraft = null;
+    saveState_(chatId, st);
+    return { blanks: blanks, ver: st.ver };
+  });
+
+  if (out.waiting) {
+    sendTelegramMessage_(cfg.token, chatId,
+      'You still have <b>' + out.waiting + '</b> name(s) waiting for approval. ' +
+      'Approve or clear them first (/list shows them), then finish.');
+    return;
+  }
+  if (out.none) {
+    sendTelegramMessage_(cfg.token, chatId, 'Nothing to mark — every ' + escapeHtml_(cfg.center) + ' student already has P or A today.');
+    return;
+  }
+
+  var counts = countMarks_(info.roster);
+  var yesBlank = out.blanks.filter(function(s) { return s.isYes; });
+  var msg = '<b>Finish ' + escapeHtml_(info.dateLabel) + '?</b>\n' +
+    'Will mark <b>A</b> for <b>' + out.blanks.length + '</b> students who have no mark yet.\n' +
+    'Already P: ' + counts.p + ' (unchanged) | Already A: ' + counts.a + '\n';
+  if (yesBlank.length) {
+    msg += '\n<b>Expected students (Col F = Yes) who will become A (' + yesBlank.length + '):</b>\n' +
+      yesBlank.map(function(s) { return '• ' + escapeHtml_(s.name); }).join('\n') + '\n';
+  }
+  msg += '\nIf any of them were present, tap <b>Not yet</b> and send their names first.';
+  var keyboard = { inline_keyboard: [[
+    { text: '✅ Yes, mark ' + out.blanks.length + ' Absent', callback_data: 'fy:' + out.ver },
+    { text: 'Not yet', callback_data: 'fn:' + out.ver }
+  ]] };
+  sendTelegramMessage_(cfg.token, chatId, truncateForTelegram_(msg), keyboard);
+}
+
+function applyFinish_(cfg, chatId, messageId, ver) {
+  var result = withLock_(function() {
+    var st = loadState_(chatId);
+    if (st.ver !== ver || st.finishVer !== ver) return { outdated: true };
+    if (st.waiting.length > 0) return { waiting: true };
+    var approved = {};
+    (st.approvedRows || []).forEach(function(r) { approved[r] = true; });
+    // Only blank cells become A — never overwrite P (or anything else)
+    var write = writeMarks_(cfg, function(student) {
+      return (student.currentVal === '' && !approved[student.row]) ? 'A' : null;
+    });
+    if (write.error) return { error: write.error };
+    st.finished = true;
+    st.finishVer = null;
+    st.ver++;
+    saveState_(chatId, st);
+    return { write: write };
+  });
+
+  if (result.outdated) {
+    sendTelegramMessage_(cfg.token, chatId, 'That Finish message is outdated — send /finish again.');
+    return;
+  }
+  if (result.waiting) {
+    sendTelegramMessage_(cfg.token, chatId, 'New names are waiting for approval. Approve or clear them, then /finish again.');
+    return;
+  }
+  if (result.error) {
+    sendTelegramMessage_(cfg.token, chatId, escapeHtml_(result.error));
+    return;
+  }
+  var w = result.write;
+  editMessageText_(cfg.token, chatId, messageId,
+    '<b>Day finished — ' + escapeHtml_(w.dateLabel) + ' (Col ' + colToLetter_(w.colIndex) + ')</b>\n' +
+    '• Marked A now: <b>' + w.changed + '</b>\n' +
+    '• Totals for ' + escapeHtml_(cfg.center) + ': <b>' + w.totals.p + ' P</b> | <b>' + w.totals.a + ' A</b> | ' + w.totals.blank + ' blank\n\n' +
+    'Late arrival? Just send the name — it will change A → P after you approve.');
+}
+
+// ---------------------------------------------------------------------------
+// "absent: name" — the ONLY way an existing P becomes A
+// ---------------------------------------------------------------------------
+
+function startAbsentCorrection_(cfg, chatId, names) {
+  if (!names || names.length === 0) {
+    sendTelegramMessage_(cfg.token, chatId, 'Send it like: <code>absent: name1, name2</code>');
+    return;
+  }
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+  var match = matchNames_(names, info.roster);
+  var out = withLock_(function() {
+    var st = loadState_(chatId);
+    var inWaiting = {};
+    st.waiting.forEach(function(w) { inWaiting[w.row] = true; });
+    var toA = [];
+    var droppedFromList = [];
+    var notP = [];
+    match.matched.forEach(function(m) {
+      var s = m.student;
+      if (inWaiting[s.row]) {
+        droppedFromList.push(s.name);
+        st.waiting = st.waiting.filter(function(w) { return w.row !== s.row; });
+        delete st.excluded[s.row];
       }
-    }
+      if (s.currentVal === 'P') toA.push({ row: s.row, name: s.name });
+      else if (!inWaiting[s.row]) notP.push(s.name + (s.currentVal ? ' (already ' + s.currentVal + ')' : ' (no mark yet)'));
+    });
+    st.ver++;
+    st.absentDraft = toA.length ? { ver: st.ver, rows: toA } : null;
+    st.finishVer = null;
+    if (droppedFromList.length) st.previewMsgId = null;
+    saveState_(chatId, st);
+    return { toA: toA, dropped: droppedFromList, notP: notP, ver: st.ver };
+  });
+
+  var msg = '';
+  if (out.dropped.length) {
+    msg += '<b>Removed from the waiting list (not written):</b> ' + out.dropped.map(escapeHtml_).join(', ') + '\n\n';
   }
-
-  // Write contiguous row spans only (never touches other centers!)
-  writeContiguousSpans_(sheet, colIndex, updates);
-
-  // Recount totals for confirmation
-  var finalAtt = sheet.getRange(1, colIndex, lastRow, 1).getValues();
-  var totalP = 0, totalA = 0, totalBlank = 0;
-  for (var j = 1; j < lastRow; j++) {
-    if (String(centerVals[j][0] || '').trim().toLowerCase() !== centerLower) continue;
-    var v = String(finalAtt[j][0] || '').trim().toUpperCase();
-    if (v === 'P') totalP++;
-    else if (v === 'A') totalA++;
-    else totalBlank++;
+  if (out.notP.length) {
+    msg += '<b>Not Present, nothing to change:</b> ' + out.notP.map(escapeHtml_).join(', ') + '\n\n';
   }
+  if (match.ambiguous.length) msg += '<b>Which one did you mean?</b> Send the full name:\n' + match.ambiguous.join('\n') + '\n\n';
+  if (match.unmatched.length) msg += '<b>Not found:</b>\n' + match.unmatched.join('\n') + '\n\n';
 
+  if (!out.toA.length) {
+    sendTelegramMessage_(cfg.token, chatId, (msg || 'Nothing to change.').trim());
+    return;
+  }
+  msg += '<b>Change these from P → A?</b>\n' + out.toA.map(function(r) { return '• ' + escapeHtml_(r.name); }).join('\n');
+  var keyboard = { inline_keyboard: [[
+    { text: '✅ Yes, change ' + out.toA.length + ' to A', callback_data: 'ay:' + out.ver },
+    { text: 'Cancel', callback_data: 'an:' + out.ver }
+  ]] };
+  sendTelegramMessage_(cfg.token, chatId, truncateForTelegram_(msg), keyboard);
+}
+
+function applyAbsentCorrection_(cfg, chatId, messageId, ver) {
+  var result = withLock_(function() {
+    var st = loadState_(chatId);
+    if (st.ver !== ver || !st.absentDraft || st.absentDraft.ver !== ver) return { outdated: true };
+    var target = {};
+    st.absentDraft.rows.forEach(function(r) { target[r.row] = true; });
+    var write = writeMarks_(cfg, function(student) {
+      return (target[student.row] && student.currentVal === 'P') ? 'A' : null;
+    });
+    if (write.error) return { error: write.error };
+    st.approvedRows = (st.approvedRows || []).filter(function(r) { return !target[r]; });
+    var names = st.absentDraft.rows.map(function(r) { return r.name; });
+    st.absentDraft = null;
+    st.ver++;
+    saveState_(chatId, st);
+    return { write: write, names: names };
+  });
+
+  if (result.outdated) {
+    sendTelegramMessage_(cfg.token, chatId, 'That message is outdated — send the absent request again.');
+    return;
+  }
+  if (result.error) {
+    sendTelegramMessage_(cfg.token, chatId, escapeHtml_(result.error));
+    return;
+  }
+  var w = result.write;
+  editMessageText_(cfg.token, chatId, messageId,
+    '<b>Changed P → A (' + w.changed + '):</b> ' + result.names.map(escapeHtml_).join(', ') + '\n' +
+    'Totals for ' + escapeHtml_(cfg.center) + ': <b>' + w.totals.p + ' P</b> | <b>' + w.totals.a + ' A</b> | ' + w.totals.blank + ' blank');
+}
+
+// ---------------------------------------------------------------------------
+// Sheet access
+// ---------------------------------------------------------------------------
+
+/**
+ * Re-reads today's column right now (never trusts an old preview) and writes
+ * the value decideFn(student) returns for each Adilabad student, skipping null.
+ */
+function writeMarks_(cfg, decideFn) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) return { error: info.error };
+  var sheet = SpreadsheetApp.openById(cfg.spreadsheetId).getSheetByName(cfg.sheetName);
+
+  var updates = [];
+  info.roster.forEach(function(student) {
+    var val = decideFn(student);
+    if (val) updates.push({ row: student.row, val: val });
+  });
+  writeContiguousSpans_(sheet, info.colIndex, updates);
+
+  var after = loadCenterRoster_(cfg);
   return {
-    markedPNow: markedPNow,
-    markedANow: markedANow,
-    totalP: totalP,
-    totalA: totalA,
-    totalBlank: totalBlank
+    changed: updates.length,
+    colIndex: info.colIndex,
+    dateLabel: info.dateLabel,
+    totals: countMarks_(after.error ? info.roster : after.roster)
   };
 }
 
@@ -595,27 +1049,35 @@ function writeContiguousSpans_(sheet, colIndex, updates) {
   sheet.getRange(start, colIndex, buf.length, 1).setValues(buf);
 }
 
+function countMarks_(roster) {
+  var c = { p: 0, a: 0, blank: 0, total: roster.length, yes: 0 };
+  roster.forEach(function(r) {
+    if (r.isYes) c.yes++;
+    if (r.currentVal === 'P') c.p++;
+    else if (r.currentVal === 'A') c.a++;
+    else c.blank++;
+  });
+  return c;
+}
+
 function sendTodayStatus_(cfg, chatId) {
   var info = loadCenterRoster_(cfg);
   if (info.error) {
     sendTelegramMessage_(cfg.token, chatId, info.error);
     return;
   }
-  var p = 0, a = 0, blank = 0, yesTotal = 0;
-  info.roster.forEach(function(r) {
-    if (r.isYes) yesTotal++;
-    if (r.currentVal === 'P') p++;
-    else if (r.currentVal === 'A') a++;
-    else blank++;
-  });
+  var c = countMarks_(info.roster);
+  var st = loadState_(chatId);
   sendTelegramMessage_(
     cfg.token,
     chatId,
     '<b>' + escapeHtml_(cfg.center) + ' — ' + escapeHtml_(info.dateLabel) + ' (Col ' + colToLetter_(info.colIndex) + ')</b>\n' +
-    'Total students: ' + info.roster.length + ' (Col F = Yes: ' + yesTotal + ')\n' +
-    '• Present (P): <b>' + p + '</b>\n' +
-    '• Absent (A): <b>' + a + '</b>\n' +
-    '• Blank: <b>' + blank + '</b>'
+    'Total students: ' + c.total + ' (Col F = Yes: ' + c.yes + ')\n' +
+    '• Present (P): <b>' + c.p + '</b>\n' +
+    '• Absent (A): <b>' + c.a + '</b>\n' +
+    '• Blank: <b>' + c.blank + '</b>\n' +
+    '• Waiting for your approval: <b>' + st.waiting.length + '</b>' + (st.waiting.length ? ' (/list)' : '') +
+    (st.finished ? '\n• Day finished ✅' : '')
   );
 }
 
@@ -631,18 +1093,20 @@ function loadCenterRoster_(cfg) {
   var today = new Date();
   var targetKey = normalizeDateHeader_(today);
   var dateLabel = Utilities.formatDate(today, TIMEZONE, 'dd-MMM');
-  var colIndex = -1;
+  var matches = [];
 
   for (var c = 0; c < headers.length; c++) {
-    if (normalizeDateHeader_(headers[c]) === targetKey) {
-      colIndex = c + 1;
-      break;
-    }
+    if (normalizeDateHeader_(headers[c]) === targetKey) matches.push(c + 1);
   }
 
-  if (colIndex === -1) {
+  if (matches.length === 0) {
     return { error: 'Could not find today\'s date column (' + dateLabel + ') in row 1 of "' + cfg.sheetName + '".' };
   }
+  if (matches.length > 1) {
+    return { error: 'Found ' + matches.length + ' columns for ' + dateLabel + ' (' +
+      matches.map(colToLetter_).join(', ') + '). Please keep only one, then try again. Nothing was changed.' };
+  }
+  var colIndex = matches[0];
 
   var data = sheet.getRange(2, 1, lastRow - 1, Math.max(colIndex, 6)).getValues();
   var centerLower = cfg.center.toLowerCase();
@@ -678,6 +1142,10 @@ function normalizeDateHeader_(val) {
   return s.toLowerCase();
 }
 
+// ---------------------------------------------------------------------------
+// Name parsing & fuzzy matching
+// ---------------------------------------------------------------------------
+
 function parseNameList_(text) {
   return text
     .split(/[\r\n,;]+/)
@@ -685,6 +1153,54 @@ function parseNameList_(text) {
       return line.replace(/^\s*[-*•\d.)]+\s*/, '').trim();
     })
     .filter(function(name) { return name.length >= 2; });
+}
+
+/** Returns the names after a command prefix (e.g. "absent:"), or null if the prefix is absent. */
+function parseCommandNames_(text, prefixRe) {
+  if (!prefixRe.test(text)) return null;
+  return parseNameList_(text.replace(prefixRe, ''));
+}
+
+function matchNames_(inputNames, roster) {
+  var matched = [];
+  var ambiguous = [];
+  var unmatched = [];
+  var seen = {};
+
+  inputNames.forEach(function(rawName) {
+    var scored = roster.map(function(student) {
+      return { student: student, score: matchScore_(rawName, student) };
+    }).sort(function(a, b) {
+      return b.score - a.score;
+    });
+
+    var top = scored[0];
+    var second = scored[1];
+
+    if (!top || top.score < 0.48) {
+      unmatched.push('• <i>' + escapeHtml_(rawName) + '</i>');
+      return;
+    }
+
+    var isAmbiguous = second && second.score >= 0.55 && (top.score - second.score) < 0.08 &&
+      !(top.student.isYes && !second.student.isYes);
+
+    if (isAmbiguous) {
+      ambiguous.push(
+        '• <i>' + escapeHtml_(rawName) + '</i> → ' +
+        escapeHtml_(top.student.name) + ' (' + top.student.availLabel + ') OR ' +
+        escapeHtml_(second.student.name) + ' (' + second.student.availLabel + ')'
+      );
+      return;
+    }
+
+    if (!seen[top.student.row]) {
+      seen[top.student.row] = true;
+      matched.push({ input: rawName, student: top.student });
+    }
+  });
+
+  return { matched: matched, ambiguous: ambiguous, unmatched: unmatched };
 }
 
 function normalizeText_(s) {
@@ -761,6 +1277,20 @@ function levenshtein_(a, b) {
   return dp[m][n];
 }
 
+// ---------------------------------------------------------------------------
+// Small helpers & Telegram API
+// ---------------------------------------------------------------------------
+
+function shortName_(name) {
+  var s = String(name || '');
+  return s.length > 24 ? s.slice(0, 23) + '…' : s;
+}
+
+function truncateForTelegram_(msg) {
+  if (msg.length <= 3900) return msg;
+  return msg.slice(0, 3850) + '\n...\n<i>(Message shortened — counts above are complete.)</i>';
+}
+
 function colToLetter_(col) {
   var s = '';
   var n = col;
@@ -806,22 +1336,17 @@ function sendTelegramMessage_(token, chatId, htmlText, replyMarkup) {
   return tgApi_(token, 'sendMessage', payload);
 }
 
-function editMessageText_(token, chatId, messageId, htmlText) {
-  return tgApi_(token, 'editMessageText', {
+/** Editing without replyMarkup also removes the old buttons. */
+function editMessageText_(token, chatId, messageId, htmlText, replyMarkup) {
+  var payload = {
     chat_id: chatId,
     message_id: messageId,
     text: htmlText,
     parse_mode: 'HTML',
     disable_web_page_preview: true
-  });
-}
-
-function editMessageButtons_(token, chatId, messageId, text) {
-  return tgApi_(token, 'editMessageText', {
-    chat_id: chatId,
-    message_id: messageId,
-    text: text
-  });
+  };
+  if (replyMarkup) payload.reply_markup = replyMarkup;
+  return tgApi_(token, 'editMessageText', payload);
 }
 
 function answerCallback_(token, callbackId, text) {
@@ -846,7 +1371,7 @@ function setTelegramWebhook() {
 }
 
 /**
- * Run via a daily 7:00 PM IST Time-driven Trigger in Apps Script!
+ * Run via a daily 7:00 PM IST Time-driven Trigger in Apps Script.
  */
 function sendDailyReminder() {
   var cfg = getConfig_();
@@ -854,13 +1379,43 @@ function sendDailyReminder() {
     throw new Error('Set TELEGRAM_BOT_TOKEN and ALLOWED_CHAT_ID in Script Properties first.');
   }
   var todayLabel = Utilities.formatDate(new Date(), TIMEZONE, 'dd-MMM');
-  var sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.spreadsheetId + '/edit?gid=1391994392#gid=1391994392';
+  var sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.spreadsheetId + '/edit?gid=' + SHEET_GID + '#gid=' + SHEET_GID;
   sendTelegramMessage_(
     cfg.token,
     cfg.allowedChatId,
     '<b>Adilabad Study Hour Attendance — ' + todayLabel + '</b>\n\n' +
-    'Reply with today\'s <b>Present</b> student names (comma-separated or one per line).\n' +
-    'I\'ll send you a preview with <b>Approve &amp; Update</b> / <b>Cancel</b> buttons.\n\n' +
+    'Send today\'s <b>Present</b> student names — text or voice, in as many messages as you like. ' +
+    'Each message is added to one list for today.\n' +
+    'When everyone present is in, tap <b>Finish day</b> to mark the rest absent.\n\n' +
     '<a href="' + sheetUrl + '">Open Study Hour attendance sheet</a>'
+  );
+}
+
+/**
+ * Optional second time-driven trigger (e.g. 9pm to 10pm IST): if today still
+ * has unmarked students, sends the counts and a Finish button. It never marks
+ * anyone absent by itself.
+ */
+function sendFinishReminder() {
+  var cfg = getConfig_();
+  if (!cfg.token || !cfg.allowedChatId) {
+    throw new Error('Set TELEGRAM_BOT_TOKEN and ALLOWED_CHAT_ID in Script Properties first.');
+  }
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    sendTelegramMessage_(cfg.token, cfg.allowedChatId, info.error);
+    return;
+  }
+  var c = countMarks_(info.roster);
+  if (c.blank === 0) return;
+  var st = loadState_(cfg.allowedChatId);
+  sendTelegramMessage_(
+    cfg.token,
+    cfg.allowedChatId,
+    '<b>Attendance not finished — ' + escapeHtml_(info.dateLabel) + '</b>\n' +
+    c.p + ' P | ' + c.a + ' A | <b>' + c.blank + ' blank</b>' +
+    (st.waiting.length ? '\n' + st.waiting.length + ' name(s) still waiting for approval (/list).' : '') +
+    '\n\nSend any missing names first, then tap Finish. Nobody is marked absent until you confirm.',
+    { inline_keyboard: [[{ text: '🏁 Finish day — mark remaining absent', callback_data: 'fi:0' }]] }
   );
 }

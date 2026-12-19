@@ -31,17 +31,18 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
    - Locate today's **`dd-MMM`** column header in `Asia/Kolkata` timezone (e.g., `19-Dec`).
    - Filter **strictly `Column B = Adilabad`**.
 2. **Parse & Fuzzy-Match Present (`P`) Names:**
-   - The user always provides **Present (`P`)** student names.
+   - The user always provides **Present (`P`)** student names — often across **several messages / voice notes**. Keep **one running list for the day**: every message adds to it, nothing earlier is dropped.
    - Match fuzzily against **Column D (`Student Name`)** — allow spelling mismatches, phonetic typos, shortened names, and missing words/surnames.
    - **Prioritize Column F (`Student Availability for Study hour`) = `Yes`** (49 Adilabad students; 148 `No`).
    - Flag any ambiguous or unmatched names rather than guessing silently.
 3. **Mandatory Approval Gate (NEVER Edit Before Permission):**
-   - Present a clear preview first: `Input Name → Sheet Student Name (Batch, Col F)` + ambiguous/unmatched warnings + exact `P` and `A` counts.
-   - **Do NOT edit ANY cell (`P` or `A`) until the user explicitly approves** (in Antigravity chat, or by tapping **`Approve & Update`** in Telegram `@John07071999_bot`).
+   - Present a clear preview first: the **whole waiting list from all messages so far** as `Input Name → Sheet Student Name (Batch, Col F)` + ambiguous/unmatched warnings, and ask whether to mark all of them `P` or which ones to leave out.
+   - **Do NOT edit ANY cell (`P` or `A`) until the user explicitly approves** (in chat, or by tapping **`Mark N Present`** in Telegram `@John07071999_bot`).
    - *(Note: Google Chat incoming webhooks `spaces/AAQANaJox5E` are send-only and cannot read replies or button clicks back.)*
 4. **Apply Updates (After Approval Only):**
-   - **`FULL_MARK` (today's column blank):** mark matched rows **`P`** and **all remaining Adilabad rows** (including `Col F = No`) **`A`**.
-   - **`ADD_MISSED` (today's column already marked):** flip **only newly matched rows `A` → `P`**; **never overwrite existing `P`s**.
+   - **Approving names writes only `P`** (blank or `A` → `P`); **never overwrite existing `P`s** and **never write `A`** as a side effect.
+   - **`A` only at Finish day:** once the user says everyone present is in, preview the count of blank Adilabad rows (including `Col F = No`) that will become `A`, listing the `Col F = Yes` ones, and write `A` to **blank cells only** after a second explicit approval.
+   - **`P` → `A`** only when the user names the student (`absent: name`) and approves that change.
    - Write **only contiguous Adilabad row spans** — never touch other centers.
 5. **Confirm & Learn Continuously:**
    - Report date/column updated, rows changed, and final `P` / `A` / blank totals.
@@ -53,9 +54,11 @@ Full runbook: [ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md](file:///D:/Vedantu%20work%
 - **24/7 Telegram Bot (`@John07071999_bot`, Apps Script Version 6):**
   - Accepts **text lists** and **voice notes** (**Groq `whisper-large-v3-turbo` primary** → **Gemini `gemini-transcribe-1` automatic fallback** with all 197 Adilabad names in `custom_vocabulary`).
   - Returns **`200 OK`** via `HtmlService` (fixes Telegram's `302 Found` retry loop) + `update_id` deduplication via `CacheService`.
+  - **Running list per day:** each text/voice message adds to today's waiting list; the preview has a ✅/⬜ button per student plus **Mark N Present** / **Clear list**; older previews go stale. **Finish day** (button or `/finish`) is the only step that writes `A` (blank cells only, after **Yes**). `absent: name` → confirmed `P → A`; `remove: name` → drops from the waiting list.
   - Required Script Property key names (values stay ONLY in Apps Script Script Properties, never in Git): `ALLOWED_CHAT_ID`, `TELEGRAM_BOT_TOKEN`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, `GEMINI_API_KEY`.
-  - Daily trigger: `sendDailyReminder` (`Time-driven` → `Day timer` → `7pm to 8pm` GMT+05:30).
-  - Commands: `/status`, `/help`, `/id`.
+  - Daily triggers: `sendDailyReminder` (`Time-driven` → `Day timer` → `7pm to 8pm` GMT+05:30); optional `sendFinishReminder` (e.g. `9pm to 10pm`) nudges with a Finish button if rows are still blank.
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`.
+  - Offline tests: `tests/build_harness.ps1` → open `tests/.built/harness.html`.
 
 ## Secret & PII Safety
 - Never commit `.env`, API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`), `TELEGRAM_BOT_TOKEN`, webhook `?key=...&token=...` URLs, or student CSV/PII exports to GitHub.

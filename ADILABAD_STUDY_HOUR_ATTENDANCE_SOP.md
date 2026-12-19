@@ -49,18 +49,21 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
      - Any unmatched or ambiguous names needing clarification
      - Exact counts that will be marked `P` and `A`
    - Once approved, apply the updates strictly to **Adilabad** rows in today's date column.
-3. **Present vs. Absent Rule:**
-   - The user provides the list of **Present (`P`)** student names each day.
-   - After approval, mark all matched named students as **`P`**.
-   - Mark **all remaining Adilabad rows** (including students marked `No` in Column F) as **`A`**.
+3. **Present vs. Absent Rule (one running list per day):**
+   - The user provides **Present (`P`)** names in **one or many messages / voice notes**. Every new message is **added** to today's list — never replaces earlier names.
+   - Each preview shows the **whole** waiting list (all messages so far) and asks the user to confirm all of them or say which to leave out.
+   - Approval writes **only `P`**. It **never** writes `A`.
+   - **`A` only at "Finish day":** when the user says everyone present is in, preview how many blank Adilabad rows (including Column F = `No`) will become `A` — listing the Column F = `Yes` students among them — and write `A` only after a second explicit approval. Only **blank** cells become `A`.
+   - Changing an existing **`P` → `A`** needs an explicit request naming the student plus its own approval.
    - *(Confirmed from 18-Dec baseline: 49 `Yes` rows → 23 `P`, 26 `A`; 148 `No` rows → all 148 `A`.)*
+   - *(19-Dec-2026 incident: the old bot marked everyone not in the latest message `A` on every approval, so a second voice note turned the first 10 students absent. Fixed by the running-list design above.)*
 4. **Fuzzy Name Matching & Column F Priority:**
    - Handle **spelling mismatches, phonetic typos, shortened names, or missing words/surnames** when matching user-provided names against **Column D (`Student Name`)** in Adilabad rows.
    - **Always consult Column F (`Student Availability for Study hour`):** students marked **`Yes`** are the primary expected attendees (49 students). When a partial/fuzzy name could match multiple students, **prioritize `Column F = Yes`**.
    - If a name is genuinely ambiguous (two `Yes` candidates or very weak match), **flag and ask the user** instead of guessing silently.
 5. **Adding Missed Names Later:**
-   - If the user sends additional/missed names later for the same date, verify/preview them first and (after approval) **only flip those specific rows from `A` → `P`**.
-   - **Never overwrite** students already marked `P` for that date.
+   - If the user sends additional/missed names later for the same date (before or after Finish), verify/preview them first and (after approval) **only set those specific rows to `P`** (blank → `P`, or `A` → `P` for late arrivals).
+   - **Never overwrite** students already marked `P` for that date, and never mark anyone else `A` as a side effect.
 6. **Post-Update Confirmation:**
    - After writing (post-approval), report the exact date & column updated, rows changed, and final counts (`Present (P)`, `Absent (A)`, `Total Adilabad rows`).
 7. **Batching & Safety:**
@@ -96,12 +99,18 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - `WEB_APP_URL`
   - `GROQ_API_KEY` *(primary voice transcription — `whisper-large-v3-turbo`)*
   - `GEMINI_API_KEY` *(fallback voice transcription — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`)*
-- **Daily Trigger:** `sendDailyReminder` → Time-driven → Day timer → `7pm to 8pm` (GMT+05:30).
+- **Daily Triggers:**
+  - `sendDailyReminder` → Time-driven → Day timer → `7pm to 8pm` (GMT+05:30).
+  - *(Optional)* `sendFinishReminder` → Time-driven → Day timer → e.g. `9pm to 10pm` — if any Adilabad row is still blank, sends counts + a **Finish day** button (never marks anyone by itself).
 - **Capabilities:**
-  - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**).
-  - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop) and deduplicates `update_id` via `CacheService`.
-  - Auto-selects **`FULL_MARK`** (when today's column is blank: matched `P`, remaining Adilabad `A`) or **`ADD_MISSED`** (when today already has marks: flips only `A → P`, never overwrites existing `P`s).
-  - Enforces the mandatory **Approve & Update** / **Cancel** button gate before editing any cell.
-  - Commands: `/status`, `/help`, `/id`.
+  - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**), in **as many messages as needed**.
+  - Returns **`200 OK`** via `HtmlService` (avoids Telegram's `302 Found` retry loop), deduplicates `update_id` via `CacheService`, and serialises updates with `LockService`.
+  - **Running list per day** (Script Property `DAY_<chatId>_<yyyy-MM-dd>`): every message adds to the waiting list; the preview shows all waiting names with a ✅/⬜ tick button each, plus **Mark N Present** / **Clear list**. Older previews are marked outdated and their buttons do nothing.
+  - **Mark N Present** writes only `P` (blank/`A` → `P`), never `A`, and re-reads today's column at the moment of writing.
+  - **Finish day** (button or `/finish`) is the only step that writes `A`: it lists the Column F = `Yes` students who would become `A`, waits for **Yes, mark N Absent**, and fills only blank cells. Blocked while names are still waiting.
+  - **`absent: name`** (text, or a voice note starting with "absent") previews a `P → A` change and waits for **Yes**. **`remove: name`** drops a name from the waiting list without writing.
+  - Refuses to write if two columns carry today's date.
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id`.
+- **Offline tests:** `tests/bot_harness.html` (fake sheet + fake Telegram, made-up names). Build with `tests/build_harness.ps1`, then open `tests/.built/harness.html` in a browser.
 - **Standalone GitHub Repo:** `https://github.com/charanmanojg-07/student-attendance-automation` (local folder: `D:\Vedantu work flow\student-attendance-automation`).
 

@@ -52,13 +52,25 @@ Now **only you** can preview or update attendance!
    - Time of day: **7pm to 8pm** *(India Standard Time)*
 3. Click **Save**.
 
+*(Optional)* Add a second trigger the same way for **`sendFinishReminder`** (e.g. **9pm to 10pm**). If any Adilabad student still has no mark, it sends the counts and a **Finish day** button. It never marks anyone absent by itself.
+
+## Updating the Bot Code (keep the same Web App URL)
+1. Open the Apps Script project → replace all of `Code.gs` with the new [Telegram_Attendance_Bot.gs](Telegram_Attendance_Bot.gs) → **Save**.
+2. **Deploy → Manage deployments** → pencil (edit) on the existing Web app → **Version: New version** → **Deploy**.
+   *(Do not create a brand-new deployment — that changes the `/exec` URL and Telegram would keep calling the old one.)*
+3. Send `/help` to the bot — the reply should mention **Finish day**.
+
 ## Daily Usage
-- Send a list of **Present** names (one per line or separated by commas).
-- Bot replies with a preview (`Your name → Sheet name (Yes/No)`) + **`Approve & Update`** / **`Cancel`** buttons.
-- **Nothing is edited** until you tap **`Approve & Update`**.
-- First update of the day marks matched = **`P`**, remaining Adilabad rows = **`A`**.
-- Sending missed names later that same day automatically switches to **Add Missed Only** (`A → P` without overwriting existing `P`s).
-- Useful commands: `/status` (today's counts), `/help`, `/id`.
+- Send **Present** names — typed (one per line or comma-separated) or as a voice note. Send as many messages as you need.
+- **Every message is added** to today's waiting list. The preview shows **all** waiting names (from every message) with a ✅ button each:
+  - tap a name to untick it (⬜) if that student should not be marked,
+  - tap **`Mark N Present`** to write **`P`** for the ticked names, or **`Clear list`** to drop them all.
+- **Approving never marks anyone absent.** Older previews say *outdated* and their buttons do nothing.
+- When everyone present is in, tap **`Finish day`** (or send `/finish`). It shows how many students will get **`A`** (and lists the Column F = `Yes` ones). Tap **`Yes, mark N Absent`** to write it, or **`Not yet`**.
+- A student came late after Finish? Just send the name — approval flips their `A → P`.
+- Wrong `P`? Send `absent: name` — it asks before changing `P → A`.
+- Wrong name in the waiting list? Send `remove: name`.
+- Commands: `/list` (show waiting list again), `/status` (today's counts), `/finish`, `/help`, `/id`.
 
 ## Optional: Voice Notes (Dual-Engine: Groq Primary + Gemini Automatic Fallback!)
 1. Get free API keys (add **either or both**):
