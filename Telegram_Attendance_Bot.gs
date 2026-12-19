@@ -5,7 +5,8 @@
  *   Project Settings -> Script Properties:
  *     TELEGRAM_BOT_TOKEN  (required) Token from @BotFather
  *     ALLOWED_CHAT_ID     (required after /id) Your numeric Telegram chat ID
- *     GEMINI_API_KEY      (optional, for voice notes) Free key from aistudio.google.com
+ *     GEMINI_API_KEY      (optional, for voice notes - primary) Free key from aistudio.google.com
+ *     GROQ_API_KEY        (optional, for voice notes - fast fallback) Free key from console.groq.com
  *     WEBHOOK_SECRET      (optional, recommended) Any random text you choose
  *     WEB_APP_URL         (optional, for setTelegramWebhook()) Your /exec URL
  *     SPREADSHEET_ID      (optional) Defaults to Daily Absentee Remarks_APTS Sheet
@@ -32,6 +33,7 @@ function getConfig_() {
     token: (props.getProperty('TELEGRAM_BOT_TOKEN') || '').trim(),
     allowedChatId: (props.getProperty('ALLOWED_CHAT_ID') || '').trim(),
     geminiApiKey: (props.getProperty('GEMINI_API_KEY') || '').trim(),
+    groqApiKey: (props.getProperty('GROQ_API_KEY') || '').trim(),
     webhookSecret: (props.getProperty('WEBHOOK_SECRET') || '').trim(),
     webAppUrl: (props.getProperty('WEB_APP_URL') || '').trim(),
     spreadsheetId: (props.getProperty('SPREADSHEET_ID') || DEFAULT_SPREADSHEET_ID).trim(),
@@ -135,7 +137,7 @@ function handleMessage_(cfg, message) {
     return;
   }
 
-  buildAndSendPreview_(cfg, chatId, inputNames, null);
+  buildAndSendPreview_(cfg, chatId, inputNames, null, null);
 }
 
 function handleVoiceMessage_(cfg, message) {
@@ -144,14 +146,15 @@ function handleVoiceMessage_(cfg, message) {
     sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
     return;
   }
-  if (!cfg.geminiApiKey) {
+  if (!cfg.geminiApiKey && !cfg.groqApiKey) {
     sendTelegramMessage_(
       cfg.token,
       chatId,
-      'Voice notes need a free <b>GEMINI_API_KEY</b>.\n\n' +
-      '1. Get one at aistudio.google.com → API keys.\n' +
-      '2. Add it in Apps Script → Project Settings → Script Properties as <code>GEMINI_API_KEY</code>.\n' +
-      '3. Send the voice note again!'
+      'Voice notes need a free <b>GEMINI_API_KEY</b> and/or <b>GROQ_API_KEY</b>.\n\n' +
+      '1. Gemini: aistudio.google.com/apikey\n' +
+      '2. Groq: console.groq.com/keys\n' +
+      '3. Add either (or both) in Apps Script → Project Settings → Script Properties.\n' +
+      '4. Send the voice note again!'
     );
     return;
   }
@@ -175,17 +178,47 @@ function handleVoiceMessage_(cfg, message) {
     sendTelegramMessage_(cfg.token, chatId, 'Could not download the voice note from Telegram.');
     return;
   }
-  var dlUrl = 'https://api.telegram.org/file/bot' + cfg.token + '/' + fileMeta.result.file_path;
-  var audioBlob = UrlFetchApp.fetch(dlUrl, { muteHttpExceptions: true }).getBlob();
+  var filePath = fileMeta.result.file_path;
+  var ext = filePath.split('.').pop() || 'ogg';
+  var dlUrl = 'https://api.telegram.org/file/bot' + cfg.token + '/' + filePath;
+  var audioBlob = UrlFetchApp.fetch(dlUrl, { muteHttpExceptions: true }).getBlob().setName('voice.' + ext);
   var audioB64 = Utilities.base64Encode(audioBlob.getBytes());
 
-  var vocab = sheetInfo.roster
+  var sortedRoster = sheetInfo.roster
     .slice()
-    .sort(function(a, b) { return (b.isYes ? 1 : 0) - (a.isYes ? 1 : 0); })
-    .map(function(s) { return s.name; })
-    .slice(0, 900);
+    .sort(function(a, b) { return (b.isYes ? 1 : 0) - (a.isYes ? 1 : 0); });
+  var vocab = sortedRoster.map(function(s) { return s.name; }).slice(0, 900);
+  var groqPrompt = sortedRoster.filter(function(s) { return s.isYes; }).map(function(s) { return s.name; }).join(', ').slice(0, 600);
 
-  var transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
+  var transcript = '';
+  var engineLabel = '';
+  var geminiError = null;
+
+  // Primary: Gemini Transcribe 1 (best accuracy via custom_vocabulary for all 197 names)
+  if (cfg.geminiApiKey) {
+    try {
+      transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
+      if (transcript) engineLabel = 'Gemini';
+    } catch (err) {
+      geminiError = String(err.message || err);
+      Logger.log('Gemini failed, trying Groq fallback: ' + geminiError);
+    }
+  }
+
+  // Fallback (or standalone): Groq Whisper-large-v3-turbo (blazing fast)
+  if (!transcript && cfg.groqApiKey) {
+    try {
+      transcript = transcribeVoiceWithGroq_(cfg.groqApiKey, audioBlob, groqPrompt);
+      if (transcript) engineLabel = geminiError ? 'Groq fallback' : 'Groq';
+    } catch (err2) {
+      Logger.log('Groq transcribe error: ' + String(err2.message || err2));
+      if (geminiError) {
+        throw new Error('Both transcription engines failed. Gemini: ' + geminiError + ' | Groq: ' + String(err2.message || err2));
+      }
+      throw err2;
+    }
+  }
+
   if (!transcript) {
     sendTelegramMessage_(cfg.token, chatId, 'Could not transcribe any speech from that voice note. Please try again clearly.');
     return;
@@ -193,11 +226,41 @@ function handleVoiceMessage_(cfg, message) {
 
   var inputNames = parseSpokenNames_(transcript, sheetInfo.roster);
   if (inputNames.length === 0) {
-    sendTelegramMessage_(cfg.token, chatId, 'Heard: <i>' + escapeHtml_(transcript) + '</i>\n\nNo student names detected.');
+    sendTelegramMessage_(cfg.token, chatId, 'Heard (' + engineLabel + '): <i>' + escapeHtml_(transcript) + '</i>\n\nNo student names detected.');
     return;
   }
 
-  buildAndSendPreview_(cfg, chatId, inputNames, transcript);
+  buildAndSendPreview_(cfg, chatId, inputNames, transcript, engineLabel);
+}
+
+function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
+  var url = 'https://api.groq.com/openai/v1/audio/transcriptions';
+  var payload = {
+    file: audioBlob,
+    model: 'whisper-large-v3-turbo',
+    language: 'en',
+    response_format: 'json'
+  };
+  if (promptHint) payload.prompt = promptHint;
+
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    headers: {
+      'Authorization': 'Bearer ' + apiKey
+    },
+    payload: payload,
+    muteHttpExceptions: true
+  });
+
+  var code = res.getResponseCode();
+  var text = res.getContentText();
+  if (code >= 400) {
+    Logger.log('Groq transcribe error (' + code + '): ' + text);
+    throw new Error('Groq failed (HTTP ' + code + '). Check GROQ_API_KEY.');
+  }
+
+  var json = JSON.parse(text);
+  return String(json.text || '').trim();
 }
 
 function transcribeVoiceWithGemini_(apiKey, audioB64, mimeType, customVocab) {
@@ -337,7 +400,7 @@ function handleCallback_(cfg, cb) {
   }
 }
 
-function buildAndSendPreview_(cfg, chatId, inputNames, heardTranscript) {
+function buildAndSendPreview_(cfg, chatId, inputNames, heardTranscript, engineLabel) {
   var sheetInfo = loadCenterRoster_(cfg);
   if (sheetInfo.error) {
     sendTelegramMessage_(cfg.token, chatId, sheetInfo.error);
@@ -420,7 +483,7 @@ function buildAndSendPreview_(cfg, chatId, inputNames, heardTranscript) {
   var willMarkA = (mode === 'FULL_MARK') ? (roster.length - rowsToMarkP.length) : 0;
   var msg =
     '<b>Preview — ' + escapeHtml_(sheetInfo.dateLabel) + ' (Col ' + colToLetter_(sheetInfo.colIndex) + ')</b>\n' +
-    (heardTranscript ? 'Heard: <i>' + escapeHtml_(heardTranscript.length > 260 ? heardTranscript.slice(0, 260) + '...' : heardTranscript) + '</i>\n' : '') +
+    (heardTranscript ? 'Heard' + (engineLabel ? ' (' + escapeHtml_(engineLabel) + ')' : '') + ': <i>' + escapeHtml_(heardTranscript.length > 260 ? heardTranscript.slice(0, 260) + '...' : heardTranscript) + '</i>\n' : '') +
     'Mode: <b>' + (mode === 'FULL_MARK' ? 'Full Mark (P + remaining A)' : 'Add Missed Only (A → P)') + '</b>\n' +
     'Matched: <b>' + rowsToMarkP.length + '</b>' +
     (mode === 'FULL_MARK' ? ' | Remaining A: <b>' + willMarkA + '</b>' : ' | New P flips: <b>' + willFlipToP + '</b> | Existing P kept: ' + existingP) +

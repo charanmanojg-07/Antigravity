@@ -4,7 +4,7 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 
 ## Features
 - **24/7 cloud execution:** runs on Google Apps Script — laptop does not need to stay on.
-- **Text OR voice note input:** send a typed/pasted list of **Present (`P`)** student names, or send a Telegram **voice note** transcribed via **`gemini-transcribe-1`** using the center's student roster as `custom_vocabulary`.
+- **Text OR voice note input:** send a typed/pasted list of **Present (`P`)** student names, or send a Telegram **voice note** transcribed via **Gemini (`gemini-transcribe-1`, primary with all 197 names in `custom_vocabulary`)** with automatic fallback to **Groq (`whisper-large-v3-turbo`)**.
 - **Fuzzy matching + Column F priority:** handles spelling mismatches, shortened names, and missing words/surnames while prioritizing rows where **Column F (`Student Availability for Study hour`) = `Yes`**.
 - **Mandatory approval gate:** never modifies any cell until you tap **`Approve & Update`** on the preview card.
 - **Two automatic modes:**
