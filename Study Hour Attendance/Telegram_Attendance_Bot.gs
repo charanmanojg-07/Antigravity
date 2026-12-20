@@ -99,7 +99,26 @@ function homeChatId_(cfg) {
   return (cfg.groupChatId && cfg.groupTopicId) ? cfg.groupChatId : cfg.allowedChatId;
 }
 
-function doGet() {
+function doGet(e) {
+  var cfg = getConfig_();
+  var action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : '';
+  if (action === 'auth_done') {
+    var pollKey = (PropertiesService.getScriptProperties().getProperty('AUTH_POLL_KEY') || '').trim();
+    if (cfg.webhookSecret || pollKey) {
+      var provided = (e && e.parameter && e.parameter.key) ? String(e.parameter.key) : '';
+      var okKey = (cfg.webhookSecret && provided === cfg.webhookSecret) || (pollKey && provided === pollKey);
+      if (!okKey) {
+        return ContentService.createTextOutput(JSON.stringify({ ok: false, error: 'Unauthorized' }))
+          .setMimeType(ContentService.MimeType.JSON);
+      }
+    }
+    var ts = Number(PropertiesService.getScriptProperties().getProperty('AUTH_DONE_AT') || '0');
+    return ContentService.createTextOutput(JSON.stringify({
+      ok: true,
+      auth_done_at: ts,
+      auth_done_iso: ts ? new Date(ts).toISOString() : ''
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
   return HtmlService.createHtmlOutput('Adilabad Attendance Bot is running.');
 }
 
@@ -822,6 +841,30 @@ function handleCallback_(cfg, cb) {
   var chatId = String(cb.message.chat.id);
   var messageId = cb.message.message_id;
   var data = String(cb.data || '');
+
+  // Handle "Done" button from the Google Authentication topic (Adilabad Test Scheduling)
+  if (data === 'auth_done') {
+    var fromId = String((cb.from && cb.from.id) || '');
+    var threadId = String((cb.message && cb.message.message_thread_id) || '');
+    var authTopicId = (PropertiesService.getScriptProperties().getProperty('AUTH_TOPIC_ID') || '6').trim();
+    var isOwner = !!cfg.allowedChatId && fromId === cfg.allowedChatId;
+    var inAuthChat = (cfg.groupChatId && chatId === cfg.groupChatId && threadId === authTopicId) ||
+                     (cb.message.chat && cb.message.chat.type === 'private');
+    if (!isOwner || !inAuthChat) {
+      answerCallback_(cfg.token, cb.id, 'Not authorized.');
+      return;
+    }
+    PropertiesService.getScriptProperties().setProperty('AUTH_DONE_AT', String(Date.now()));
+    answerCallback_(cfg.token, cb.id, 'Done received! Checking Vedantu sign-in now...');
+    var ackPayload = {
+      chat_id: chatId,
+      text: '\u2705 <b>Done received</b> — checking V-Tools sign-in now...',
+      parse_mode: 'HTML'
+    };
+    if (threadId) ackPayload.message_thread_id = Number(threadId);
+    try { tgApi_(cfg.token, 'sendMessage', ackPayload); } catch (_) {}
+    return;
+  }
 
   var source = updateSource_(cfg, cb.message.chat, cb.message.message_thread_id, cb.from && cb.from.id);
   if (source !== 'private' && source !== 'topic') {
@@ -1548,6 +1591,7 @@ function setTelegramWebhook() {
  */
 function sendDailyReminder() {
   var cfg = getConfig_();
+  if (isSundayIst_()) return; // no study hour on Sunday (covers reminders booked before a change)
   if (!cfg.token || !cfg.allowedChatId) {
     throw new Error('Set TELEGRAM_BOT_TOKEN and ALLOWED_CHAT_ID in Script Properties first.');
   }
@@ -1571,6 +1615,7 @@ function sendDailyReminder() {
  */
 function sendFinishReminder() {
   var cfg = getConfig_();
+  if (isSundayIst_()) return; // no study hour on Sunday (covers reminders booked before a change)
   if (!cfg.token || !cfg.allowedChatId) {
     throw new Error('Set TELEGRAM_BOT_TOKEN and ALLOWED_CHAT_ID in Script Properties first.');
   }
@@ -1622,9 +1667,17 @@ function installAttendanceSchedule() {
 }
 
 /** Runs daily (~1am IST): books today's two one-time reminder triggers at exact times. */
+/** Study hour runs Monday to Saturday: no reminders on Sunday (India time). */
+function isSundayIst_(d) {
+  return Utilities.formatDate(d || new Date(), TIMEZONE, 'u') === '7';
+}
+
 function planTodayReminders() {
   var times = getScheduleTimes_();
   removeTriggersFor_(SCHEDULED_FUNCTIONS_);
+  if (isSundayIst_()) {
+    return { sendDailyReminder: 'skipped (Sunday)', sendFinishReminder: 'skipped (Sunday)' };
+  }
   var booked = {};
   [['sendDailyReminder', times.reminder], ['sendFinishReminder', times.finish]].forEach(function(p) {
     var when = istTimeToday_(p[1]);

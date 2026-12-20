@@ -26,8 +26,14 @@ function istParts(d) {
   p.mon = new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short' }).format(d);
   return p;
 }
+var FAKE_DOW = null;
 var Utilities = {
   formatDate: function(d, tz, fmt) {
+    if (fmt === 'u') { // ISO day of week, 1 = Monday ... 7 = Sunday (tests pin it with FAKE_DOW)
+      if (FAKE_DOW) return FAKE_DOW;
+      var wd = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'short' }).format(d);
+      return String(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(wd) + 1);
+    }
     var p = istParts(d);
     if (fmt === 'dd-MMM') return p.day + '-' + p.mon;
     if (fmt === 'd-MMM') return Number(p.day) + '-' + p.mon;
@@ -175,6 +181,7 @@ function resetAll() {
     }
   });
   WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
+  FAKE_DOW = '1'; // run every test on a Monday unless it says otherwise
   GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
   PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
 }
@@ -616,6 +623,27 @@ test('Reminders go to topic 8 when the group is set up, else to the private chat
   sendDailyReminder();
   var s = sends();
   check(String(s[0].payload.chat_id) === GROUP && s[0].payload.message_thread_id === 8, 'reminder not in topic 8');
+});
+
+
+test('Sunday: no reminders are booked, and already-booked ones send nothing', function(check) {
+  FAKE_DOW = '7';
+  ScriptApp.newTrigger('sendDailyReminder').timeBased().at(new Date(Date.now() + 3600000)).create(); // booked before the change
+  var booked = planTodayReminders();
+  check(TRIGGERS.filter(function(t) { return /^send/.test(t.spec.fn); }).length === 0, 'Sunday reminder triggers left: ' + TRIGGERS.length);
+  check(/Sunday/.test(booked.sendDailyReminder) && /Sunday/.test(booked.sendFinishReminder), 'planner result: ' + JSON.stringify(booked));
+  sendDailyReminder();
+  sendFinishReminder();
+  check(TG.length === 0, 'a reminder was sent on Sunday');
+});
+
+test('Monday to Saturday: reminders still go out (Saturday checked)', function(check) {
+  FAKE_DOW = '6';
+  sendDailyReminder();
+  check(TG.length === 1 && /Present/.test(TG[0].payload.text), 'Saturday names reminder missing');
+  TG = [];
+  sendFinishReminder();
+  check(TG.length === 1 && /not finished/.test(TG[0].payload.text), 'Saturday finish reminder missing');
 });
 
 // ---------------------------------------------------------------- Report
