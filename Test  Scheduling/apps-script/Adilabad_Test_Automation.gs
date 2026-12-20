@@ -1,6 +1,7 @@
 /**
  * Adilabad Test Automation (cloud) - standalone Apps Script project.
- * Runs in Google's cloud on time triggers (10:00 and 18:00 IST), laptop not needed.
+ * Runs in Google's cloud on time triggers (10:00 and 18:00 IST, Monday-Saturday;
+ * Sunday runs are skipped), laptop not needed. Owner: gadarla.charanmanoj@vedantu.com.
  *
  * What it does on every run:
  *   1. Builds the "upcoming tests - next 7 days" digest from Test DUMP 2026
@@ -77,6 +78,8 @@ function installTriggers() {
 /* ------------------------------------------------------------------ main run */
 
 function runScheduled_(label) {
+  // No scheduled runs on Sunday (owner's rule, 20-Dec-2026). Manual runs still work.
+  if (Utilities.formatDate(new Date(), CONFIG.TZ, 'EEE') === 'Sun') { Logger.log('Sunday - scheduled run skipped.'); return; }
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(60000)) { Logger.log('Another run is in progress - skipped.'); return; }
   try {
