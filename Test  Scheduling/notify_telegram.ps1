@@ -1,4 +1,4 @@
-<#
+﻿<#
 notify_telegram.ps1 - send an Adilabad notification to a topic of the Telegram group.
 
   -Topic   TestScheduling | GoogleAuth | Attendance | <any topic key in telegram.json>
@@ -12,7 +12,7 @@ Every sent message is recorded for the 30-day cleanup (Telegram_Cleanup.ps1).
 #>
 param(
     [string]$Topic,
-    [ValidateSet("Completion", "Digest", "AuthAlert", "TimeoutAlert", "Info")][string]$Kind = "Info",
+    [ValidateSet("Completion", "Digest", "AuthAlert", "AuthRetry", "TimeoutAlert", "Info")][string]$Kind = "Info",
     [string]$Text,
     [string]$MessageFile,
     [switch]$AuthAlert,
@@ -23,7 +23,7 @@ $ErrorActionPreference = "Stop"
 
 if ($AuthAlert) { $Kind = "AuthAlert" }
 if ($TimeoutAlert) { $Kind = "TimeoutAlert" }
-if (-not $Topic) { $Topic = if ($Kind -in @("AuthAlert", "TimeoutAlert")) { "GoogleAuth" } else { "TestScheduling" } }
+if (-not $Topic) { $Topic = if ($Kind -in @("AuthAlert", "AuthRetry", "TimeoutAlert")) { "GoogleAuth" } else { "TestScheduling" } }
 if ($MessageFile -and (Test-Path $MessageFile)) { $Text = [System.IO.File]::ReadAllText($MessageFile, [System.Text.Encoding]::UTF8) }
 
 $vtoolsUrl  = "https://tools.vedantu.com/tools/classroom-bulk-test-scheduling"
@@ -55,8 +55,13 @@ try {
     switch ($Kind) {
         "AuthAlert" {
             $title = "$(E 0x1F6A8) URGENT AUTHORIZATION REQUIRED"
-            if (-not $Text -or -not $Text.Trim()) { $Text = "Login required for V-Tools`n1. Click *Continue with Google* in the browser`n2. Wait for V-Tools to load" }
-            $buttons = ,@(@{ text = "$(E 0x1F511) Open V-Tools"; url = $vtoolsUrl })   # unary comma keeps array-of-rows in PS 5.1
+            if (-not $Text -or -not $Text.Trim()) { $Text = "Login required for V-Tools`n1. Click *Continue with Google* in the browser`n2. Tap *Done* below once signed in" }
+            $buttons = ,@(@{ text = "$(E 0x1F511) Open V-Tools"; url = $vtoolsUrl }, @{ text = "$(E 0x2705) Done"; callback_data = "auth_done" })   # unary comma keeps array-of-rows in PS 5.1
+        }
+        "AuthRetry" {
+            $title = "$(E 0x26A0)$(E 0xFE0F) SIGN-IN NOT VERIFIED YET"
+            if (-not $Text -or -not $Text.Trim()) { $Text = "Checked V-Tools — sign-in is *not complete* yet.`nPlease check again, click *Continue with Google*, then tap *Done*." }
+            $buttons = ,@(@{ text = "$(E 0x1F511) Open V-Tools"; url = $vtoolsUrl }, @{ text = "$(E 0x2705) Done"; callback_data = "auth_done" })
         }
         "TimeoutAlert" {
             $title = "$(E 0x23F0) AUTHORIZATION TIMED OUT"

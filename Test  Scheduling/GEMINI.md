@@ -2,19 +2,19 @@
 
 - **Full SOP & Memory:** `Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md`
 - **Apps Script v4.5 Reference:** `Test  Scheduling/VLC_CSV_Generator_v4.5_reference.gs`
-- **Master Google Sheet:** `TEST Planner Adilabad (2026)` (`1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94`)
-- **Two Dedicated Google Chat Webhooks (set in local gitignored `.env`, never commit keys/tokens):**
-  - **Completion Reports (`Adilabad Test Reminders`, `spaces/AAQAAUsM138`, `$env:ADILABAD_CHAT_WEBHOOK`):** Send **only** after scheduling/uploading is actually completed via the browser on that day (`notify_chat.ps1`). Never send on check/analysis-only runs.
+- **Final Listing ID Gate:** `Test  Scheduling/Verify_Listing_IDs.ps1` (`-Fix` repairs one-sided gaps & re-exports CSV; called automatically by `notify_chat.ps1` before sending any completion card — exit `0` / `RESULT: PASS` required)
+- **Master Google Sheet:** `TEST Planner Adilabad (2026)` (`1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94`) — `BA(52)=Listing ID`, `BB(53)=Schedule Status in System`
+- **Two Dedicated Google Chat Webhooks (local gitignored `.env`; never commit keys/tokens):**
+  - **Completion Reports (`Adilabad Test Reminders`, `spaces/AAQAAUsM138`, `$env:ADILABAD_CHAT_WEBHOOK`):** Send **automatically without asking approval** immediately after verified browser scheduling/rescheduling + write-back (`notify_chat.ps1`). Never send on check/analysis-only runs.
   - **`Continue with Google` Auth Alerts (`spaces/AAQANaJox5E`, `$env:ADILABAD_AUTH_WEBHOOK`):** Short urgent Card v2 alert via `notify_chat.ps1 -AuthAlert` (`2 × 5 min` cadence during the 10-min hold; `-TimeoutAlert` at 10 min).
-- **`Continue with Google` Hold, 2-Min Poll & Post-Repaste 404 Rule:**
-  - Keep browser open at `Continue with Google`; send `notify_chat.ps1 -AuthAlert` at `0 min` and `5 min`.
-  - Every `2 min` (up to `10 min` = 5 checks), re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`.
-  - If **any `HTTP ERROR 404`** / blank body appears after re-pasting, **do not stop** — run the Tab-Switch Glitch Fix (open new tab `+`, switch straight back to the `tools.vedantu.com` tab) and continue directly into the next steps.
-- **Listing ID & `Test Cancelled?` Rule:** Always search **Test Scheduling Bulk → Download the test details** (`Classroom ID`, `Date range` ±1 day, `Test Linked` = `Yes`/`No`) and inspect **all columns including `Test Cancelled?`**. Only mark `Scheduled? = Yes` when `Test Linked = Yes` AND `Test Cancelled? = No`. If `Test Cancelled? = Yes`, ignore that cancelled `Listing ID`, leave Column A **blank**, and schedule as a new listing.
-- **Adilabad Timing & Validation Rules:**
-  - **Rule A (Collision):** Same Classroom ID at `09:00:00` → shift 2nd test to `14:00:00`.
-  - **Rule B (Evening `18:00:00`):** Shift start to `19:00:00` and `Result Date Time` `+1 hour`.
-  - **Rule C (Missing `Test Id`):** Exclude/delete any row lacking a valid 24-hex `Test Id` and log in `Test Log`.
-  - **Rule D (`Eklavya NEET` Afternoon → Morning):** Any `Eklavya` test for `NEET` in the afternoon (`12:00`–`16:59`) shifts to **`09:00:00`**.
-- **Mirror Generated CSV in Test Planner:** When generating directly from `Test DUMP 2026` (e.g., Apps Script sidebar iframe blocked), clone `VLC_Classroom_19-12-2026_to_19-12-2026_17-12-2026` (`duplicateSheet` + `updateCells` with `fields: "userEnteredValue"`) to preserve exact colors, 2 frozen rows, borders, numeric grace, string timestamps, wrapped Col J syllabus, and `Classroom Name` cell notes on `B3:B*`.
-- **Single Reused Conversation:** Scheduled automation uses `--reuse-conversation` so `10:00 AM` & `6:00 PM` (`Asia/Kolkata`) runs stay in one persistent thread.
+- **`Continue with Google` Hold, 2-Min Poll & Post-Repaste 404 Rule:** Send `-AuthAlert` at `0 min` & `5 min`; re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling` every `2 min` (max `10 min`). If **any `HTTP ERROR 404`** / blank body appears, **do not stop** — run the Tab-Switch Glitch Fix and continue.
+- **Listing Decision Table (V-Tools `Download the test details`, `±1 day`, `Yes` & `No`):** Build expected row first, pair by `Test ID` then `Test Title`.
+  - No listing → schedule fresh (Col A blank).
+  - `Test Cancelled? = Yes` → ignore old `Listing ID`, schedule fresh (Col A blank), log old ID.
+  - `Cancelled = No`, `Linked = Yes`, all fields match → already scheduled (no upload, `Scheduled? = Yes`).
+  - `Cancelled = No`, `Linked = Yes`, any field mismatches → **reschedule on same `Listing ID`** (review screen must show an **update**, not a new test).
+  - `Cancelled = No`, `Linked = No` → pre-created listing (Col A = that `Listing ID`).
+- **Adilabad Timing & Validation Rules:** **Rule A** (`09:00:00` collision → 2nd `14:00:00`); **Rule B** (`18:00:00` → `19:00:00` & Result `+1 hr`); **Rule C** (missing valid 24-hex `Test Id` → drop row & log); **Rule D** (`Eklavya NEET` afternoon `12:00`–`16:59` → `09:00:00`).
+- **Mirror CSV in Test Planner:** Clone `VLC_Classroom_19-12-2026_to_19-12-2026_17-12-2026` (`duplicateSheet` + `updateCells` with `fields: "userEnteredValue"`) to keep exact colors, 2 frozen rows, borders, numeric grace, string timestamps, wrapped Col J syllabus, and `Classroom Name` cell notes on `B3:B*`.
+- **Post-Upload Write-Back & Full 30-Day Cleanup:** Write final `Listing ID` into Col A of `VLC_Classroom_*` (`RAW`), re-export local `<tab>.csv`, update `Test Log`, append `logs/scheduler.log`, run `Verify_Listing_IDs.ps1 -Fix` until `RESULT: PASS`, and prune Day 31 > Day 1 across `Test Log` rows, `VLC_Classroom_*` tabs, local CSVs, and `logs/scheduler.log`.
+- **Single Reused Conversation:** Scheduled automation uses `--reuse-conversation` (`10:00 AM` & `6:00 PM Asia/Kolkata`).

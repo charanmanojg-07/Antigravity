@@ -14,26 +14,29 @@
        - Click **`Sign in`** (top-right on `https://www.vedantu.com/`).
        - Check the **`I agree to Vedantu's Terms & Conditions and Privacy Policy...`** checkbox if visible and unchecked (skip if not shown).
        - Click **`Continue with Google`** (`gadarla.charanmanoj@vedantu.com`), which redirects to `https://tools.vedantu.com/tools/welcome`. *(Note: `accounts.google.com` is a protected authentication host in Antigravity's browser sandbox, so if the Vedantu session expires, the agent completes up through checking **`I agree`** and stops at **`Continue with Google`**.)*
-       - **CRITICAL — `Continue with Google` Notify, Hold & 2-Minute Polling Rule (Max 10 Min):**
-         - Do **NOT** abort or exit immediately when reaching **`Continue with Google`**. Keep the browser tab and workflow **on hold** in active waiting mode.
-         - **Notify the user immediately** via **both**:
-           1. **Google Chat Auth-Alert Webhook (`spaces/AAQANaJox5E`, `notify_chat.ps1 -AuthAlert`):** Sends a **short Card v2 alert** (no extra text/temp files):
-              - Header: `🚨 URGENT AUTHORIZATION REQUIRED`
-              - Body:
-                `Login required for website`
-                `1️⃣ Click *Continue with Google*`
-                `2️⃣ Wait for V-Tools to load`
-              - Button: `🔑 Open V-Tools`
-              *(Dedicated **`Continue with Google` webhook** — never `spaces/AAQAAUsM138`.)*
-           2. **Antigravity message/notification:** Clearly ask the user to click **`Continue with Google`** in the browser pane.
+         - **CRITICAL — `Continue with Google` Notify, `✅ Done` Trigger, Hold & 2-Minute Polling Rule (Max 10 Min):**
+           - Do **NOT** abort or exit immediately when reaching **`Continue with Google`**. Keep the browser tab and workflow **on hold** in active waiting mode.
+           - **Notify the user immediately** via **both**:
+             1. **Google Chat Auth-Alert Webhook (`spaces/AAQANaJox5E`, `notify_chat.ps1 -AuthAlert` — also mirrors to Telegram topic `GoogleAuth`, `thread_id=6`, WITH a `✅ Done` button `callback_data="auth_done"`):** Sends a **short Card v2 alert**:
+                - Header: `🚨 URGENT AUTHORIZATION REQUIRED`
+                - Body: `Login required for website` / `1️⃣ Click *Continue with Google*` / `2️⃣ Tap *Done* once signed in`
+                - Buttons: `🔑 Open V-Tools` (and **`✅ Done`** inline button on Telegram!)
+                *(Dedicated **`Continue with Google` webhook** — never `spaces/AAQAAUsM138`.)*
+             2. **Antigravity message/notification:** Clearly ask the user to click **`Continue with Google`** in the browser pane and reply **`done`** when finished (or tap **`✅ Done`** in Telegram).
+           - **`✅ Done` Instant Verification, Background Watcher & Retry Rule (Antigravity OR Telegram):**
+             - **Instant Telegram-to-Conversation Bridge (`Wait_For_Auth_Done.ps1`):** Right after `notify_chat.ps1 -AuthAlert` fires at `0 min`, immediately launch **`powershell -NoProfile -ExecutionPolicy Bypass -File "D:\Vedantu work flow\Test  Scheduling\Wait_For_Auth_Done.ps1" -MaxSeconds 600 -CheckEverySeconds 120 -PollSeconds 4 -ElapsedBefore 0 -SendSecondAlert`** as a background command (`WaitMsBeforeAsync: 500`, `NotificationTimeoutSeconds: 660`) AND embed the live inline countdown card (`auth_wait_card_template.html` copied to artifact dir as `<agent-embed>`, **non-blocking** so Telegram **`✅ Done`** can wake the conversation immediately!). Never use a blocking `ask_question` modal by default during the wait, because it pauses Telegram wake-ups.
+             - **How `auth_done` Works (read-only `AUTH_POLL_KEY`):** `Adilabad Attendance Bot` (`Study Hour Attendance/Telegram_Attendance_Bot.gs`) handles `callback_data="auth_done"` in `handleCallback_()` (stores `AUTH_DONE_AT` ms timestamp and replies `✅ Done received — checking V-Tools sign-in now...` in topic `GoogleAuth`). Its `doGet(e)` serves `/exec?action=auth_done&key=<AUTH_POLL_KEY>` (accepting either `AUTH_POLL_KEY` or `WEBHOOK_SECRET`, keeping `doPost` strictly locked behind `WEBHOOK_SECRET`) returning `{ ok, auth_done_at, auth_done_iso }`. `auth_done_url` + `auth_poll_key` live **only** in local `C:\Users\Charanmanoj_VMDRE341\.gemini\config\telegram\telegram.json` (never in git or chat).
+             - **Immediate Wake-Up & Check:** `Wait_For_Auth_Done.ps1` polls every **4 seconds**. The instant `auth_done_at > baseline`, it exits `0` with `EVENT=AUTH_DONE_TELEGRAM` — waking this exact Antigravity conversation within **~4 seconds**! As soon as **`done`** arrives from **either** Telegram (`EVENT=AUTH_DONE_TELEGRAM`) **or** Antigravity (user replies `done` — kill the background watcher first):
+               1. **Post in conversation** (`"✅ Received Done — checking V-Tools sign-in now..."`) and **immediately re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`** (running the **404 Fix Ladder** without stopping if any `HTTP ERROR 404` / blank appears!).
+               2. **If sign-in WORKED** (`1. Bulk Upload` / `Download the test details` renders): confirm `"Sign-in verified!"` and immediately continue the scheduling workflow.
+               3. **If sign-in DID NOT WORK** (still redirects to `www.vedantu.com` sign-in): immediately notify via **both** Antigravity AND **`notify_telegram.ps1 -Kind AuthRetry`** (`"⚠️ Sign-in not verified yet — please check again, click Continue with Google, then tap Done."` with `🔑 Open V-Tools` + `✅ Done` buttons), and restart `Wait_For_Auth_Done.ps1` with the **new baseline** and **remaining time** (`-ElapsedBefore <elapsed>`).
          - **2× Auth Alert Cadence (5-Min Interval within 10-Min Hold):**
-           - Send `notify_chat.ps1 -AuthAlert` **immediately (at `0 min`)**, and **send it a 2nd time at `5 min`** if still not signed in (2× alerts, 5 minutes apart; at `10 min`, send `notify_chat.ps1 -TimeoutAlert`).
+           - Send `notify_chat.ps1 -AuthAlert` **immediately (at `0 min`)**, and **a 2nd time at `5 min`** (`-SendSecondAlert` handles this automatically inside `Wait_For_Auth_Done.ps1`!) if still not signed in. At `10 min`, `EVENT=AUTH_TIMEOUT` fires and sends `notify_chat.ps1 -TimeoutAlert`.
          - **Active 2-Minute Re-Check Loop (up to 10 Minutes Total = 5 checks at 2, 4, 6, 8, 10 min):**
-           - Use Antigravity `schedule` timers (`DurationSeconds: 120`, `TimerCondition: "any"` — never shell `sleep`).
-           - Every **2 minutes**, actively check the inbuilt browser by **re-pasting `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`**.
-           - **Mandatory 404 Fix & Do-Not-Stop Rule:** If **any** `HTTP ERROR 404`, blank body, or "unable to use" error appears after re-pasting, do **NOT** stop! Immediately run the **V-Tools Debugging & Error-Recovery Ladder** below (primary: open a new browser tab `+` such as `https://www.google.com`, then switch right back to the `tools.vedantu.com` tab so it renders cleanly; then new-tab paste + wait → `/tools/welcome` menu route → single reload → re-auth check) and keep moving straight into the next steps without stopping.
-           - **If sign-in worked** (`1. Bulk Upload` / `Download the test details` renders, or `tools.vedantu.com/tools` is authenticated): **immediately continue** with the rest of the scheduling workflow (`Listing ID` lookup, edits, upload, verification, `Test Log`, report).
-           - **If still not signed in** (redirected back to `www.vedantu.com` sign-in): leave it at `Continue with Google`, wait another **2 minutes**, and check again — up to **10 minutes total**.
+           - Every **2 minutes**, `Wait_For_Auth_Done.ps1` exits with `EVENT=POLL_2MIN` (`elapsed`, `remaining`, `baseline`, `second_alert_sent`) — never shell `sleep`.
+           - Re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling` in the inbuilt browser — **if ANY `HTTP ERROR 404`, blank body, or "unable to use" error appears, do NOT stop!** Immediately run the **V-Tools Debugging & Error-Recovery Ladder** below (primary: open a new browser tab `+`, switch back to `tools.vedantu.com`) and keep going straight into the next steps.
+           - **If sign-in worked:** immediately continue with the rest of the scheduling workflow.
+           - **If still not signed in:** restart `Wait_For_Auth_Done.ps1` with `-ElapsedBefore <elapsed> -Baseline <baseline>` (and `-SecondAlertAlreadySent` if `second_alert_sent=True`) — up to **10 minutes total**.
          - **After 10-Minute Timeout (no sign-in after 5 × 2-min checks):** Leave the browser at `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`, stop cleanly, and notify via Antigravity + **`notify_chat.ps1 -TimeoutAlert`** (`spaces/AAQANaJox5E`): `⏰ AUTHORIZATION TIMED OUT` → `Sign in at *V-Tools*, then reply *continue*.`
        - Once redirected to `https://tools.vedantu.com/tools/welcome`, wait a few seconds for `"Loading your access rights, here..."` to finish loading the tools menu.
     3. **Re-Paste the Scheduling Link:** After sign-in completes, paste/navigate to **`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`** again (or click **`Bulk Test Scheduling`** in the menu). **If ANY `HTTP ERROR 404` / blank body appears after re-pasting, do NOT stop** — immediately execute step 4's **404 Fix Ladder** (Tab-Switch Glitch Fix first) and proceed straight into **`Listing ID` lookup** and the remaining scheduling steps without stopping.
@@ -48,9 +51,9 @@
   - Workspace folder also in: `d:\Test Scheduling Adilabad`
 - **Google Chat Notification Webhooks (2 Dedicated Spaces):**
   - **Post-Scheduling Completion Webhook (`Adilabad Test Reminders`, `spaces/AAQAAUsM138`, default `notify_chat.ps1`):** Used **ONLY** once scheduling/uploading is completed via the browser on that day.
-    `https://chat.googleapis.com/v1/spaces/AAQAAUsM138/messages?key=<YOUR_GOOGLE_CHAT_KEY>&token=<YOUR_GOOGLE_CHAT_TOKEN>`
+    `https://chat.googleapis.com/v1/spaces/AAQAAUsM138/messages?key=<REDACTED>&token=<REDACTED>`
   - **`Continue with Google` Auth-Alert Webhook (`spaces/AAQANaJox5E`, `notify_chat.ps1 -AuthAlert`):** Used **specifically** when sign-in pauses at **`Continue with Google`** (and on 10-minute timeout paused alerts).
-    `https://chat.googleapis.com/v1/spaces/AAQANaJox5E/messages?key=<YOUR_GOOGLE_CHAT_KEY>&token=<YOUR_AUTH_WEBHOOK_TOKEN>`
+    `https://chat.googleapis.com/v1/spaces/AAQANaJox5E/messages?key=<REDACTED>&token=<REDACTED>`
 - **Account:** `gadarla.charanmanoj@vedantu.com` (host `vd-lse0528`, timezone `Asia/Kolkata` / `India Standard Time`)
 
 ---
@@ -90,7 +93,11 @@
   1. Always cross-verify **`Test DUMP 2026`** + **`Test Log`** together before deciding what needs scheduling vs what is already done.
   2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No` AND date, start time, result time, grace and Test ID all match the expected row** (Section 2 decision table). If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing! If it is live but any timing/date/Test ID is wrong, reschedule on the same Listing ID (Column A filled).
   3. Update `Test Log` on every check/schedule run with `Yes`/`No` and the exact reason in `Remarks / Status` whenever scheduling is not done.
-  4. **30-Day Retention:** Whenever analyzing `Test DUMP 2026` and `Test Log`, automatically **delete any `Test Log` entries older than 30 days** so the log stays clean and accurate.
+  4. **30-Day Rolling Retention (Full Storage Cleanup — Day 31 drops Day 1):** On every run (when analyzing `Test DUMP 2026` and `Test Log`), keep **only the past 30 days** and automatically delete anything older than 30 days so storage stays clean and space is reused:
+     - **`Test Log` rows:** Delete any row whose `Exam Date` (or `Logged Date`) is `> 30` days old.
+     - **`VLC_Classroom_*` sheet tabs:** Delete only generated tabs strictly matching `VLC_Classroom_dd-MM-yyyy_to_dd-MM-yyyy_dd-MM-yyyy` whose end date is `> 30` days old (via `gsheets mutate delete-sheet`). **Never delete** `Test DUMP 2026`, `TEST DUMP 2025`, `Test Log`, `Sheet5`, or `Copy of Sheet7`.
+     - **Local CSV files:** Delete any `VLC_Classroom_*.csv` files older than 30 days in `D:\Vedantu work flow\Test  Scheduling` and `d:\Test Scheduling Adilabad` (plus stale temp cache files).
+     - **Reports & logs:** Overwrite `morning_precheck_latest.md` and `evening_report_latest.md` in place, and trim `logs\scheduler.log` to keep only the last 30 days of entries.
 
 ---
 
@@ -189,7 +196,7 @@
 ## 6. Current Verified Status (18-Dec-2026)
 - **`21-Dec-2026`:**
   - `RT-10` (`6a2021e8a1ac984e08399945`), `RT-10(A)` (`6a2021e8a1ac984e08399946`), and `CT-09` (`6b23dcac8630862bd2f6a430`) — **`Scheduled? = Yes`** (`Test Linked = Yes` verified live in Test Scheduling Bulk browser; Listing IDs restored in `VLC_Classroom_21-12-2026_to_21-12-2026_17-12-2026` and `Test Log`).
-  - `Eklavya-NEET-2027-Revision Test-06` (`68ad51fbc4ea38216bf7ebeb`) — **`Scheduled? = No`** (Test ID missing in `Test DUMP 2026`; `0 rows` in V-Tools; pending single-session generation & upload once Test ID is added).
+  - `Eklavya-NEET-2027-Revision Test-06` (`68ad51fbc4ea38216bf7ebeb`, Test ID `6b2619cf908e3972b69ea0f3`) — **`Scheduled? = Yes`** (uploaded 19-Dec 20:52 as a new listing **`6b26a12343235a3bc3b9c242`**, 21/12 09:00 Rule D, Result 24/12 20:00; verified Linked = Yes / Cancelled = No; Listing ID in `VLC_Classroom_21-12-2026_to_21-12-2026_19-12-2026` A3 and `Test Log` row 13; completion card sent).
 - **`19-Dec-2026`:** `Test Date` cleared in `Test DUMP 2026`; `Test Log` retains the 4 confirmed rows (`6b23d0818630862bd2f565eb`–`ee`, `Scheduled? = Yes`).
 - **Upcoming `Test DUMP 2026` Dates:** `24-Dec-2026`, `28-Dec-2026`, `31-Dec-2026`.
 

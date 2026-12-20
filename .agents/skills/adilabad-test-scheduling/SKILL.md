@@ -19,9 +19,10 @@ Follow the full runbook in `Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md`
 
 ## Critical Rules
 
-1. **`Continue with Google` Hold, 2×5-Min Alert & 2-Min Polling Loop (Max 10 Min):**
+1. **`Continue with Google` Hold, `✅ Done` Trigger, 2×5-Min Alert & 2-Min Polling Loop (Max 10 Min):**
    - If redirected to `www.vedantu.com` sign-in: click `Sign in`, check `I agree...`, pause at `Continue with Google`.
-   - Do **not** abort immediately. Send `notify_chat.ps1 -AuthAlert` (`🚨 URGENT AUTHORIZATION REQUIRED`, 2 short steps) at **`0 min`** and again at **`5 min`** if still signed out.
+   - Do **not** abort immediately. Send `notify_chat.ps1 -AuthAlert` (which mirrors to Telegram topic `GoogleAuth` `thread_id=6` WITH a **`✅ Done`** inline button `callback_data="auth_done"`) at **`0 min`** and again at **`5 min`** if still signed out.
+   - Whenever the user clicks **`✅ Done`** (Telegram or replies `done` in Antigravity), **immediately** re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling` (applying the 404 Fix Ladder without stopping): if signed in, cancel timers and resume immediately; if **not** signed in yet, send `notify_telegram.ps1 -Kind AuthRetry` + Antigravity message asking them to check again and tap **`✅ Done`**, and keep waiting out the remaining 10-minute hold window.
    - Every **`2 min`** (up to `10 min` = 5 checks), re-paste `https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`.
    - After `10 min` with no sign-in: leave browser at the scheduling URL, pause cleanly, and run `notify_chat.ps1 -TimeoutAlert`.
 2. **Post-Repaste HTTP 404 Fix & Do-Not-Stop Rule (`VTools bug Fix.mp4`):**
