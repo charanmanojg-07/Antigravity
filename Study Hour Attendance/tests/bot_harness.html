@@ -47,6 +47,10 @@ var Utilities = {
 };
 var Logger = { log: function(m) { console.log(m); } };
 var HtmlService = { createHtmlOutput: function(s) { return s; } };
+var ContentService = {
+  MimeType: { JSON: 'application/json' },
+  createTextOutput: function(s) { return { content: s, setMimeType: function() { return this; } }; }
+};
 
 var PROPS = {};
 var PropertiesService = { getScriptProperties: function() { return {
@@ -644,6 +648,50 @@ test('Monday to Saturday: reminders still go out (Saturday checked)', function(c
   TG = [];
   sendFinishReminder();
   check(TG.length === 1 && /not finished/.test(TG[0].payload.text), 'Saturday finish reminder missing');
+});
+
+// ---------------------------------------------------------------- "✅ Done" button (Google sign-in topic 6)
+function tapDone(chat, thread, fromId, type) {
+  var msg = { chat: { id: Number(chat), type: type || 'supergroup' }, message_id: 900, text: '' };
+  if (thread) msg.message_thread_id = thread;
+  post({ callback_query: { id: 'cb' + UID, data: 'auth_done', from: { id: Number(fromId || CHAT) }, message: msg } });
+}
+function answers() { return TG.filter(function(c) { return c.method === 'answerCallbackQuery'; }); }
+
+test('Done in topic 6 by the owner: records the time and confirms in topic 6', function(check) {
+  useGroup();
+  tapDone(GROUP, 6);
+  check(Number(PROPS.AUTH_DONE_AT) > 0, 'AUTH_DONE_AT not set');
+  check(answers().length === 1 && /Done received/.test(answers()[0].payload.text), 'button not answered');
+  var s = sends();
+  check(s.length === 1 && String(s[0].payload.chat_id) === GROUP && s[0].payload.message_thread_id === 6, 'ack not in topic 6: ' + JSON.stringify(s));
+  check(WRITES.length === 0, 'wrote to the sheet');
+});
+
+test('Done by someone else, or in the attendance topic 8, is refused and records nothing', function(check) {
+  useGroup();
+  tapDone(GROUP, 6, 555);
+  tapDone(GROUP, 8);
+  tapDone('-100999', 6);
+  check(!PROPS.AUTH_DONE_AT, 'AUTH_DONE_AT was set');
+  check(answers().length === 3 && answers().every(function(a) { return /Not authorized/.test(a.payload.text); }), 'not refused: ' + JSON.stringify(answers()));
+  check(sends().length === 0, 'sent a message');
+});
+
+test('Done in the private chat by the owner also counts', function(check) {
+  tapDone(CHAT, null, CHAT, 'private');
+  check(Number(PROPS.AUTH_DONE_AT) > 0, 'AUTH_DONE_AT not set');
+});
+
+test('Laptop check (?action=auth_done) needs the poll key and returns the last Done time', function(check) {
+  PROPS.AUTH_POLL_KEY = 'poll-key';
+  PROPS.AUTH_DONE_AT = '1766230000000';
+  var get = function(p) { return JSON.parse(doGet({ parameter: p }).content); };
+  check(get({ action: 'auth_done' }).ok === false, 'no key was accepted');
+  check(get({ action: 'auth_done', key: 'wrong' }).ok === false, 'wrong key was accepted');
+  var r = get({ action: 'auth_done', key: 'poll-key' });
+  check(r.ok === true && r.auth_done_at === 1766230000000 && /^2025|^2026/.test(r.auth_done_iso), 'bad reply: ' + JSON.stringify(r));
+  check(/running/.test(doGet({ parameter: {} })), 'plain page changed');
 });
 
 // ---------------------------------------------------------------- Report
