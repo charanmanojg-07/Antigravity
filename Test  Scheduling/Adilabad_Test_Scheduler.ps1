@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Native Windows automation for Adilabad Test Planner Check & Schedule.
     - Reads Test DUMP 2026 + Test Log + VLC_Classroom_* tabs.
@@ -47,12 +47,19 @@ function Write-Log {
 
 function Invoke-Gsheets {
     param([string[]]$Arguments)
-    $output = & $GsheetsExe @Arguments 2>&1
-    if ($LASTEXITCODE -ne 0) {
+    # Google allows a limited number of reads per minute: on a quota (429) or server (5xx) error,
+    # wait and try again (3 tries) instead of failing the whole run.
+    for ($try = 1; $try -le 3; $try++) {
+        $output = & $GsheetsExe @Arguments 2>&1
+        if ($LASTEXITCODE -eq 0) { return $output }
         $errText = ($output | Out-String).Trim()
+        if ($try -lt 3 -and $errText -match 'Error 429|Quota exceeded|RESOURCE_EXHAUSTED|Error 50[0234]|backendError') {
+            Write-Log "gsheets busy (try $try of 3), waiting $(30 * $try) s: $(($errText -split "`n")[0])"
+            Start-Sleep -Seconds (30 * $try)
+            continue
+        }
         throw "gsheets failed (exit $LASTEXITCODE): $errText"
     }
-    return $output
 }
 
 function Extract-TestId {
@@ -246,6 +253,61 @@ try {
         Write-Log "Test Log updated (rows: $($logEntries.Count), pruned >30d: $prunedCount)."
     }
 
+    # 7b. 30-Day Rolling Storage Cleanup (delete >30d VLC_Classroom_* tabs, local CSVs, temp files, and log lines)
+    $deletedTabs = 0
+    foreach ($tab in $vlcTabs) {
+        if ($tab.title -match '^VLC_Classroom_\d{2}-\d{2}-\d{4}_to_(\d{2}-\d{2}-\d{4})_\d{2}-\d{2}-\d{4}$') {
+            $tabEndDt = Parse-AnyDate $Matches[1]
+            if ($tabEndDt -and (($todayIst - $tabEndDt.Date).Days -gt 30)) {
+                [void](Invoke-Gsheets -Arguments @("mutate", "delete-sheet", $SpreadsheetId, "--sheet-id", [string]$tab.id))
+                $deletedTabs++
+                Write-Log "Deleted old sheet tab (>30d): $($tab.title)"
+            }
+        }
+    }
+
+    $deletedCsvs = 0
+    foreach ($csvDir in @($WorkDir, "d:\Test Scheduling Adilabad")) {
+        if (-not (Test-Path $csvDir)) { continue }
+        Get-ChildItem -Path $csvDir -Filter "VLC_Classroom_*.csv" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            $csvDt = $null
+            if ($_.Name -match '^VLC_Classroom_\d{2}-\d{2}-\d{4}_to_(\d{2}-\d{2}-\d{4})_\d{2}-\d{2}-\d{4}\.csv$') {
+                $csvDt = Parse-AnyDate $Matches[1]
+            }
+            if (-not $csvDt) { $csvDt = $_.LastWriteTime.Date }
+            if (($todayIst - $csvDt.Date).Days -gt 30) {
+                Remove-Item -Path $_.FullName -Force -ErrorAction SilentlyContinue
+                $deletedCsvs++
+                Write-Log "Deleted old CSV (>30d): $($_.FullName)"
+            }
+        }
+    }
+
+    Get-ChildItem -Path $TempDir -File -ErrorAction SilentlyContinue | Where-Object { ($todayIst - $_.LastWriteTime.Date).Days -gt 30 } | Remove-Item -Force -ErrorAction SilentlyContinue
+
+    $trimmedLogLines = 0
+    if (Test-Path $LogFile) {
+        $keptLines = New-Object System.Collections.Generic.List[string]
+        foreach ($line in (Get-Content -Path $LogFile -Encoding UTF8)) {
+            if ($line -match '^\[(\d{4}-\d{2}-\d{2}) ') {
+                $lineDt = Parse-AnyDate $Matches[1]
+                if ($lineDt -and (($todayIst - $lineDt.Date).Days -gt 30)) {
+                    $trimmedLogLines++
+                    continue
+                }
+            }
+            $keptLines.Add($line)
+        }
+        if ($trimmedLogLines -gt 0) {
+            [System.IO.File]::WriteAllLines($LogFile, $keptLines, (New-Object System.Text.UTF8Encoding($false)))
+        }
+    }
+    if ($deletedTabs -gt 0 -or $deletedCsvs -gt 0 -or $trimmedLogLines -gt 0) {
+        Write-Log "30-day rolling cleanup complete (tabs deleted: $deletedTabs, CSVs deleted: $deletedCsvs, log lines trimmed: $trimmedLogLines)."
+    } else {
+        Write-Log "30-day rolling cleanup checked (nothing >30d to delete)."
+    }
+
     function Build-ReportText {
         param([object[]]$ExamsToFormat, [string]$EmptyHeader)
         if (-not $ExamsToFormat -or $ExamsToFormat.Count -eq 0) {
@@ -322,5 +384,11 @@ try {
 } catch {
     $errMsg = $_.Exception.Message
     Write-Log "ERROR: $errMsg"
+    # Tell Charan on Telegram (topic Test Notification & Scheduling) so a failed run is not missed.
+    try {
+        $alert = "*Test scheduler $Mode run failed* ($((Get-Date).ToString('dd-MMM HH:mm')))`n$(($errMsg -split "`n")[0])`nLog: Test  Scheduling\logs\scheduler.log"
+        $tg = Join-Path $PSScriptRoot "notify_telegram.ps1"
+        if (Test-Path $tg) { & powershell -NoProfile -ExecutionPolicy Bypass -File $tg -Kind Info -Text $alert | Out-Null; Write-Log "Sent failure alert to Telegram." }
+    } catch { Write-Log "Telegram failure alert not sent: $($_.Exception.Message)" }
     throw
 }
