@@ -80,7 +80,7 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
 ## 5. Daily 7:00 PM IST Reminder Automation
 - **Display Name:** `Daily Study Hour Attendance Reminder`
 - **Automation ID:** `daily-study-hour-attendance-reminder`
-- **Schedule:** `CRON_TZ=Asia/Kolkata 0 19 * * *` (every day at **7:00 PM IST**)
+- **Schedule:** `CRON_TZ=Asia/Kolkata 0 19 * * 1-6` (Monday to Saturday at **7:00 PM IST**, never Sunday)
 - **Webhook Space:** Same **authorization webhook** (`spaces/AAQANaJox5E`), loaded dynamically at runtime from `C:\Users\Charanmanoj_VMDRE341\.gemini\config\sidecars\adilabad-test-scheduler-check\notify_chat.ps1` (`$authWebhook`).
   - **Secret Safety:** Never hardcode or commit `?key=...&token=...` webhook credentials into markdown/SOP/Git files.
 - **Sender Script:** `C:\Users\Charanmanoj_VMDRE341\.gemini\config\sidecars\daily-study-hour-attendance-reminder\send_attendance_reminder.ps1`
@@ -100,12 +100,13 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - `WEB_APP_URL`
   - `GROQ_API_KEY` *(primary voice transcription — `whisper-large-v3-turbo`)*
   - `GEMINI_API_KEY` *(fallback voice transcription — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`)*
-- **Daily Schedule (exact times, IST — study hour 6:45–7:30 PM):**
+- **Schedule: Monday to Saturday only, never Sunday (exact times, IST — study hour 6:45–7:30 PM):**
   - **6:45 PM** `sendDailyReminder` — "send today's Present names".
+  - **Sunday:** nothing is booked or sent. `planTodayReminders` skips Sunday (IST) and both reminder functions return early on Sunday, so a reminder booked before a change stays silent too (20-Dec-2026).
   - **7:30 PM** `sendFinishReminder` — only if any Adilabad row is still blank: counts + a **Finish day** button (never marks anyone by itself).
   - How: Apps Script day timers only offer 1-hour windows, so `installAttendanceSchedule()` (run once from the editor, approve the permission popup) creates a daily `planTodayReminders` trigger (1–2 AM IST) that books both as one-time triggers at the exact times. Change times via Script Properties `REMINDER_TIME` / `FINISH_TIME` (`HH:mm`) and run `installAttendanceSchedule` again. It also removes the old `7pm to 8pm` day-timer trigger.
   - Installed and live since 19-Dec-2026 (web app Version 8; Version 7 kept for rollback). The `script.scriptapp` permission had to be approved from a normal Chrome window — the popup in Claude's browser pane kept failing.
-- **Claude cloud scheduled task (read-only check):** `Adilabad attendance 6:30 PM check` runs daily at **6:30 PM IST** (`CRON_TZ=Asia/Kolkata 30 18 * * *`, Claude Sonnet 5.5, connectors: Google Sheets + Gmail). It reads today's Adilabad column and emails the counts (P / A / blank, blanks among Column F = `Yes`) to the user's work Gmail — **counts only, no student names, never writes to the sheet**. Manage, pause or delete at `https://claude.ai/code/routines/trig_01GuZepybFC83FvsAg77bhay`. If the Sheets connector can't open the sheet, the email says so.
+- **Claude cloud scheduled task (read-only check):** `Adilabad attendance 6:30 PM check` runs **Monday to Saturday at 6:30 PM IST** (`CRON_TZ=Asia/Kolkata 30 18 * * 1-6`, no Sunday since 20-Dec-2026, Claude Sonnet 5.5, connectors: Google Sheets + Gmail). It reads today's Adilabad column and emails the counts (P / A / blank, blanks among Column F = `Yes`) to the user's work Gmail — **counts only, no student names, never writes to the sheet**. Manage, pause or delete at `https://claude.ai/code/routines/trig_01GuZepybFC83FvsAg77bhay`. If the Sheets connector can't open the sheet, the email says so.
 - **Capabilities:**
   - Accepts **text lists** OR **voice notes** (**Groq `whisper-large-v3-turbo` primary** + **Gemini `gemini-transcribe-1` automatic fallback**), in **as many messages as needed**.
   - Answers each update via `HtmlService`, deduplicates `update_id` via `CacheService`, and serialises updates with `LockService`.
