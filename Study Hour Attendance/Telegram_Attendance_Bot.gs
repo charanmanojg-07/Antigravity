@@ -1933,7 +1933,8 @@ function checkApiKeys() {
     var note = '';
     try {
       var ids = (JSON.parse(res.getContentText()).models || []).map(function(m) { return String(m.name).replace('models/', ''); });
-      if (ids.length && ids.indexOf(cfg.imageModel) === -1) note = ' (note: photo model ' + cfg.imageModel + ' is not offered to this key)';
+      var photoModel = cfg.imageModel || 'gemini-helium';
+      if (ids.length && ids.indexOf(photoModel) === -1) note = ' (note: photo model ' + photoModel + ' is not offered to this key)';
     } catch (e) {}
     try {
       geminiInteract_({ geminiKeys: [key] }, {

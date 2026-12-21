@@ -137,7 +137,9 @@ var UrlFetchApp = { fetch: function(url, opts) {
     GEMINI_KEYS_USED.push(opts && opts.headers ? opts.headers['x-goog-api-key'] : '');
     GEMINI_LAST_PAYLOAD = opts && opts.payload ? JSON.parse(opts.payload) : null;
     code = GEMINI_CODES.length ? GEMINI_CODES.shift() : 200;
-    body = code === 200
+    body = code === 200 && url.indexOf('/models?') !== -1
+      ? JSON.stringify({ models: [{ name: 'models/gemini-helium' }, { name: 'models/gemini-3.5-flash-lite' }] })
+      : code === 200
       ? JSON.stringify({ output_text: GEMINI_REPLY !== null ? GEMINI_REPLY : GROQ_TEXT })
       : '{"error":{"message":"The model is overloaded."}}';
   } else if (url.indexOf('/file/bot') !== -1) {
@@ -931,6 +933,7 @@ test('checkApiKeys: one line per key (working / not valid / over limit), no key 
   check(/Gemini key 3 of 3 \(GEMINI_API_KEYS, ends …a3b3\): ⚠️ valid, but over its limit right now/.test(out.text), 'key 3 line: ' + out.text);
   check(/Groq key \(GROQ_API_KEY.*\): ✅ working/.test(out.text), 'groq line: ' + out.text);
   check(/1 of 3 Gemini keys working/.test(out.text), 'summary: ' + out.text);
+  check(out.text.indexOf('note:') === -1, 'note shown although gemini-helium is offered: ' + out.text);
   check(out.text.indexOf(K1) === -1 && out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a full key was logged');
   check(out.ret && out.text.indexOf(out.ret) !== -1, 'report missing from the log');
   check(sends().length === 0 && WRITES.length === 0, 'sent a message or wrote the sheet');
@@ -943,6 +946,13 @@ test('checkApiKeys: no Gemini keys and a bad Groq key → says so, calls nothing
   check(GEMINI_CALLS === 0, 'called Gemini');
   check(/No Gemini key set/.test(out.text), 'no-key line: ' + out.text);
   check(/Groq key \(GROQ_API_KEY.*\): ❌ not valid/.test(out.text), 'groq line: ' + out.text);
+});
+
+test('checkApiKeys: a photo model this key cannot use is named in a note', function(check) {
+  PROPS.GEMINI_API_KEY = K1;
+  PROPS.GEMINI_IMAGE_MODEL = 'gemini-retired-9';
+  var out = captureLogs(function() { return checkApiKeys(); });
+  check(out.text.indexOf('✅ working (note: photo model gemini-retired-9 is not offered to this key)') !== -1, 'note: ' + out.text);
 });
 
 test('resetGeminiExtraKeys: empties GEMINI_API_KEYS only, keeps GEMINI_API_KEY', function(check) {
