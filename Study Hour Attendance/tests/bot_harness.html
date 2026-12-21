@@ -122,6 +122,10 @@ var LAST_BLOB_TYPE = '';
 var GROQ_FAIL = null;     // e.g. {code: 400, body: '...'}
 var GEMINI_CODES = [];    // response codes to return, in order (then 200)
 var GEMINI_CALLS = 0;
+var GEMINI_KEYS_USED = []; // x-goog-api-key of each Gemini call, in order
+var GEMINI_LAST_PAYLOAD = null;
+var GEMINI_REPLY = null;   // text Gemini returns (photo tests); null = GROQ_TEXT
+var TG_FILE_PATH = 'voice/file_1.oga';
 var UrlFetchApp = { fetch: function(url, opts) {
   var body = '{"ok":true}';
   var code = 200;
@@ -130,8 +134,12 @@ var UrlFetchApp = { fetch: function(url, opts) {
     else body = JSON.stringify({ text: GROQ_TEXT });
   } else if (url.indexOf('generativelanguage.googleapis.com') !== -1) {
     GEMINI_CALLS++;
+    GEMINI_KEYS_USED.push(opts && opts.headers ? opts.headers['x-goog-api-key'] : '');
+    GEMINI_LAST_PAYLOAD = opts && opts.payload ? JSON.parse(opts.payload) : null;
     code = GEMINI_CODES.length ? GEMINI_CODES.shift() : 200;
-    body = code === 200 ? JSON.stringify({ output_text: GROQ_TEXT }) : '{"error":{"message":"The model is overloaded."}}';
+    body = code === 200
+      ? JSON.stringify({ output_text: GEMINI_REPLY !== null ? GEMINI_REPLY : GROQ_TEXT })
+      : '{"error":{"message":"The model is overloaded."}}';
   } else if (url.indexOf('/file/bot') !== -1) {
     body = '';
   } else {
@@ -139,7 +147,7 @@ var UrlFetchApp = { fetch: function(url, opts) {
     var payload = opts && opts.payload ? JSON.parse(opts.payload) : {};
     TG.push({ method: method, payload: payload });
     if (method === 'sendMessage') body = JSON.stringify({ ok: true, result: { message_id: ++NEXT_MSG } });
-    if (method === 'getFile') body = JSON.stringify({ ok: true, result: { file_path: 'voice/file_1.oga' } });
+    if (method === 'getFile') body = JSON.stringify({ ok: true, result: { file_path: TG_FILE_PATH } });
   }
   return {
     getResponseCode: function() { return code; },
@@ -187,6 +195,7 @@ function resetAll() {
   WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
   FAKE_DOW = '1'; // run every test on a Monday unless it says otherwise
   GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
+  GEMINI_KEYS_USED = []; GEMINI_LAST_PAYLOAD = null; GEMINI_REPLY = null; TG_FILE_PATH = 'voice/file_1.oga';
   PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
 }
 
@@ -253,8 +262,9 @@ function otherColumnsSnapshot() {
 
 // ---------------------------------------------------------------- Test runner
 var results = [];
-function test(name, fn) {
+function test(name, fn, setup) {
   resetAll();
+  if (setup) setup(); // extra test students etc., before the safety snapshots
   var others = otherCentersSnapshot();
   var cols = otherColumnsSnapshot();
   var fails = [];
@@ -453,6 +463,27 @@ test('Groq down + Gemini busy once: Gemini is retried and the names still arrive
   check(findButton('✅ Mark 1 Present') !== null, 'no preview after retry; got: ' + lastText().slice(0, 120));
 });
 
+test('Two Gemini keys: the first is over quota, the second answers', function(check) {
+  PROPS.GEMINI_API_KEY = 'key-one';
+  PROPS.GEMINI_API_KEYS = 'key-one, key-two';
+  GROQ_FAIL = { code: 503, body: '{"error":{"message":"busy"}}' };
+  GEMINI_CODES = [429, 429];
+  sendVoice('Aarav Kumar');
+  check(GEMINI_KEYS_USED.join(',') === 'key-one,key-one,key-two', 'keys used: ' + GEMINI_KEYS_USED.join(','));
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview from the second key; got: ' + lastText().slice(0, 120));
+});
+
+test('All Gemini keys fail: one readable error, no key in the message', function(check) {
+  PROPS.GEMINI_API_KEYS = 'secret-aaa\nsecret-bbb';
+  delete PROPS.GROQ_API_KEY;
+  GEMINI_CODES = [429, 429, 429, 429];
+  sendVoice('Aarav Kumar');
+  var all = sends().map(function(s) { return s.payload.text; }).join(' | ');
+  check(/HTTP 429/.test(all), 'no HTTP 429 in: ' + all.slice(0, 200));
+  check(!/secret-/.test(all), 'a key leaked into the chat');
+  check(WRITES.length === 0, 'wrote');
+});
+
 test('Spoken "mark all the blanks absent" goes to Finish', function(check) {
   sendVoice('Mark all the blanks absent.');
   check(findButton('✅ Yes, mark 20 Absent') !== null, 'no Finish confirmation; got: ' + lastText().slice(0, 120));
@@ -565,6 +596,84 @@ function tapInGroup(label, fromId) {
     message: { chat: { id: Number(GROUP), type: 'supergroup' }, message_thread_id: 8, message_id: btn.messageId, text: '' } } });
 }
 function sends() { return TG.filter(function(c) { return c.method === 'sendMessage'; }); }
+
+// ------------------------------------------------ Tap to choose the right student
+function addAdilabad(name, avail) { // extra made-up student for one test
+  GRID.push([GRID.length, 'Adilabad', '11', name, 'Batch-0', avail, 'P', '', '']);
+}
+function kiranRani() { addAdilabad('Kiran Rani', 'No'); }
+function setToday(name, v) {
+  for (var i = 1; i < GRID.length; i++) if (GRID[i][1] === 'Adilabad' && GRID[i][3] === name) GRID[i][COL_TODAY - 1] = v;
+}
+function lastButtons() { // labels on the newest message with text (sent or edited)
+  for (var i = TG.length - 1; i >= 0; i--) {
+    var p = TG[i].payload;
+    if (!p.text) continue;
+    var out = [];
+    ((p.reply_markup && p.reply_markup.inline_keyboard) || []).forEach(function(r) { r.forEach(function(b) { out.push(b.text); }); });
+    return out;
+  }
+  return [];
+}
+function lastAnswer() {
+  var a = TG.filter(function(c) { return c.method === 'answerCallbackQuery'; });
+  return a.length ? String(a[a.length - 1].payload.text || '') : '';
+}
+
+test('Unclear name (a Yes and a No student) → one button each; tapping picks that student', function(check) {
+  sendText('Kiran');
+  var b = lastButtons();
+  check(b.indexOf('1) Kiran Rao (Yes)') !== -1 && b.indexOf('1) Kiran Rani (No)') !== -1, 'no choice buttons: ' + b.join(' | '));
+  check(b.indexOf('❌ 1) None') !== -1, 'no None button');
+  check(b.join(' ').indexOf('✅ Mark') === -1, 'something was added without asking');
+  tap('1) Kiran Rani (No)');
+  check(findButton('✅ Mark 1 Present') !== null, 'picked student not in the list; got: ' + lastText().slice(0, 160));
+  check(lastButtons().join(' ').indexOf('1) Kiran') === -1, 'choice still shown after picking');
+  check(WRITES.length === 0, 'wrote before Approve');
+  tap('✅ Mark 1 Present');
+  check(mark('Kiran Rani') === 'P' && mark('Kiran Rao') === '', 'wrong student marked');
+}, kiranRani);
+
+test('Name not found → the 3 closest students as buttons; None drops it', function(check) {
+  sendText('Xavier');
+  var opts = lastButtons().filter(function(t) { return /^1\) /.test(t); });
+  check(opts.length === 3, '3 closest expected, got: ' + opts.join(' | '));
+  check(lastButtons().indexOf('❌ 1) None') !== -1, 'no None button');
+  tap('❌ 1) None');
+  check(lastButtons().join(' ').indexOf('1) ') === -1, 'choice still shown after None');
+  check(findButton('✅ Mark') === null && WRITES.length === 0, 'something was added or written');
+});
+
+test('A full name still goes straight in when a Yes and a No student share a first name', function(check) {
+  sendText('Kiran Rao');
+  check(findButton('✅ Mark 1 Present') !== null, 'exact name was not added');
+  check(lastButtons().join(' ').indexOf('1) ') === -1, 'asked about an exact name');
+}, kiranRani);
+
+test('Unanswered choices stay after more names; a button from the older list is refused', function(check) {
+  sendText('Kiran');
+  var old = findButton('1) Kiran Rao (Yes)');
+  sendText('Aarav Kumar');
+  check(lastButtons().indexOf('1) Kiran Rao (Yes)') !== -1, 'choice lost after a new message');
+  tapData(old.data, old.messageId);
+  check(/outdated/i.test(lastAnswer()), 'old button answered: ' + lastAnswer());
+  check(findButton('✅ Mark 1 Present') !== null, 'old button changed the list');
+}, kiranRani);
+
+test('Picking a student who is already P only notes it', function(check) {
+  sendText('Kiran');
+  tap('1) Kiran Rao (Yes)');
+  check(/already Present/.test(lastText()), 'no note; got: ' + lastText().slice(0, 160));
+  check(findButton('✅ Mark') === null || lastButtons().join(' ').indexOf('✅ Mark') === -1, 'added a P student again');
+  check(WRITES.length === 0, 'wrote');
+}, function() { kiranRani(); setToday('Kiran Rao', 'P'); });
+
+test('Finish waits while a name still needs a choice', function(check) {
+  sendText('Kiran');
+  sendText('/finish');
+  check(/choose|unclear/i.test(lastText()), 'Finish not blocked; got: ' + lastText().slice(0, 160));
+  check(findButton('✅ Yes, mark') === null && WRITES.length === 0, 'Finish went ahead');
+}, kiranRani);
 
 test('Group topic 8: names → preview in the topic → approve there marks P', function(check) {
   useGroup();

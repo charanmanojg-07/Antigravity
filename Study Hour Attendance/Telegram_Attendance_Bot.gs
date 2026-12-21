@@ -6,7 +6,9 @@
  *     TELEGRAM_BOT_TOKEN  (required) Token from @BotFather
  *     ALLOWED_CHAT_ID     (required after /id) Your numeric Telegram chat ID
  *     GROQ_API_KEY        (optional, for voice notes - primary) Free key from console.groq.com
- *     GEMINI_API_KEY      (optional, for voice notes - fallback) Free key from aistudio.google.com
+ *     GEMINI_API_KEY      (optional, voice-note fallback + photos) Free key from aistudio.google.com
+ *     GEMINI_API_KEYS     (optional) More Gemini keys, comma separated; the next is used when one is over its limit
+ *     GEMINI_IMAGE_MODEL  (optional) Model for photos, default gemini-helium
  *     WEBHOOK_SECRET      (optional, recommended) Any random text you choose
  *     WEB_APP_URL         (optional, for setTelegramWebhook()) Your /exec URL
  *     SPREADSHEET_ID      (optional) Defaults to Daily Absentee Remarks_APTS Sheet
@@ -39,6 +41,8 @@ var DEFAULT_CENTER = 'Adilabad';
 var SHEET_GID = '1391994392';
 var TIMEZONE = 'Asia/Kolkata';
 var MAX_TOGGLE_BUTTONS = 60;
+var AUTO_MATCH_MIN = 0.7;    // below this a name is never added by itself: closest students shown as buttons
+var MAX_CHOICES_SHOWN = 6;  // unclear names shown as tap-to-choose at once (Telegram allows 100 buttons)
 var DEFAULT_REMINDER_TIME = '18:45'; // IST — "send today's names" reminder
 var DEFAULT_FINISH_TIME = '19:30';   // IST — "Finish day" reminder
 
@@ -58,7 +62,7 @@ function getConfig_() {
     allowedChatId: ROUTE_.ownerId,
     groupChatId: ROUTE_.groupChatId,
     groupTopicId: ROUTE_.topicId,
-    geminiApiKey: (props.getProperty('GEMINI_API_KEY') || '').trim(),
+    geminiKeys: geminiKeys_(props),
     groqApiKey: (props.getProperty('GROQ_API_KEY') || '').trim(),
     webhookSecret: (props.getProperty('WEBHOOK_SECRET') || '').trim(),
     webAppUrl: (props.getProperty('WEB_APP_URL') || '').trim(),
@@ -331,7 +335,7 @@ function handleVoiceMessage_(cfg, message) {
     sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
     return;
   }
-  if (!cfg.geminiApiKey && !cfg.groqApiKey) {
+  if (!cfg.geminiKeys.length && !cfg.groqApiKey) {
     sendTelegramMessage_(
       cfg.token,
       chatId,
@@ -392,9 +396,9 @@ function handleVoiceMessage_(cfg, message) {
   }
 
   // Fallback (or standalone): Gemini Transcribe 1 (custom_vocabulary with all names)
-  if (!transcript && cfg.geminiApiKey) {
+  if (!transcript && cfg.geminiKeys.length) {
     try {
-      transcript = transcribeVoiceWithGemini_(cfg.geminiApiKey, audioB64, mimeType, vocab);
+      transcript = transcribeVoiceWithGemini_(cfg, audioB64, mimeType, vocab);
       if (transcript) engineLabel = groqError ? 'Gemini fallback' : 'Gemini';
     } catch (err2) {
       Logger.log('Gemini transcribe error: ' + String(err2.message || err2));
@@ -479,62 +483,80 @@ function apiErrorDetail_(body) {
   return msg.length > 160 ? msg.slice(0, 160) + '…' : msg;
 }
 
-function transcribeVoiceWithGemini_(apiKey, audioB64, mimeType, customVocab) {
-  var url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-  var payload = {
+function transcribeVoiceWithGemini_(cfg, audioB64, mimeType, customVocab) {
+  var json = geminiInteract_(cfg, {
     model: 'gemini-transcribe-1',
-    input: [
-      {
-        type: 'audio',
-        mime_type: mimeType,
-        data: audioB64
-      }
-    ],
+    input: [{ type: 'audio', mime_type: mimeType, data: audioB64 }],
     generation_config: {
-      transcription_config: {
-        mode: 'smart',
-        custom_vocabulary: customVocab
-      }
+      transcription_config: { mode: 'smart', custom_vocabulary: customVocab }
     }
-  };
+  });
+  return geminiText_(json);
+}
 
-  var request = {
-    method: 'post',
-    contentType: 'application/json',
-    headers: {
-      'x-goog-api-key': apiKey,
-      'Api-Revision': '2026-05-20'
-    },
-    payload: JSON.stringify(payload),
-    muteHttpExceptions: true
-  };
-  var res = UrlFetchApp.fetch(url, request);
-  var code = res.getResponseCode();
-  if (code === 429 || code === 500 || code === 503) { // busy / temporary — try once more
-    Utilities.sleep(3000);
-    res = UrlFetchApp.fetch(url, request);
-    code = res.getResponseCode();
+/**
+ * Gemini keys in order: GEMINI_API_KEY first, then GEMINI_API_KEYS (comma or newline separated).
+ * Duplicates are dropped. Keys are never logged or shown.
+ */
+function geminiKeys_(props) {
+  var list = [String(props.getProperty('GEMINI_API_KEY') || '')]
+    .concat(String(props.getProperty('GEMINI_API_KEYS') || '').split(/[\s,;]+/));
+  var seen = {}, out = [];
+  list.forEach(function(k) {
+    k = k.trim();
+    if (k && !seen[k]) { seen[k] = true; out.push(k); }
+  });
+  return out;
+}
+
+/**
+ * POST to the Gemini Interactions API, trying each key in turn.
+ * Busy / over quota (429, 5xx): retry the same key once, then the next key.
+ * Bad or blocked key (401, 403, API_KEY_INVALID): next key at once.
+ * Throws one readable error (never containing a key) when every key fails.
+ */
+function geminiInteract_(cfg, payload) {
+  var keys = cfg.geminiKeys || [];
+  if (!keys.length) throw new Error('No Gemini key set (GEMINI_API_KEYS / GEMINI_API_KEY).');
+  var url = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+  var body = JSON.stringify(payload);
+  var lastCode = 0, lastText = '';
+  for (var i = 0; i < keys.length; i++) {
+    var request = {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { 'x-goog-api-key': keys[i], 'Api-Revision': '2026-05-20' },
+      payload: body,
+      muteHttpExceptions: true
+    };
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var res = UrlFetchApp.fetch(url, request);
+      lastCode = res.getResponseCode();
+      lastText = res.getContentText();
+      if (lastCode < 400) return JSON.parse(lastText);
+      Logger.log('Gemini key #' + (i + 1) + ' error (' + lastCode + '): ' + apiErrorDetail_(lastText));
+      if (!(lastCode === 429 || lastCode >= 500) || attempt === 1) break;
+      Utilities.sleep(2000);
+    }
+    var keyProblem = lastCode === 401 || lastCode === 403 || /API_KEY_INVALID|API key not valid/i.test(lastText);
+    var busy = lastCode === 429 || lastCode >= 500;
+    if (!keyProblem && !busy) break; // a real request error: another key will not help
   }
+  throw new Error('Gemini failed (HTTP ' + lastCode + ', ' + keys.length + ' key' + (keys.length === 1 ? '' : 's') +
+    ' tried): ' + apiErrorDetail_(lastText));
+}
 
-  var text = res.getContentText();
-  if (code >= 400) {
-    Logger.log('Gemini transcribe error (' + code + '): ' + text);
-    throw new Error('Gemini failed (HTTP ' + code + '): ' + apiErrorDetail_(text));
-  }
-
-  var json = JSON.parse(text);
+/** Text from an Interactions API response. */
+function geminiText_(json) {
   if (json.output_text) return String(json.output_text).trim();
-
   var chunks = [];
-  if (json.steps && json.steps.length) {
-    json.steps.forEach(function(step) {
-      if (step.type === 'model_output' && step.content && step.content.length) {
-        step.content.forEach(function(part) {
-          if (part.type === 'text' && part.text) chunks.push(part.text);
-        });
-      }
-    });
-  }
+  (json.steps || []).forEach(function(step) {
+    if (step.type === 'model_output' && step.content && step.content.length) {
+      step.content.forEach(function(part) {
+        if (part.type === 'text' && part.text) chunks.push(part.text);
+      });
+    }
+  });
   return chunks.join(' ').trim();
 }
 
@@ -637,7 +659,7 @@ function withLock_(fn) {
 // Adding names → preview with ticks
 // ---------------------------------------------------------------------------
 
-function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLabel) {
+function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLabel, extraNotes) {
   var info = loadCenterRoster_(cfg);
   if (info.error) {
     sendTelegramMessage_(cfg.token, chatId, info.error);
@@ -675,12 +697,20 @@ function addNamesAndPreview_(cfg, chatId, inputNames, heardTranscript, engineLab
         escapeHtml_(heardTranscript.length > 260 ? heardTranscript.slice(0, 260) + '...' : heardTranscript) + '</i>');
     }
     if (lines.length) notes.push('<b>This message (#' + st.msgCount + '):</b>\n' + lines.join('\n'));
-    if (match.ambiguous.length) {
-      notes.push('<b>Not added — which one did you mean?</b> Send the full name:\n' + match.ambiguous.join('\n'));
+    if (extraNotes && extraNotes.length) notes = notes.concat(extraNotes);
+    if (match.lost.length) {
+      notes.push('<b>Not found in ' + escapeHtml_(cfg.center) + ' (nobody close):</b>\n' + match.lost.join('\n'));
     }
-    if (match.unmatched.length) {
-      notes.push('<b>Not found in ' + escapeHtml_(cfg.center) + ':</b>\n' + match.unmatched.join('\n'));
-    }
+    // Unclear names wait as tap-to-choose buttons until picked, dropped or cleared
+    st.choices = st.choices || [];
+    st.nextChoiceId = st.nextChoiceId || 1;
+    match.choices.forEach(function(c) {
+      var dup = st.choices.some(function(o) { return normalizeText_(o.input) === normalizeText_(c.input); });
+      if (dup) return;
+      c.id = st.nextChoiceId++;
+      c.msg = st.msgCount;
+      st.choices.push(c);
+    });
     st.notes = notes;
     st.counts = countMarks_(info.roster);
     st.dateLabel = info.dateLabel;
@@ -731,9 +761,37 @@ function renderPreview_(state) {
   text += '\n';
   if (state.notes && state.notes.length) text += state.notes.join('\n\n') + '\n\n';
 
+  // Tap-to-choose: one button per possible student + None, for each unclear name
+  var rows = [];
+  var choices = (state.choices || []).slice(0, MAX_CHOICES_SHOWN);
+  if (choices.length) {
+    text += '<b>Please choose — tap the right student:</b>\n';
+    choices.forEach(function(c, i) {
+      var n = i + 1;
+      text += n + ') <i>' + escapeHtml_(c.input) + '</i> — ' +
+        (c.kind === 'unmatched' ? 'not sure — closest students:' : 'could be:') + '\n';
+      var row = [];
+      c.options.forEach(function(o) {
+        row.push({ text: n + ') ' + shortName_(o.name) + ' (' + o.avail + ')', callback_data: 'pk:' + state.ver + ':' + c.id + ':' + o.row });
+        if (row.length === 2) { rows.push(row); row = []; }
+      });
+      row.push({ text: '❌ ' + n + ') None', callback_data: 'pk:' + state.ver + ':' + c.id + ':0' });
+      rows.push(row);
+    });
+    if (state.choices.length > choices.length) {
+      text += '(+' + (state.choices.length - choices.length) + ' more after these)\n';
+    }
+    text += '\n';
+  }
+
   if (state.waiting.length === 0) {
-    text += '<b>Waiting list is empty.</b> Nothing to approve.';
-    return { text: truncateForTelegram_(text), keyboard: null };
+    if (!choices.length) {
+      text += '<b>Waiting list is empty.</b> Nothing to approve.';
+      return { text: truncateForTelegram_(text), keyboard: null };
+    }
+    text += 'Nobody is waiting for approval yet.';
+    rows.push([{ text: '🗑 Clear list', callback_data: 'cl:' + state.ver }]);
+    return { text: truncateForTelegram_(text), keyboard: { inline_keyboard: rows } };
   }
 
   text += '<b>Waiting for your approval (' + selected.length + ' of ' + state.waiting.length + ' ticked):</b>\n';
@@ -744,7 +802,6 @@ function renderPreview_(state) {
   text += '\nNames from ALL your messages are included. Tap a name to untick it. ' +
     'Approve writes only <b>P</b> — nobody is marked absent here.';
 
-  var rows = [];
   if (state.waiting.length <= MAX_TOGGLE_BUTTONS) {
     var row = [];
     state.waiting.forEach(function(w) {
@@ -917,10 +974,16 @@ function handleCallback_(cfg, cb) {
     return;
   }
 
+  if (action === 'pk') {
+    pickChoice_(cfg, cb, chatId, messageId, ver, Number(arg), Number(parts[3] || 0));
+    return;
+  }
+
   if (action === 'cl') {
     withLock_(function() {
       var st = loadState_(chatId);
       st.waiting = [];
+      st.choices = [];
       st.excluded = {};
       st.notes = [];
       st.previewMsgId = null;
@@ -966,6 +1029,66 @@ function handleCallback_(cfg, cb) {
   answerCallback_(cfg.token, cb.id, 'Unknown button.');
 }
 
+/**
+ * A tap on a tap-to-choose button: row > 0 adds that student to the waiting list
+ * (never writes the sheet), row 0 ("None") drops the unclear name.
+ */
+function pickChoice_(cfg, cb, chatId, messageId, ver, choiceId, row) {
+  var info = loadCenterRoster_(cfg);
+  if (info.error) {
+    answerCallback_(cfg.token, cb.id, 'Could not read the sheet.');
+    sendTelegramMessage_(cfg.token, chatId, info.error);
+    return;
+  }
+  var byRow = {};
+  info.roster.forEach(function(s) { byRow[s.row] = s; });
+
+  var out = withLock_(function() {
+    var st = loadState_(chatId);
+    if (st.ver !== ver) return { outdated: true };
+    var idx = -1;
+    (st.choices || []).forEach(function(c, i) { if (c.id === choiceId) idx = i; });
+    if (idx === -1) return { outdated: true };
+    var choice = st.choices[idx];
+    var answer;
+    if (row === 0) {
+      answer = 'Dropped "' + choice.input + '"';
+      st.notes = ['Dropped <i>' + escapeHtml_(choice.input) + '</i> — nobody added.'];
+    } else {
+      var ok = choice.options.some(function(o) { return o.row === row; });
+      var s = byRow[row];
+      if (!ok || !s) return { outdated: true };
+      var label = escapeHtml_(choice.input) + ' → <b>' + escapeHtml_(s.name) + '</b> (' + escapeHtml_(s.availLabel) + ')';
+      var inWaiting = st.waiting.some(function(w) { return w.row === row; });
+      if (s.currentVal === 'P') {
+        answer = s.name + ' is already Present';
+        st.notes = ['• ' + label + ' — already Present, nothing to add.'];
+      } else if (inWaiting) {
+        delete st.excluded[row];
+        answer = s.name + ' is already in the list';
+        st.notes = ['• ' + label + ' — already in list'];
+      } else {
+        st.waiting.push({ row: s.row, name: s.name, avail: s.availLabel, input: choice.input, msg: choice.msg || st.msgCount });
+        answer = 'Added ' + s.name;
+        st.notes = ['• ' + label + ' — <b>added</b>' + (s.currentVal === 'A' ? ' (now A → will become P)' : '')];
+      }
+    }
+    st.choices.splice(idx, 1);
+    st.counts = countMarks_(info.roster);
+    st.ver++;
+    saveState_(chatId, st);
+    return { state: st, answer: answer };
+  });
+
+  if (out.outdated) {
+    answerCallback_(cfg.token, cb.id, 'This message is outdated — use the newest one.');
+    return;
+  }
+  answerCallback_(cfg.token, cb.id, out.answer);
+  var view = renderPreview_(out.state);
+  editMessageText_(cfg.token, chatId, messageId, view.text, view.keyboard);
+}
+
 function approveWaiting_(cfg, chatId, messageId, ver) {
   var result = withLock_(function() {
     var st = loadState_(chatId);
@@ -992,7 +1115,7 @@ function approveWaiting_(cfg, chatId, messageId, ver) {
     st.previewMsgId = null;
     st.ver++;
     saveState_(chatId, st);
-    return { write: write, selected: selected, dropped: dropped, ver: st.ver };
+    return { write: write, selected: selected, dropped: dropped, ver: st.ver, choicesLeft: (st.choices || []).length };
   });
 
   if (result.outdated) {
@@ -1018,6 +1141,7 @@ function approveWaiting_(cfg, chatId, messageId, ver) {
     'When everyone present is in, tap <b>Finish day</b>.';
   var keyboard = { inline_keyboard: [[{ text: '🏁 Finish day — mark remaining absent', callback_data: 'fi:' + result.ver }]] };
   editMessageText_(cfg.token, chatId, messageId, msg, keyboard);
+  if (result.choicesLeft) resendWaitingList_(cfg, chatId); // unclear names still to choose
 }
 
 // ---------------------------------------------------------------------------
@@ -1033,6 +1157,7 @@ function startFinish_(cfg, chatId) {
   var out = withLock_(function() {
     var st = loadState_(chatId);
     if (st.waiting.length > 0) return { waiting: st.waiting.length };
+    if (st.choices && st.choices.length) return { choosing: st.choices.length };
     var approved = {};
     (st.approvedRows || []).forEach(function(r) { approved[r] = true; });
     var blanks = info.roster.filter(function(s) { return s.currentVal === '' && !approved[s.row]; });
@@ -1048,6 +1173,12 @@ function startFinish_(cfg, chatId) {
     sendTelegramMessage_(cfg.token, chatId,
       'You still have <b>' + out.waiting + '</b> name(s) waiting for approval. ' +
       'Approve or clear them first (/list shows them), then finish.');
+    return;
+  }
+  if (out.choosing) {
+    sendTelegramMessage_(cfg.token, chatId,
+      '<b>' + out.choosing + '</b> unclear name(s) still need you to choose the student. ' +
+      'Tap the right student or None first (/list shows them), then finish.');
     return;
   }
   if (out.none) {
@@ -1377,6 +1508,8 @@ function matchNames_(inputNames, roster) {
   var matched = [];
   var ambiguous = [];
   var unmatched = [];
+  var choices = []; // [{ input, kind: 'ambiguous'|'unmatched', options: [{row, name, avail}] }]
+  var lost = [];    // not found and nobody close enough to offer
   var seen = {};
 
   inputNames.forEach(function(rawName) {
@@ -1387,22 +1520,33 @@ function matchNames_(inputNames, roster) {
     });
 
     var top = scored[0];
-    var second = scored[1];
+    var option = function(x) { return { row: x.student.row, name: x.student.name, avail: x.student.availLabel }; };
+    // Confidence is judged WITHOUT the Column F "Yes" bonus, so a Yes student never
+    // silently wins a weak or near-tie match: the owner taps the right one instead.
+    var raw = function(x) { return x.score - (x.student.isYes ? 0.12 : 0); };
+    var bestRaw = scored.length ? Math.max.apply(null, scored.map(raw)) : 0;
 
-    if (!top || top.score < 0.48) {
+    if (!top || bestRaw < AUTO_MATCH_MIN) {
       unmatched.push('• <i>' + escapeHtml_(rawName) + '</i>');
+      // Offer the closest students as buttons instead of "not found"
+      var near = scored.filter(function(x) { return x.score >= 0.2; }).slice(0, 3);
+      if (near.length) choices.push({ input: rawName, kind: 'unmatched', options: near.map(option) });
+      else lost.push('• <i>' + escapeHtml_(rawName) + '</i>');
       return;
     }
 
-    var isAmbiguous = second && second.score >= 0.55 && (top.score - second.score) < 0.08 &&
-      !(top.student.isYes && !second.student.isYes);
+    var exact = scored.filter(function(x) { return normalizeText_(x.student.name) === normalizeText_(rawName); });
+    var close = exact.length === 1 ? [] : scored.filter(function(x) {
+      return raw(x) >= 0.55 && bestRaw - raw(x) < 0.08;
+    }).slice(0, 4);
 
-    if (isAmbiguous) {
+    if (close.length >= 2) {
       ambiguous.push(
-        '• <i>' + escapeHtml_(rawName) + '</i> → ' +
-        escapeHtml_(top.student.name) + ' (' + top.student.availLabel + ') OR ' +
-        escapeHtml_(second.student.name) + ' (' + second.student.availLabel + ')'
+        '• <i>' + escapeHtml_(rawName) + '</i> → ' + close.map(function(x) {
+          return escapeHtml_(x.student.name) + ' (' + x.student.availLabel + ')';
+        }).join(' OR ')
       );
+      choices.push({ input: rawName, kind: 'ambiguous', options: close.map(option) });
       return;
     }
 
@@ -1412,7 +1556,7 @@ function matchNames_(inputNames, roster) {
     }
   });
 
-  return { matched: matched, ambiguous: ambiguous, unmatched: unmatched };
+  return { matched: matched, ambiguous: ambiguous, unmatched: unmatched, choices: choices, lost: lost };
 }
 
 function normalizeText_(s) {
