@@ -63,6 +63,7 @@ function getConfig_() {
     groupChatId: ROUTE_.groupChatId,
     groupTopicId: ROUTE_.topicId,
     geminiKeys: geminiKeys_(props),
+    imageModel: (props.getProperty('GEMINI_IMAGE_MODEL') || '').trim(),
     groqApiKey: (props.getProperty('GROQ_API_KEY') || '').trim(),
     webhookSecret: (props.getProperty('WEBHOOK_SECRET') || '').trim(),
     webAppUrl: (props.getProperty('WEB_APP_URL') || '').trim(),
@@ -155,6 +156,8 @@ function doPost(e) {
       handleCallback_(cfg, body.callback_query);
     } else if (body.message && (body.message.voice || body.message.audio)) {
       handleVoiceMessage_(cfg, body.message);
+    } else if (body.message && (body.message.photo || isImageDocument_(body.message.document))) {
+      handlePhotoMessage_(cfg, body.message);
     } else if (body.message && body.message.text) {
       handleMessage_(cfg, body.message);
     }
@@ -324,7 +327,8 @@ function helpText_() {
     '/finish — mark remaining students absent (asks first)\n' +
     '   (or just type "mark the blanks A")\n' +
     '/id — show your chat ID\n\n' +
-    'Voice notes: Groq first, Gemini as backup.';
+    'Voice notes: Groq first, Gemini as backup.\n' +
+    'Photo of the sign-in sheet: Gemini reads the names; you still approve.';
 }
 
 function handleVoiceMessage_(cfg, message) {
@@ -438,6 +442,169 @@ function handleVoiceMessage_(cfg, message) {
   }
 
   addNamesAndPreview_(cfg, chatId, inputNames, transcript, engineLabel);
+}
+
+// ---------------------------------------------------------------------------
+// Photo of the handwritten sign-in sheet → Gemini reads the names → same preview
+// ---------------------------------------------------------------------------
+
+function isImageDocument_(doc) {
+  return !!(doc && /^image\//i.test(String(doc.mime_type || '')));
+}
+
+function handlePhotoMessage_(cfg, message) {
+  var chatId = String(message.chat.id);
+  var source = updateSource_(cfg, message.chat, message.message_thread_id, message.from && message.from.id);
+  if (source === 'ignore') return;
+  if (source !== 'private' && source !== 'topic') {
+    sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
+    return;
+  }
+  if (!cfg.geminiKeys.length) {
+    sendTelegramMessage_(cfg.token, chatId,
+      'Reading photos needs a free <b>GEMINI_API_KEY</b> (aistudio.google.com/apikey).\n' +
+      'Add it in Apps Script → Project Settings → Script Properties, then send the photo again.\n' +
+      'More keys can go in <b>GEMINI_API_KEYS</b>, separated by commas.');
+    return;
+  }
+
+  // Largest size of a photo, or an image sent as a file
+  var file = message.photo ? message.photo[message.photo.length - 1] : message.document;
+  if (file.file_size && file.file_size > 19 * 1024 * 1024) {
+    sendTelegramMessage_(cfg.token, chatId, 'That image is too big (over 19 MB). Please send it as a normal photo.');
+    return;
+  }
+
+  sendTelegramMessage_(cfg.token, chatId, '📷 Reading the photo...');
+
+  var sheetInfo = loadCenterRoster_(cfg);
+  if (sheetInfo.error) {
+    sendTelegramMessage_(cfg.token, chatId, sheetInfo.error);
+    return;
+  }
+
+  var fileMeta = JSON.parse(tgApi_(cfg.token, 'getFile', { file_id: file.file_id }));
+  if (!fileMeta.ok || !fileMeta.result || !fileMeta.result.file_path) {
+    sendTelegramMessage_(cfg.token, chatId, 'Could not download the photo from Telegram.');
+    return;
+  }
+  var filePath = fileMeta.result.file_path;
+  var mimeType = (message.document && message.document.mime_type) ||
+    (/\.png$/i.test(filePath) ? 'image/png' : /\.webp$/i.test(filePath) ? 'image/webp' : 'image/jpeg');
+  var dlUrl = 'https://api.telegram.org/file/bot' + cfg.token + '/' + filePath;
+  var imageB64 = Utilities.base64Encode(UrlFetchApp.fetch(dlUrl, { muteHttpExceptions: true }).getBlob().getBytes());
+
+  var names = readNamesFromPhoto_(cfg, imageB64, mimeType, sheetInfo.roster);
+  if (!names.length) {
+    sendTelegramMessage_(cfg.token, chatId,
+      'No student names found in that photo. Try again with the whole sheet in frame, straight on, in good light.');
+    return;
+  }
+
+  // Marks: if any name is marked present, only those count. With no marks at all,
+  // every written name counts (a sheet students sign as they arrive).
+  var anyPresent = names.some(function(n) { return n.mark === 'present'; });
+  var take = names.filter(function(n) { return anyPresent ? n.mark === 'present' : n.mark !== 'absent'; });
+  var skipped = names.filter(function(n) { return take.indexOf(n) === -1; });
+
+  var notes = ['📷 <b>Read from the photo:</b> ' + names.length + ' name(s)' +
+    (anyPresent ? ', ' + take.length + ' marked present' : '') + '.'];
+  if (skipped.length) {
+    notes.push('<b>Skipped (not marked present on the sheet):</b> ' +
+      skipped.map(function(n) { return escapeHtml_(n.name); }).join(', '));
+  }
+  addNamesAndPreview_(cfg, chatId, take.map(function(n) { return n.name; }), null, null, notes);
+}
+
+/**
+ * Ask Gemini for every handwritten name on the sheet and the mark beside it.
+ * Returns [{ name, mark: 'present' | 'absent' | 'none' }]. The class list is
+ * given only as spelling help; the photo is not stored (store: false).
+ */
+function readNamesFromPhoto_(cfg, imageB64, mimeType, roster) {
+  var classList = roster.map(function(s) { return s.name; }).slice(0, 900).join(', ');
+  var prompt =
+    'This is a photo of a handwritten study-hour attendance sheet from a coaching centre.\n' +
+    'List every student name written on it, top to bottom. For each name give "mark":\n' +
+    '- "present" if it has a tick, P, signature or other present mark next to it,\n' +
+    '- "absent" if it is marked A, crossed out or otherwise marked absent,\n' +
+    '- "none" if the sheet has no marks next to names at all.\n' +
+    'When a written name clearly matches a name in the class list below, use the class-list spelling; ' +
+    'otherwise copy what is written. Ignore headings, dates, times, serial numbers and teacher names.\n' +
+    'Reply with JSON only: {"names":[{"name":"...","mark":"present|absent|none"}]}\n\n' +
+    'Class list: ' + classList;
+  var payload = {
+    model: cfg.imageModel || 'gemini-helium',
+    store: false,
+    input: [
+      { type: 'text', text: prompt },
+      { type: 'image', mime_type: mimeType, data: imageB64 }
+    ],
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          names: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                mark: { type: 'string', enum: ['present', 'absent', 'none'] }
+              },
+              required: ['name', 'mark']
+            }
+          }
+        },
+        required: ['names']
+      }
+    }
+  };
+
+  var json;
+  try {
+    json = geminiInteract_(cfg, payload);
+  } catch (err) {
+    var msg = String(err.message || err);
+    if (/HTTP 404/.test(msg) && payload.model !== 'gemini-3.5-flash-lite') {
+      payload.model = 'gemini-3.5-flash-lite'; // model renamed or retired: try the light one
+      json = geminiInteract_(cfg, payload);
+    } else if (/HTTP 400/.test(msg)) {
+      delete payload.response_format;          // the prompt already asks for JSON
+      json = geminiInteract_(cfg, payload);
+    } else {
+      throw err;
+    }
+  }
+  return parsePhotoNames_(geminiText_(json));
+}
+
+/** Tolerant reader for Gemini's answer: plain JSON, JSON inside ``` fences, or a bare array. */
+function parsePhotoNames_(text) {
+  var s = String(text || '');
+  var data = null;
+  var tries = [s];
+  var a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if (a !== -1 && b > a) tries.push(s.slice(a, b + 1));
+  a = s.indexOf('['); b = s.lastIndexOf(']');
+  if (a !== -1 && b > a) tries.push(s.slice(a, b + 1));
+  for (var i = 0; i < tries.length && data === null; i++) {
+    try { data = JSON.parse(tries[i]); } catch (_) {}
+  }
+  var list = data && (Array.isArray(data) ? data : data.names);
+  if (!Array.isArray(list)) return [];
+  var out = [];
+  list.slice(0, 200).forEach(function(item) {
+    var name = typeof item === 'string' ? item : (item && item.name);
+    name = String(name || '').replace(/\s+/g, ' ').trim();
+    if (name.length < 2) return;
+    var mark = String((item && item.mark) || 'none').toLowerCase();
+    if (mark !== 'present' && mark !== 'absent') mark = 'none';
+    out.push({ name: name, mark: mark });
+  });
+  return out;
 }
 
 function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
@@ -769,7 +936,7 @@ function renderPreview_(state) {
     choices.forEach(function(c, i) {
       var n = i + 1;
       text += n + ') <i>' + escapeHtml_(c.input) + '</i> — ' +
-        (c.kind === 'unmatched' ? 'not sure — closest students:' : 'could be:') + '\n';
+        (c.kind === 'unmatched' ? 'not sure, closest students:' : 'could be:') + '\n';
       var row = [];
       c.options.forEach(function(o) {
         row.push({ text: n + ') ' + shortName_(o.name) + ' (' + o.avail + ')', callback_data: 'pk:' + state.ver + ':' + c.id + ':' + o.row });

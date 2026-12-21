@@ -675,6 +675,93 @@ test('Finish waits while a name still needs a choice', function(check) {
   check(findButton('✅ Yes, mark') === null && WRITES.length === 0, 'Finish went ahead');
 }, kiranRani);
 
+// ------------------------------------------------ Photo of the handwritten sheet
+function sendPhoto(extra) {
+  TG_FILE_PATH = 'photos/file_2.jpg';
+  var m = { chat: { id: Number(CHAT) }, photo: [
+    { file_id: 'small', width: 90, height: 120 }, { file_id: 'big', width: 960, height: 1280 }
+  ] };
+  for (var k in (extra || {})) m[k] = extra[k];
+  post({ message: m });
+}
+function photoReply(list) { GEMINI_REPLY = JSON.stringify({ names: list }); }
+function geminiPrompt() {
+  var p = GEMINI_LAST_PAYLOAD || { input: [] };
+  return p.input.filter(function(x) { return x.type === 'text'; }).map(function(x) { return x.text; }).join(' ');
+}
+
+test('Photo with ticks → only names marked present go to the list; the rest are shown as skipped', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([{ name: 'Aarav Kumar', mark: 'present' }, { name: 'Bhavya Sri', mark: 'absent' },
+              { name: 'Kiran Rao', mark: 'present' }]);
+  sendPhoto();
+  var img = (GEMINI_LAST_PAYLOAD.input || []).filter(function(x) { return x.type === 'image'; })[0];
+  check(img && img.mime_type === 'image/jpeg' && typeof img.data === 'string', 'no image sent to Gemini');
+  check(GEMINI_LAST_PAYLOAD.store === false, 'Gemini asked to store the photo');
+  check(GEMINI_LAST_PAYLOAD.model === 'gemini-helium', 'model: ' + GEMINI_LAST_PAYLOAD.model);
+  check(geminiPrompt().indexOf('Aarav Kumar') !== -1, 'class list not given as spelling help');
+  check(sends().some(function(s) { return /Reading the photo/.test(s.payload.text); }), 'no "Reading the photo" message');
+  check(findButton('✅ Mark 2 Present') !== null, 'present names not previewed; got: ' + lastText().slice(0, 200));
+  check(/Skipped[\s\S]*Bhavya Sri/.test(lastText()), 'absent name not listed as skipped');
+  check(WRITES.length === 0, 'wrote before Approve');
+});
+
+test('Photo without any marks → every name on the sheet counts', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([{ name: 'Aarav Kumar', mark: 'none' }, { name: 'Bhavya Sri', mark: 'none' }, { name: 'Gowtham Reddy', mark: 'none' }]);
+  sendPhoto();
+  check(findButton('✅ Mark 3 Present') !== null, 'got: ' + lastText().slice(0, 200));
+});
+
+test('Photo: a messy name gets tap-to-choose buttons like typed names', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([{ name: 'Aarav Kumar', mark: 'none' }, { name: 'Chaitu', mark: 'none' }]);
+  sendPhoto();
+  check(findButton('✅ Mark 1 Present') !== null, 'clear name not added');
+  check(lastButtons().indexOf('1) Chaitanya Varma (Yes)') !== -1, 'no choice for the messy name: ' + lastButtons().join(' | '));
+});
+
+test('Photo with no readable names → a clear message, nothing added', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([]);
+  sendPhoto();
+  check(/No student names/i.test(lastText()), 'got: ' + lastText().slice(0, 160));
+  check(findButton('✅ Mark') === null && WRITES.length === 0, 'something was added');
+});
+
+test('Photo: Gemini wraps the JSON in extra text → still read', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  GEMINI_REPLY = 'Here is the list:\n```json\n{"names":[{"name":"Aarav Kumar","mark":"none"}]}\n```';
+  sendPhoto();
+  check(findButton('✅ Mark 1 Present') !== null, 'got: ' + lastText().slice(0, 160));
+});
+
+test('Photo sent as an image file (not compressed) works too', function(check) {
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([{ name: 'Aarav Kumar', mark: 'none' }]);
+  TG_FILE_PATH = 'documents/file_3.png';
+  post({ message: { chat: { id: Number(CHAT) }, document: { file_id: 'd1', mime_type: 'image/png', file_name: 'sheet.png' } } });
+  var img = (GEMINI_LAST_PAYLOAD && GEMINI_LAST_PAYLOAD.input || []).filter(function(x) { return x.type === 'image'; })[0];
+  check(img && img.mime_type === 'image/png', 'png not sent as png');
+  check(findButton('✅ Mark 1 Present') !== null, 'got: ' + lastText().slice(0, 160));
+});
+
+test('Photo without a Gemini key → says which key to add, reads nothing', function(check) {
+  sendPhoto();
+  check(/GEMINI_API_KEY/.test(lastText()), 'got: ' + lastText().slice(0, 160));
+  check(GEMINI_CALLS === 0, 'called Gemini without a key');
+});
+
+test('Photo from another topic or member of the group is ignored', function(check) {
+  useGroup();
+  PROPS.GEMINI_API_KEY = 'g1';
+  photoReply([{ name: 'Aarav Kumar', mark: 'none' }]);
+  var photo = [{ file_id: 'big', width: 960, height: 1280 }];
+  post({ message: { chat: { id: Number(GROUP), type: 'supergroup' }, from: { id: Number(CHAT) }, message_thread_id: 4, is_topic_message: true, photo: photo } });
+  post({ message: { chat: { id: Number(GROUP), type: 'supergroup' }, from: { id: 999 }, message_thread_id: 8, is_topic_message: true, photo: photo } });
+  check(GEMINI_CALLS === 0 && sends().length === 0, 'reacted to a photo it should ignore');
+});
+
 test('Group topic 8: names → preview in the topic → approve there marks P', function(check) {
   useGroup();
   sendInGroup('Aarav Kumar, Bhavya Sri', 8);
