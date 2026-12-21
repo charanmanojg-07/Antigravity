@@ -581,7 +581,7 @@ function readNamesFromPhoto_(cfg, imageB64, mimeType, roster) {
   return parsePhotoNames_(geminiText_(json));
 }
 
-/** Tolerant reader for Gemini's answer: plain JSON, JSON inside ``` fences, or a bare array. */
+/** Tolerant reader for Gemini's answer: plain JSON, JSON inside code fences, or a bare array. */
 function parsePhotoNames_(text) {
   var s = String(text || '');
   var data = null;
