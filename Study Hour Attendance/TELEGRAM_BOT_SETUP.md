@@ -61,7 +61,8 @@ Now **only you** can preview or update attendance!
 3. Send `/help` to the bot — the reply should mention **Finish day**.
 
 ## Daily Usage
-- Send **Present** names — typed (one per line or comma-separated) or as a voice note. Send as many messages as you need.
+- Send **Present** names — typed (one per line or comma-separated), as a voice note, or as a **photo of the handwritten sign-in sheet**. Send as many messages as you need.
+- **Not sure which student?** The bot never guesses: when a name could be two or more students, or it cannot find a name, it shows buttons — one per possible student (e.g. `1) Kiran Rao (Yes)` / `1) Kiran Rani (No)`) plus `❌ 1) None`. Tap the right one; it joins the waiting list. **Finish day** waits until every such name is answered (or tap **Clear list**).
 - **Every message is added** to today's waiting list. The preview shows **all** waiting names (from every message) with a ✅ button each:
   - tap a name to untick it (⬜) if that student should not be marked,
   - tap **`Mark N Present`** to write **`P`** for the ticked names, or **`Clear list`** to drop them all.
@@ -71,7 +72,7 @@ Now **only you** can preview or update attendance!
 - Someone absent? Send `name absent` or "Mark name as absent" (typed or voice). It asks before changing `P` or blank to `A`.
 - Someone present after all? Send `name present` (or just the name) and approve.
 - Need the numbers? Send `centre` (or "mark up centre", `/status`). You get P / A / blank, plus a button to mark all blanks Absent.
-- Wrong name in the waiting list? Send `remove: name`.
+- Wrong name in the waiting list? Send `remove: name` (or untick it).
 - Commands: `/list` (show waiting list again), `/status` (today's counts, or just ask "how many are blank?"), `/finish`, `/help`, `/id`.
 
 ## Optional: Voice Notes (Dual-Engine: Groq Primary + Gemini Automatic Fallback!)
@@ -80,3 +81,10 @@ Now **only you** can preview or update attendance!
    - **Gemini (Fallback — `gemini-transcribe-1` with all 197 names in `custom_vocabulary`):** [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → add as **`GEMINI_API_KEY`**
 2. Paste them in Apps Script **Project Settings → Script Properties** (never commit keys to Git).
 3. Send a **voice note** to `@John07071999_bot` reading the **Present** student names — it tries **Groq first**, automatically falls back to **Gemini** if Groq fails/rate-limits (or uses Gemini standalone if only `GEMINI_API_KEY` is set), shows what it heard + the fuzzy-matched preview, and still waits for you to tap **Approve & Update**!
+
+## Optional: Photo of the Sign-in Sheet (Gemini) + More Gemini Keys
+1. Needs a **`GEMINI_API_KEY`** (same free key as above). To keep working when one key hits its daily limit, add more keys as **`GEMINI_API_KEYS`** in Script Properties, separated by commas. The bot tries `GEMINI_API_KEY` first, then each of these in turn (for photos and voice notes). Never paste keys in chat or commit them.
+2. Send a **photo** (or the image as a file) of the handwritten sheet in the private chat or the Study Hour Attendance topic. The bot replies "Reading the photo…".
+3. If the sheet has ticks / P / signatures, only those names are added and the others are listed as **Skipped**. If it has no marks, every written name counts.
+4. Names it is unsure about get the tap-to-choose buttons above. Nothing is written until you tap **Mark N Present**, and a photo never marks anyone absent.
+5. Optional: `GEMINI_IMAGE_MODEL` changes the photo model (default `gemini-helium`).

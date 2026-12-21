@@ -4,7 +4,8 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 
 ## Features
 - **24/7 cloud execution:** runs on Google Apps Script — laptop does not need to stay on.
-- **Text OR voice note input:** send a typed/pasted list of **Present (`P`)** student names, or send a Telegram **voice note** transcribed via **Groq (`whisper-large-v3-turbo`, primary)** with automatic fallback to **Gemini (`gemini-transcribe-1`, all 197 names in `custom_vocabulary`)**.
+- **Text, voice note or photo input:** send a typed/pasted list of **Present (`P`)** student names, or send a Telegram **voice note** transcribed via **Groq (`whisper-large-v3-turbo`, primary)** with automatic fallback to **Gemini (`gemini-transcribe-1`, all 197 names in `custom_vocabulary`)**, or a **photo of the handwritten sign-in sheet** read by **Gemini** (only names marked present are added; unmarked sheets count every name).
+- **Tap to choose, never guess:** a name that could be two or more students (or is not found) gets one button per possible student plus None. Several Gemini keys (`GEMINI_API_KEYS`) are tried in turn when one is over its limit.
 - **Fuzzy matching + Column F priority:** handles spelling mismatches, shortened names, and missing words/surnames while prioritizing rows where **Column F (`Student Availability for Study hour`) = `Yes`**.
 - **One running list per day:** send names in as many text messages or voice notes as you like — each one is **added** to today's waiting list, nothing earlier is dropped. The preview shows every waiting student with a ✅/⬜ tick button.
 - **Mandatory approval gate:** never modifies any cell until you tap **`Mark N Present`**. Approving writes **only `P`** — never `A`.
@@ -27,5 +28,5 @@ Cloud-hosted **Telegram bot + Google Apps Script** automation for daily **Study 
 See [TELEGRAM_BOT_SETUP.md](TELEGRAM_BOT_SETUP.md) for the complete 6-step guide.
 
 ## Security & Secret Safety
-- **Zero secrets committed:** `TELEGRAM_BOT_TOKEN`, `ALLOWED_CHAT_ID`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, and `GEMINI_API_KEY` live exclusively inside **Apps Script → Project Settings → Script Properties**.
+- **Zero secrets committed:** `TELEGRAM_BOT_TOKEN`, `ALLOWED_CHAT_ID`, `WEBHOOK_SECRET`, `WEB_APP_URL`, `GROQ_API_KEY`, `GEMINI_API_KEY` and `GEMINI_API_KEYS` live exclusively inside **Apps Script → Project Settings → Script Properties**.
 - **Zero student PII:** no CSV exports, names lists, or screenshots are stored in this repository.
