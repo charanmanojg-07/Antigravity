@@ -568,8 +568,8 @@ function readNamesFromPhoto_(cfg, imageB64, mimeType, roster) {
     json = geminiInteract_(cfg, payload);
   } catch (err) {
     var msg = String(err.message || err);
-    if (/HTTP 404/.test(msg) && payload.model !== 'gemini-3.5-flash-lite') {
-      payload.model = 'gemini-3.5-flash-lite'; // model renamed or retired: try the light one
+    if (/HTTP (404|429|5\d\d)/.test(msg) && payload.model !== 'gemini-3.5-flash-lite') {
+      payload.model = 'gemini-3.5-flash-lite'; // busy, over limit, renamed or retired: try the light one
       json = geminiInteract_(cfg, payload);
     } else if (/HTTP 400/.test(msg)) {
       delete payload.response_format;          // the prompt already asks for JSON
@@ -678,7 +678,8 @@ function geminiKeys_(props) {
 
 /**
  * POST to the Gemini Interactions API, trying each key in turn.
- * Busy / over quota (429, 5xx): retry the same key once, then the next key.
+ * Over its limit (429): retry once, then the next key. Model busy or down (5xx): retry once,
+ * then stop, since every key would get the same answer (the photo reader then tries the light model).
  * Bad or blocked key (401, 403, API_KEY_INVALID): next key at once.
  * Throws one readable error (never containing a key) when every key fails.
  */
@@ -706,8 +707,10 @@ function geminiInteract_(cfg, payload) {
       Utilities.sleep(2000);
     }
     var keyProblem = lastCode === 401 || lastCode === 403 || /API_KEY_INVALID|API key not valid/i.test(lastText);
-    var busy = lastCode === 429 || lastCode >= 500;
-    if (!keyProblem && !busy) break; // a real request error: another key will not help
+    var quota = lastCode === 429;
+    // 5xx = the model itself is overloaded or down: every key gets the same answer, so stop here
+    // (the photo reader then tries the light model). 429 = this key is over its limit: next key.
+    if (!keyProblem && !quota) break;
   }
   throw new Error('Gemini failed (HTTP ' + lastCode + ', ' + keys.length + ' key' + (keys.length === 1 ? '' : 's') +
     ' tried): ' + apiErrorDetail_(lastText));

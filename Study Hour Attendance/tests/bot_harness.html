@@ -728,6 +728,17 @@ test('Photo: a messy name gets tap-to-choose buttons like typed names', function
   check(lastButtons().indexOf('1) Chaitanya Varma (Yes)') !== -1, 'no choice for the messy name: ' + lastButtons().join(' | '));
 });
 
+test('Photo: gemini-helium overloaded → switches to the light model at once, without burning every key', function(check) {
+  PROPS.GEMINI_API_KEY = 'k1';
+  PROPS.GEMINI_API_KEYS = 'k2,k3';
+  photoReply([{ name: 'Aarav Kumar', mark: 'none' }]);
+  GEMINI_CODES = [503, 503]; // helium busy twice on the first key, then the light model answers
+  sendPhoto();
+  check(GEMINI_LAST_PAYLOAD.model === 'gemini-3.5-flash-lite', 'model used: ' + GEMINI_LAST_PAYLOAD.model);
+  check(GEMINI_CALLS === 3, 'Gemini calls: ' + GEMINI_CALLS + ' (keys: ' + GEMINI_KEYS_USED.join(',') + ')');
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview; got: ' + lastText().slice(0, 160));
+});
+
 test('Photo with no readable names → a clear message, nothing added', function(check) {
   PROPS.GEMINI_API_KEY = 'g1';
   photoReply([]);
