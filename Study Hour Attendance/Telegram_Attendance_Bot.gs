@@ -1901,6 +1901,101 @@ function setTelegramWebhook() {
 }
 
 /**
+ * EDITOR TOOL: pick "checkApiKeys" in the function list and press Run.
+ * Tests every Gemini key (GEMINI_API_KEY, then GEMINI_API_KEYS) and the Groq key, and
+ * prints one line per key in the Execution log. Keys are never shown, only their last 4 characters.
+ * Changes nothing. Each working Gemini key spends one tiny request.
+ * To ADD keys: Project Settings -> Script Properties -> GEMINI_API_KEYS, comma separated.
+ */
+function checkApiKeys() {
+  var props = PropertiesService.getScriptProperties();
+  var cfg = getConfig_();
+  var lines = [];
+  var keys = geminiKeys_(props);
+  var main = String(props.getProperty('GEMINI_API_KEY') || '').trim();
+  var working = 0;
+  if (!keys.length) {
+    lines.push('No Gemini key set. Add GEMINI_API_KEY (and more in GEMINI_API_KEYS) in Project Settings -> Script Properties.');
+  }
+  keys.forEach(function(key, i) {
+    var label = 'Gemini key ' + (i + 1) + ' of ' + keys.length + ' (' +
+      (key === main ? 'GEMINI_API_KEY' : 'GEMINI_API_KEYS') + ', ends ' + keyHint_(key) + '): ';
+    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', {
+      method: 'get', headers: { 'x-goog-api-key': key }, muteHttpExceptions: true
+    });
+    var code = res.getResponseCode();
+    if (code >= 400) {
+      lines.push(label + (code === 429
+        ? '⚠️ over its limit right now (HTTP 429). Try again later.'
+        : '❌ not valid (HTTP ' + code + '): ' + apiErrorDetail_(res.getContentText()) + '. Check it was copied fully.'));
+      return;
+    }
+    var note = '';
+    try {
+      var ids = (JSON.parse(res.getContentText()).models || []).map(function(m) { return String(m.name).replace('models/', ''); });
+      if (ids.length && ids.indexOf(cfg.imageModel) === -1) note = ' (note: photo model ' + cfg.imageModel + ' is not offered to this key)';
+    } catch (e) {}
+    try {
+      geminiInteract_({ geminiKeys: [key] }, {
+        model: 'gemini-3.5-flash-lite', store: false,
+        input: [{ type: 'text', text: 'Reply with the word OK.' }]
+      });
+      working++;
+      lines.push(label + '✅ working' + note);
+    } catch (err) {
+      var m = String(err.message || err);
+      var c = (m.match(/HTTP (\d+)/) || [])[1];
+      lines.push(label + (c === '429'
+        ? '⚠️ valid, but over its limit right now (HTTP 429). The bot moves on to the next key.'
+        : '⚠️ valid, but the test request failed: ' + m));
+    }
+  });
+  if (keys.length) lines.push('=> ' + working + ' of ' + keys.length + ' Gemini keys working now.');
+
+  var groq = String(props.getProperty('GROQ_API_KEY') || '').trim();
+  if (!groq) {
+    lines.push('Groq key (GROQ_API_KEY): not set. Voice notes then use Gemini only.');
+  } else {
+    var g = UrlFetchApp.fetch('https://api.groq.com/openai/v1/models', {
+      method: 'get', headers: { 'Authorization': 'Bearer ' + groq }, muteHttpExceptions: true
+    });
+    var gc = g.getResponseCode();
+    lines.push('Groq key (GROQ_API_KEY, ends ' + keyHint_(groq) + '): ' + (gc < 400 ? '✅ working'
+      : gc === 429 ? '⚠️ over its limit right now (HTTP 429)'
+      : '❌ not valid (HTTP ' + gc + '): ' + apiErrorDetail_(g.getContentText())));
+  }
+  var text = lines.join('\n');
+  Logger.log(text);
+  return text;
+}
+
+/**
+ * EDITOR TOOL: pick "resetGeminiExtraKeys" and press Run.
+ * Empties GEMINI_API_KEYS (the extra keys) so you can add a fresh list.
+ * GEMINI_API_KEY (the first key) is kept. Keys are never shown.
+ */
+function resetGeminiExtraKeys() {
+  var props = PropertiesService.getScriptProperties();
+  var extra = String(props.getProperty('GEMINI_API_KEYS') || '').split(/[\s,;]+/).filter(function(k) { return k; });
+  var text;
+  if (!extra.length) {
+    props.deleteProperty('GEMINI_API_KEYS');
+    text = 'There are no extra Gemini keys to remove. GEMINI_API_KEY is unchanged.';
+  } else {
+    props.deleteProperty('GEMINI_API_KEYS');
+    text = 'Removed ' + extra.length + ' extra Gemini key' + (extra.length === 1 ? '' : 's') +
+      ' (GEMINI_API_KEYS). GEMINI_API_KEY is kept. Add new extras in Project Settings -> Script Properties.';
+  }
+  Logger.log(text);
+  return text;
+}
+
+/** Last 4 characters only, so you can tell keys apart without showing them. */
+function keyHint_(key) {
+  return '…' + String(key).slice(-4);
+}
+
+/**
  * Daily "send today's names" reminder. Scheduled at REMINDER_TIME (default
  * 6:45 PM IST) by installAttendanceSchedule() / planTodayReminders().
  */

@@ -908,8 +908,57 @@ test('Laptop check (?action=auth_done) needs the poll key and returns the last D
   check(/running/.test(doGet({ parameter: {} })), 'plain page changed');
 });
 
+// ---------------------------------------------------------------- Editor tools: checkApiKeys / resetGeminiExtraKeys
+function captureLogs(fn) {
+  var lines = [], old = Logger.log;
+  Logger.log = function(m) { lines.push(String(m)); };
+  var ret;
+  try { ret = fn(); } finally { Logger.log = old; }
+  return { lines: lines, text: lines.join('\n'), ret: String(ret || '') };
+}
+var K1 = 'AIzaFAKEkeyNumberOne000000000000000000a1b1';
+var K2 = 'AIzaFAKEkeyNumberTwo000000000000000000a2b2';
+var K3 = 'AIzaFAKEkeyNumberThree0000000000000000a3b3';
+
+test('checkApiKeys: one line per key (working / not valid / over limit), no key ever shown', function(check) {
+  PROPS.GEMINI_API_KEY = K1;
+  PROPS.GEMINI_API_KEYS = K2 + ',' + K3;
+  // key 1: list OK + test call OK; key 2: list rejected (bad key); key 3: list OK, test call over limit twice
+  GEMINI_CODES = [200, 200, 400, 200, 429, 429];
+  var out = captureLogs(function() { return checkApiKeys(); });
+  check(/Gemini key 1 of 3 \(GEMINI_API_KEY, ends …a1b1\): ✅ working/.test(out.text), 'key 1 line: ' + out.text);
+  check(/Gemini key 2 of 3 \(GEMINI_API_KEYS, ends …a2b2\): ❌ not valid/.test(out.text), 'key 2 line: ' + out.text);
+  check(/Gemini key 3 of 3 \(GEMINI_API_KEYS, ends …a3b3\): ⚠️ valid, but over its limit right now/.test(out.text), 'key 3 line: ' + out.text);
+  check(/Groq key \(GROQ_API_KEY.*\): ✅ working/.test(out.text), 'groq line: ' + out.text);
+  check(/1 of 3 Gemini keys working/.test(out.text), 'summary: ' + out.text);
+  check(out.text.indexOf(K1) === -1 && out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a full key was logged');
+  check(out.ret && out.text.indexOf(out.ret) !== -1, 'report missing from the log');
+  check(sends().length === 0 && WRITES.length === 0, 'sent a message or wrote the sheet');
+  check(PROPS.GEMINI_API_KEYS === K2 + ',' + K3, 'changed the keys');
+});
+
+test('checkApiKeys: no Gemini keys and a bad Groq key → says so, calls nothing for Gemini', function(check) {
+  GROQ_FAIL = { code: 401, body: '{"error":{"message":"Invalid API Key"}}' };
+  var out = captureLogs(function() { return checkApiKeys(); });
+  check(GEMINI_CALLS === 0, 'called Gemini');
+  check(/No Gemini key set/.test(out.text), 'no-key line: ' + out.text);
+  check(/Groq key \(GROQ_API_KEY.*\): ❌ not valid/.test(out.text), 'groq line: ' + out.text);
+});
+
+test('resetGeminiExtraKeys: empties GEMINI_API_KEYS only, keeps GEMINI_API_KEY', function(check) {
+  PROPS.GEMINI_API_KEY = K1;
+  PROPS.GEMINI_API_KEYS = K2 + ', ' + K3;
+  var out = captureLogs(function() { return resetGeminiExtraKeys(); });
+  check(!PROPS.hasOwnProperty('GEMINI_API_KEYS'), 'GEMINI_API_KEYS still there');
+  check(PROPS.GEMINI_API_KEY === K1, 'GEMINI_API_KEY changed');
+  check(/Removed 2 extra Gemini keys/.test(out.text), 'message: ' + out.text);
+  check(out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a key was logged');
+  var again = captureLogs(function() { return resetGeminiExtraKeys(); });
+  check(/no extra Gemini keys to remove/i.test(again.text), 'second run: ' + again.text);
+});
+
 // ---------------------------------------------------------------- Report
-var failed = results.filter(function(r) { return r.fails.length; });
+var failed =results.filter(function(r) { return r.fails.length; });
 document.getElementById('summary').innerHTML =
   '<h2 class="' + (failed.length ? 'fail' : 'pass') + '">' + (results.length - failed.length) + ' / ' + results.length + ' passed</h2>';
 document.getElementById('out').innerHTML = results.map(function(r) {
