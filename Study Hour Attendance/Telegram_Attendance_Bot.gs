@@ -1970,27 +1970,6 @@ function checkApiKeys() {
   return text;
 }
 
-/**
- * EDITOR TOOL: pick "resetGeminiExtraKeys" and press Run.
- * Empties GEMINI_API_KEYS (the extra keys) so you can add a fresh list.
- * GEMINI_API_KEY (the first key) is kept. Keys are never shown.
- */
-function resetGeminiExtraKeys() {
-  var props = PropertiesService.getScriptProperties();
-  var extra = String(props.getProperty('GEMINI_API_KEYS') || '').split(/[\s,;]+/).filter(function(k) { return k; });
-  var text;
-  if (!extra.length) {
-    props.deleteProperty('GEMINI_API_KEYS');
-    text = 'There are no extra Gemini keys to remove. GEMINI_API_KEY is unchanged.';
-  } else {
-    props.deleteProperty('GEMINI_API_KEYS');
-    text = 'Removed ' + extra.length + ' extra Gemini key' + (extra.length === 1 ? '' : 's') +
-      ' (GEMINI_API_KEYS). GEMINI_API_KEY is kept. Add new extras in Project Settings -> Script Properties.';
-  }
-  Logger.log(text);
-  return text;
-}
-
 /** Last 4 characters only, so you can tell keys apart without showing them. */
 function keyHint_(key) {
   return '…' + String(key).slice(-4);

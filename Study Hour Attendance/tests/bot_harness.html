@@ -910,7 +910,7 @@ test('Laptop check (?action=auth_done) needs the poll key and returns the last D
   check(/running/.test(doGet({ parameter: {} })), 'plain page changed');
 });
 
-// ---------------------------------------------------------------- Editor tools: checkApiKeys / resetGeminiExtraKeys
+// ---------------------------------------------------------------- Editor tools: checkApiKeys
 function captureLogs(fn) {
   var lines = [], old = Logger.log;
   Logger.log = function(m) { lines.push(String(m)); };
@@ -953,18 +953,6 @@ test('checkApiKeys: a photo model this key cannot use is named in a note', funct
   PROPS.GEMINI_IMAGE_MODEL = 'gemini-retired-9';
   var out = captureLogs(function() { return checkApiKeys(); });
   check(out.text.indexOf('✅ working (note: photo model gemini-retired-9 is not offered to this key)') !== -1, 'note: ' + out.text);
-});
-
-test('resetGeminiExtraKeys: empties GEMINI_API_KEYS only, keeps GEMINI_API_KEY', function(check) {
-  PROPS.GEMINI_API_KEY = K1;
-  PROPS.GEMINI_API_KEYS = K2 + ', ' + K3;
-  var out = captureLogs(function() { return resetGeminiExtraKeys(); });
-  check(!PROPS.hasOwnProperty('GEMINI_API_KEYS'), 'GEMINI_API_KEYS still there');
-  check(PROPS.GEMINI_API_KEY === K1, 'GEMINI_API_KEY changed');
-  check(/Removed 2 extra Gemini keys/.test(out.text), 'message: ' + out.text);
-  check(out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a key was logged');
-  var again = captureLogs(function() { return resetGeminiExtraKeys(); });
-  check(/no extra Gemini keys to remove/i.test(again.text), 'second run: ' + again.text);
 });
 
 // ---------------------------------------------------------------- Report
