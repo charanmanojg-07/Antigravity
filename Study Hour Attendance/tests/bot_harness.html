@@ -650,6 +650,13 @@ test('A full name still goes straight in when a Yes and a No student share a fir
   check(lastButtons().join(' ').indexOf('1) ') === -1, 'asked about an exact name');
 }, kiranRani);
 
+test('An exact name wins over a longer name that contains it', function(check) {
+  sendText('Aarav Kumar');
+  check(findButton('✅ Mark 1 Present') !== null, 'not added');
+  tap('✅ Mark 1 Present');
+  check(mark('Aarav Kumar') === 'P' && mark('Aarav Kumar Reddy') === '', 'wrong student marked');
+}, function() { addAdilabad('Aarav Kumar Reddy', 'Yes'); });
+
 test('Unanswered choices stay after more names; a button from the older list is refused', function(check) {
   sendText('Kiran');
   var old = findButton('1) Kiran Rao (Yes)');

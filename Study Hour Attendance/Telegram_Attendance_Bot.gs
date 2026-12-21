@@ -1716,6 +1716,7 @@ function matchNames_(inputNames, roster) {
       choices.push({ input: rawName, kind: 'ambiguous', options: close.map(option) });
       return;
     }
+    if (exact.length === 1) top = exact[0]; // "Aarav Kumar" never becomes "Aarav Kumar Reddy"
 
     if (!seen[top.student.row]) {
       seen[top.student.row] = true;
