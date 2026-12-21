@@ -84,7 +84,7 @@ Now **only you** can preview or update attendance!
 
 ## Optional: Photo of the Sign-in Sheet (Gemini) + More Gemini Keys
 1. Needs a **`GEMINI_API_KEY`** (same free key as above). To keep working when one key hits its daily limit, add more keys as **`GEMINI_API_KEYS`** in Script Properties, separated by commas. The bot tries `GEMINI_API_KEY` first, then each of these in turn (for photos and voice notes). Never paste keys in chat or commit them.
-   - To test the keys: open the Apps Script editor, choose **`checkApiKeys`** in the function list next to **Run**, press **Run**, and read the Execution log (✅ working / ⚠️ over its limit / ❌ not valid; only the last 4 characters of each key are shown). To start the extra list again, run **`resetGeminiExtraKeys`** (empties `GEMINI_API_KEYS`, keeps `GEMINI_API_KEY`).
+   - To test the keys: open the Apps Script editor, choose **`checkApiKeys`** in the function list next to **Run**, press **Run**, and read the Execution log (✅ working / ⚠️ over its limit / ❌ not valid; only the last 4 characters of each key are shown). To add or remove a key, edit `GEMINI_API_KEYS` in Script Properties.
 2. Send a **photo** (or the image as a file) of the handwritten sheet in the private chat or the Study Hour Attendance topic. The bot replies "Reading the photo…".
 3. If the sheet has ticks / P / signatures, only those names are added and the others are listed as **Skipped**. If it has no marks, every written name counts.
 4. Names it is unsure about get the tap-to-choose buttons above. Nothing is written until you tap **Mark N Present**, and a photo never marks anyone absent.
