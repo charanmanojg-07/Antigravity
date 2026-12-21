@@ -120,6 +120,9 @@ var GROQ_TEXT = '';
 var LAST_BLOB_NAME = '';
 var LAST_BLOB_TYPE = '';
 var GROQ_FAIL = null;     // e.g. {code: 400, body: '...'}
+var GROQ_CODES = [];      // Groq response codes per call, in order (then 200)
+var GROQ_CALLS = 0;
+var GROQ_KEYS_USED = [];  // Groq key of each call, in order
 var GEMINI_CODES = [];    // response codes to return, in order (then 200)
 var GEMINI_CALLS = 0;
 var GEMINI_KEYS_USED = []; // x-goog-api-key of each Gemini call, in order
@@ -130,7 +133,11 @@ var UrlFetchApp = { fetch: function(url, opts) {
   var body = '{"ok":true}';
   var code = 200;
   if (url.indexOf('api.groq.com') !== -1) {
+    GROQ_CALLS++;
+    GROQ_KEYS_USED.push(opts && opts.headers ? String(opts.headers.Authorization || '').replace('Bearer ', '') : '');
+    if (GROQ_CODES.length) code = GROQ_CODES.shift();
     if (GROQ_FAIL) { code = GROQ_FAIL.code; body = GROQ_FAIL.body; }
+    else if (code !== 200) body = '{"error":{"message":"Rate limit reached"}}';
     else body = JSON.stringify({ text: GROQ_TEXT });
   } else if (url.indexOf('generativelanguage.googleapis.com') !== -1) {
     GEMINI_CALLS++;
@@ -197,6 +204,7 @@ function resetAll() {
   WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
   FAKE_DOW = '1'; // run every test on a Monday unless it says otherwise
   GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
+  GROQ_CODES = []; GROQ_CALLS = 0; GROQ_KEYS_USED = [];
   GEMINI_KEYS_USED = []; GEMINI_LAST_PAYLOAD = null; GEMINI_REPLY = null; TG_FILE_PATH = 'voice/file_1.oga';
   PROPS = { TELEGRAM_BOT_TOKEN: 'test-token', ALLOWED_CHAT_ID: CHAT, GROQ_API_KEY: 'test-groq' };
 }
@@ -463,6 +471,47 @@ test('Groq down + Gemini busy once: Gemini is retried and the names still arrive
   sendVoice('Aarav Kumar');
   check(GEMINI_CALLS === 2, 'Gemini calls: ' + GEMINI_CALLS);
   check(findButton('✅ Mark 1 Present') !== null, 'no preview after retry; got: ' + lastText().slice(0, 120));
+});
+
+test('Two Groq keys: the first is over its limit, the second transcribes (Gemini not needed)', function(check) {
+  PROPS.GROQ_API_KEY = 'groq-one';
+  PROPS.GROQ_API_KEYS = 'groq-one, groq-two';
+  PROPS.GEMINI_API_KEY = 'test-gemini';
+  GROQ_CODES = [429];
+  sendVoice('Aarav Kumar');
+  check(eq(GROQ_KEYS_USED, ['groq-one', 'groq-two']), 'Groq keys used: ' + GROQ_KEYS_USED.join(','));
+  check(GEMINI_CALLS === 0, 'Gemini was called');
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview; got: ' + lastText().slice(0, 120));
+});
+
+test('Groq: a rejected key goes to the next at once; GROQ_API_KEYS alone also works', function(check) {
+  delete PROPS.GROQ_API_KEY;
+  PROPS.GROQ_API_KEYS = 'groq-bad,groq-good';
+  GROQ_CODES = [401];
+  sendVoice('Aarav Kumar');
+  check(eq(GROQ_KEYS_USED, ['groq-bad', 'groq-good']), 'Groq keys used: ' + GROQ_KEYS_USED.join(','));
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview; got: ' + lastText().slice(0, 120));
+});
+
+test('Groq: every key over its limit → Gemini takes over, no key in the messages', function(check) {
+  PROPS.GROQ_API_KEY = 'groq-one-secret';
+  PROPS.GROQ_API_KEYS = 'groq-two-secret';
+  PROPS.GEMINI_API_KEY = 'test-gemini';
+  GROQ_CODES = [429, 429];
+  sendVoice('Aarav Kumar');
+  check(GROQ_CALLS === 2 && GEMINI_CALLS === 1, 'calls: Groq ' + GROQ_CALLS + ', Gemini ' + GEMINI_CALLS);
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview; got: ' + lastText().slice(0, 120));
+  check(JSON.stringify(TG).indexOf('secret') === -1, 'a Groq key reached Telegram');
+});
+
+test('Groq service down (5xx): does not burn every key, Gemini takes over', function(check) {
+  PROPS.GROQ_API_KEY = 'groq-one';
+  PROPS.GROQ_API_KEYS = 'groq-two';
+  PROPS.GEMINI_API_KEY = 'test-gemini';
+  GROQ_CODES = [503];
+  sendVoice('Aarav Kumar');
+  check(GROQ_CALLS === 1, 'Groq calls: ' + GROQ_CALLS);
+  check(findButton('✅ Mark 1 Present') !== null, 'no preview; got: ' + lastText().slice(0, 120));
 });
 
 test('Two Gemini keys: the first is over quota, the second answers', function(check) {
@@ -931,7 +980,7 @@ test('checkApiKeys: one line per key (working / not valid / over limit), no key 
   check(/Gemini key 1 of 3 \(GEMINI_API_KEY, ends …a1b1\): ✅ working/.test(out.text), 'key 1 line: ' + out.text);
   check(/Gemini key 2 of 3 \(GEMINI_API_KEYS, ends …a2b2\): ❌ not valid/.test(out.text), 'key 2 line: ' + out.text);
   check(/Gemini key 3 of 3 \(GEMINI_API_KEYS, ends …a3b3\): ⚠️ valid, but over its limit right now/.test(out.text), 'key 3 line: ' + out.text);
-  check(/Groq key \(GROQ_API_KEY.*\): ✅ working/.test(out.text), 'groq line: ' + out.text);
+  check(/Groq key 1 of 1 \(GROQ_API_KEY, ends …groq\): ✅ working/.test(out.text), 'groq line: ' + out.text);
   check(/1 of 3 Gemini keys working/.test(out.text), 'summary: ' + out.text);
   check(out.text.indexOf('note:') === -1, 'note shown although gemini-helium is offered: ' + out.text);
   check(out.text.indexOf(K1) === -1 && out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a full key was logged');
@@ -945,7 +994,19 @@ test('checkApiKeys: no Gemini keys and a bad Groq key → says so, calls nothing
   var out = captureLogs(function() { return checkApiKeys(); });
   check(GEMINI_CALLS === 0, 'called Gemini');
   check(/No Gemini key set/.test(out.text), 'no-key line: ' + out.text);
-  check(/Groq key \(GROQ_API_KEY.*\): ❌ not valid/.test(out.text), 'groq line: ' + out.text);
+  check(/Groq key 1 of 1 \(GROQ_API_KEY, ends …groq\): ❌ not valid/.test(out.text), 'groq line: ' + out.text);
+});
+
+test('checkApiKeys: several Groq keys get one line each, plus a total', function(check) {
+  PROPS.GROQ_API_KEY = K1;
+  PROPS.GROQ_API_KEYS = K2 + ',' + K3;
+  GROQ_CODES = [200, 401, 429];
+  var out = captureLogs(function() { return checkApiKeys(); });
+  check(/Groq key 1 of 3 \(GROQ_API_KEY, ends …a1b1\): ✅ working/.test(out.text), 'groq 1: ' + out.text);
+  check(/Groq key 2 of 3 \(GROQ_API_KEYS, ends …a2b2\): ❌ not valid/.test(out.text), 'groq 2: ' + out.text);
+  check(/Groq key 3 of 3 \(GROQ_API_KEYS, ends …a3b3\): ⚠️ over its limit/.test(out.text), 'groq 3: ' + out.text);
+  check(/1 of 3 Groq keys working/.test(out.text), 'groq total: ' + out.text);
+  check(out.text.indexOf(K1) === -1 && out.text.indexOf(K2) === -1 && out.text.indexOf(K3) === -1, 'a full key was logged');
 });
 
 test('checkApiKeys: a photo model this key cannot use is named in a note', function(check) {

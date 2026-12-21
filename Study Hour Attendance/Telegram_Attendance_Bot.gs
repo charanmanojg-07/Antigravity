@@ -6,6 +6,7 @@
  *     TELEGRAM_BOT_TOKEN  (required) Token from @BotFather
  *     ALLOWED_CHAT_ID     (required after /id) Your numeric Telegram chat ID
  *     GROQ_API_KEY        (optional, for voice notes - primary) Free key from console.groq.com
+ *     GROQ_API_KEYS       (optional) More Groq keys, comma separated; the next is used when one is over its limit
  *     GEMINI_API_KEY      (optional, voice-note fallback + photos) Free key from aistudio.google.com
  *     GEMINI_API_KEYS     (optional) More Gemini keys, comma separated; the next is used when one is over its limit
  *     GEMINI_IMAGE_MODEL  (optional) Model for photos, default gemini-helium
@@ -64,7 +65,7 @@ function getConfig_() {
     groupTopicId: ROUTE_.topicId,
     geminiKeys: geminiKeys_(props),
     imageModel: (props.getProperty('GEMINI_IMAGE_MODEL') || '').trim(),
-    groqApiKey: (props.getProperty('GROQ_API_KEY') || '').trim(),
+    groqKeys: groqKeys_(props),
     webhookSecret: (props.getProperty('WEBHOOK_SECRET') || '').trim(),
     webAppUrl: (props.getProperty('WEB_APP_URL') || '').trim(),
     spreadsheetId: (props.getProperty('SPREADSHEET_ID') || DEFAULT_SPREADSHEET_ID).trim(),
@@ -339,7 +340,7 @@ function handleVoiceMessage_(cfg, message) {
     sendTelegramMessage_(cfg.token, chatId, 'Not authorized. Set ALLOWED_CHAT_ID in Script Properties.');
     return;
   }
-  if (!cfg.geminiKeys.length && !cfg.groqApiKey) {
+  if (!cfg.geminiKeys.length && !cfg.groqKeys.length) {
     sendTelegramMessage_(
       cfg.token,
       chatId,
@@ -389,9 +390,9 @@ function handleVoiceMessage_(cfg, message) {
   var groqError = null;
 
   // Primary: Groq Whisper-large-v3-turbo (fast)
-  if (cfg.groqApiKey) {
+  if (cfg.groqKeys.length) {
     try {
-      transcript = transcribeVoiceWithGroq_(cfg.groqApiKey, audioBlob, groqPrompt);
+      transcript = transcribeVoiceWithGroq_(cfg.groqKeys, audioBlob, groqPrompt);
       if (transcript) engineLabel = 'Groq';
     } catch (err) {
       groqError = String(err.message || err);
@@ -607,7 +608,14 @@ function parsePhotoNames_(text) {
   return out;
 }
 
-function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
+/**
+ * Groq Whisper with every Groq key in turn (GROQ_API_KEY, then GROQ_API_KEYS).
+ * Over its limit (429) or bad key (401, 403): the next key at once.
+ * Service down (5xx) or a bad request: stop, since every key would get the same answer
+ * (the caller then tries Gemini). Throws one readable error that never contains a key.
+ */
+function transcribeVoiceWithGroq_(keys, audioBlob, promptHint) {
+  if (!keys || !keys.length) throw new Error('No Groq key set (GROQ_API_KEY / GROQ_API_KEYS).');
   var url = 'https://api.groq.com/openai/v1/audio/transcriptions';
   var payload = {
     file: audioBlob,
@@ -617,24 +625,22 @@ function transcribeVoiceWithGroq_(apiKey, audioBlob, promptHint) {
   };
   if (promptHint) payload.prompt = promptHint;
 
-  var res = UrlFetchApp.fetch(url, {
-    method: 'post',
-    headers: {
-      'Authorization': 'Bearer ' + apiKey
-    },
-    payload: payload,
-    muteHttpExceptions: true
-  });
-
-  var code = res.getResponseCode();
-  var text = res.getContentText();
-  if (code >= 400) {
-    Logger.log('Groq transcribe error (' + code + '): ' + text);
-    throw new Error('Groq failed (HTTP ' + code + '): ' + apiErrorDetail_(text));
+  var code = 0, text = '';
+  for (var i = 0; i < keys.length; i++) {
+    var res = UrlFetchApp.fetch(url, {
+      method: 'post',
+      headers: { 'Authorization': 'Bearer ' + keys[i] },
+      payload: payload,
+      muteHttpExceptions: true
+    });
+    code = res.getResponseCode();
+    text = res.getContentText();
+    if (code < 400) return String(JSON.parse(text).text || '').trim();
+    Logger.log('Groq key #' + (i + 1) + ' error (' + code + '): ' + apiErrorDetail_(text));
+    if (!(code === 429 || code === 401 || code === 403)) break; // service down or bad request: another key will not help
   }
-
-  var json = JSON.parse(text);
-  return String(json.text || '').trim();
+  throw new Error('Groq failed (HTTP ' + code + ', ' + keys.length + ' key' + (keys.length === 1 ? '' : 's') +
+    ' tried): ' + apiErrorDetail_(text));
 }
 
 /** Short, safe reason from an API error body (no keys are ever in these bodies). */
@@ -666,8 +672,17 @@ function transcribeVoiceWithGemini_(cfg, audioB64, mimeType, customVocab) {
  * Duplicates are dropped. Keys are never logged or shown.
  */
 function geminiKeys_(props) {
-  var list = [String(props.getProperty('GEMINI_API_KEY') || '')]
-    .concat(String(props.getProperty('GEMINI_API_KEYS') || '').split(/[\s,;]+/));
+  return keyList_(props, 'GEMINI_API_KEY', 'GEMINI_API_KEYS');
+}
+
+/** Groq keys in order: GROQ_API_KEY first, then GROQ_API_KEYS. Same rules as Gemini. */
+function groqKeys_(props) {
+  return keyList_(props, 'GROQ_API_KEY', 'GROQ_API_KEYS');
+}
+
+function keyList_(props, single, many) {
+  var list = [String(props.getProperty(single) || '')]
+    .concat(String(props.getProperty(many) || '').split(/[\s,;]+/));
   var seen = {}, out = [];
   list.forEach(function(k) {
     k = k.trim();
@@ -1902,7 +1917,7 @@ function setTelegramWebhook() {
 
 /**
  * EDITOR TOOL: pick "checkApiKeys" in the function list and press Run.
- * Tests every Gemini key (GEMINI_API_KEY, then GEMINI_API_KEYS) and the Groq key, and
+ * Tests every Gemini key (GEMINI_API_KEY, then GEMINI_API_KEYS) and every Groq key (GROQ_API_KEY, then GROQ_API_KEYS), and
  * prints one line per key in the Execution log. Keys are never shown, only their last 4 characters.
  * Changes nothing. Each working Gemini key spends one tiny request.
  * To ADD keys: Project Settings -> Script Properties -> GEMINI_API_KEYS, comma separated.
@@ -1953,18 +1968,25 @@ function checkApiKeys() {
   });
   if (keys.length) lines.push('=> ' + working + ' of ' + keys.length + ' Gemini keys working now.');
 
-  var groq = String(props.getProperty('GROQ_API_KEY') || '').trim();
-  if (!groq) {
-    lines.push('Groq key (GROQ_API_KEY): not set. Voice notes then use Gemini only.');
-  } else {
+  var gKeys = groqKeys_(props);
+  var gMain = String(props.getProperty('GROQ_API_KEY') || '').trim();
+  var gWorking = 0;
+  if (!gKeys.length) {
+    lines.push('No Groq key set (GROQ_API_KEY / GROQ_API_KEYS). Voice notes then use Gemini only.');
+  }
+  gKeys.forEach(function(key, i) {
     var g = UrlFetchApp.fetch('https://api.groq.com/openai/v1/models', {
-      method: 'get', headers: { 'Authorization': 'Bearer ' + groq }, muteHttpExceptions: true
+      method: 'get', headers: { 'Authorization': 'Bearer ' + key }, muteHttpExceptions: true
     });
     var gc = g.getResponseCode();
-    lines.push('Groq key (GROQ_API_KEY, ends ' + keyHint_(groq) + '): ' + (gc < 400 ? '✅ working'
-      : gc === 429 ? '⚠️ over its limit right now (HTTP 429)'
-      : '❌ not valid (HTTP ' + gc + '): ' + apiErrorDetail_(g.getContentText())));
-  }
+    if (gc < 400) gWorking++;
+    lines.push('Groq key ' + (i + 1) + ' of ' + gKeys.length + ' (' +
+      (key === gMain ? 'GROQ_API_KEY' : 'GROQ_API_KEYS') + ', ends ' + keyHint_(key) + '): ' +
+      (gc < 400 ? '✅ working'
+        : gc === 429 ? '⚠️ over its limit right now (HTTP 429). The bot moves on to the next key.'
+        : '❌ not valid (HTTP ' + gc + '): ' + apiErrorDetail_(g.getContentText())));
+  });
+  if (gKeys.length) lines.push('=> ' + gWorking + ' of ' + gKeys.length + ' Groq keys working now.');
   var text = lines.join('\n');
   Logger.log(text);
   return text;
