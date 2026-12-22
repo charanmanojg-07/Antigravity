@@ -16,9 +16,9 @@ function parseCsv(text) {
 }
 
 // Row 5 is the heading. Google quietly returns another tab when the TESTING tab is missing, so check it.
-function readPlan(csv) {
+function readPlan(csv, tab = "TESTING - Upload Plan") {
   const rows = parseCsv(csv);
-  if (!rows.length || rows[0][0] !== "Status" || rows[0][13] !== "Test Id") throw new Error("The tab TESTING - Upload Plan was not found in the planner sheet.");
+  if (!rows.length || rows[0][0] !== "Status" || rows[0][13] !== "Test Id") throw new Error(`The tab ${tab} was not found in the planner sheet.`);
   return rows.slice(1).filter(r => r[0]).map(planRow);
 }
 const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '', raw: r });
@@ -133,21 +133,6 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-// The tab TESTING - Sample: pretend tests and what V-Tools pretends to hold. The test day is always moved to tomorrow; the times stay.
-function readSample(csv, now = Date.now()) {
-  const rows = parseCsv(csv), tomorrow = keyOf(now + DAY);
-  if (!rows.length || rows[0][0] !== 'Sample' || rows[0][2] !== 'Classroom ID') throw new Error('The tab TESTING - Sample was not found in the planner sheet.');
-  return rows.slice(1).filter(r => r[0]).map(r => {
-    if (isNaN(ist(r[4])) || isNaN(ist(r[5]))) throw new Error(`Sample "${r[0]}": Start and Result must look like 23/12/2026 09:00:00`);
-    const by = Date.parse(tomorrow) - Date.parse(keyOf(ist(r[4])));
-    const move = s => isNaN(ist(s)) ? '' : new Date(ist(s) + by + 198e5).toISOString().replace(/^(\d{4})-(\d\d)-(\d\d)T(.{8}).*/, '$3/$2/$1 $4');
-    const p = planRow(['Ready', tomorrow, r[1], '', r[2], r[3], 'REGULAR', move(r[4]), '180', move(r[5]), 'Chemistry,Physics,Biology', 'OPEN', 'Sample chapter 1, Sample chapter 2; \nSample chapter 3; \nSample chapter 4', r[6], '', '', '', 'N', '', '']);
-    const start = ist(move(r[10]));
-    const listings = r[7].split(',').map(x => x.trim()).filter(Boolean).map(id => ({ id, testTitle: r[3], testId: r[8], testStartTime: start, joiningGraceTime: start + 108e5, resultDateTime: p.result, isTestCancelled: /^y/i.test(r[9]), entityState: 'ACTIVE' }));
-    return { name: r[0], p, listings, hope: r[11] };
-  });
-}
-
 // For "Check all systems": runs the rules above on a made-up test for tomorrow. Returns [part, what went wrong or ''].
 function selfTest(now = Date.now()) {
   const date = keyOf(now + DAY), day = date.split('-').reverse().join('/'), C = 'c'.repeat(24), T = 'a'.repeat(24), ID = 'b'.repeat(24);
@@ -166,4 +151,4 @@ function selfTest(now = Date.now()) {
     ['Safety stop on the review page', wrong([['a right page must pass', !review(lines)], ['a wrong time must be caught', review(lines.map(x => x.replace('09:00', '14:00')))], ['an unknown change must be caught', review(lines.concat('Test is cancelled'))]])]];
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest, readSample };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest };
