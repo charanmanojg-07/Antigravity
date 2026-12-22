@@ -195,6 +195,7 @@
     field('Time', at, autoAt(a));
     row.insertBefore(at.parentNode, days.parentNode);
     const set = (text, on, cls) => { const b = el('button', text, cls); b.onclick = async () => {
+      if (cutOff()) return;
       const was = await auto(), next = { ...was, on, from: Number(from.value), to: Number(to.value), at: at.value, days: Number(days.value) };
       const wrong = !on ? '' : !at.value ? 'Please choose a time.' : next.from > next.to ? 'From must not be after To.' : '';
       if (!on && !at.value) next.at = was.at;
