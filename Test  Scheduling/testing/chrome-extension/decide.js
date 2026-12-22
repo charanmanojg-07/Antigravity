@@ -133,22 +133,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-// For "Check all systems": runs the rules above on a made-up test for tomorrow. Returns [part, what went wrong or ''].
-function selfTest(now = Date.now()) {
-  const date = keyOf(now + DAY), day = date.split('-').reverse().join('/'), C = 'c'.repeat(24), T = 'a'.repeat(24), ID = 'b'.repeat(24);
-  const p = planRow(['Ready', date, 'Sample', '', C, 'RT-99', 'REGULAR', day + ' 09:00:00', '180', day + ' 20:00:00', 'Chemistry,Physics,Biology', 'OPEN', 'One, two; \nThree; \nFour', T, '', '', '', 'N', '', '']);
-  const live = o => ({ id: ID, testTitle: 'RT-99', testId: T, testStartTime: p.start, joiningGraceTime: p.start + 108e5, resultDateTime: p.result, isTestCancelled: false, entityState: 'ACTIVE', ...o });
-  const act = (...l) => decide(p, l, [p], now), wrong = list => list.filter(([, ok]) => !ok).map(([what]) => what).join('; ');
-  const gives = (d, start, id) => d.act.startsWith(start) && d.id === id;
-  const jobs = [{ p, d: act() }], csv = makeCsv(jobs), cross = (text, l = []) => crossCheck(text, [p], { [C]: l }, now).length;
-  const lines = [`Test ${T} is added`, `Test Start Time added is: ${date} 09:00:00`, 'Joining grace time added is: 180', 'Subjects added are: Chemistry,Physics,Biology', 'Syllabus type added is: OPEN'];
-  const review = l => checkReview([{ cls: C, title: 'RT-99', lines: l }], jobs).bad.length;
-  return [
-    ['Listing ID and cancelled rules', wrong([
-      ['no listing', gives(act(), 'Would add')], ['live listing', gives(act(live()), 'Already scheduled', ID)], ['cancelled listing', gives(act(live({ isTestCancelled: true })), 'Would add')],
-      ['wrong time', gives(act(live({ testStartTime: p.start + 36e5 })), 'Would correct', ID)], ['empty listing', gives(act(live({ testId: '' })), 'Would use', ID)], ['two live listings', gives(act(live(), live({ id: 'd'.repeat(24) })), 'Duplicate')]])],
-    ['CSV and cross-check', wrong([['a right CSV must pass', !cross(csv)], ['a wrong time must be caught', cross(csv.replace('09:00:00', '14:00:00'))], ['a test already scheduled must be caught', cross(csv, [live()])]])],
-    ['Safety stop on the review page', wrong([['a right page must pass', !review(lines)], ['a wrong time must be caught', review(lines.map(x => x.replace('09:00', '14:00')))], ['an unknown change must be caught', review(lines.concat('Test is cancelled'))]])]];
-}
-
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

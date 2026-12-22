@@ -85,7 +85,7 @@ async function pressConfirm() {
   return !!await until(() => /Changes confirmed successfully/.test(document.querySelector('.ant-message')?.textContent), 45000);
 }
 
-// Goes back from the review or error page to the first step without confirming. true = V-Tools is on its first step.
+// Goes back from the review or error page to the first step without confirming, and takes the file out so nobody uploads it by accident. true = V-Tools is on its first step.
 async function leaveReview() {
   const first = () => document.querySelector('.bulk-upload-container');
   for (let i = 0; i < 3 && !first(); i++) {
@@ -93,5 +93,7 @@ async function leaveReview() {
     if (back) back.click();
     await until(first, 1000);
   }
+  await new Promise(r => setTimeout(r, 300));
+  first()?.querySelector('button[title="Remove file"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   return !!first();
 }

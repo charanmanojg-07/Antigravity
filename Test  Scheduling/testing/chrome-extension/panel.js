@@ -7,7 +7,7 @@
   host.id = 'adb-testing';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    :host{position:fixed;right:16px;bottom:16px;z-index:99999;font:14px/1.45 system-ui,sans-serif;color:#1f2933} :host(.left){right:auto;left:16px}
+    :host{position:fixed;right:16px;bottom:16px;z-index:99999;font:14px/1.45 system-ui,sans-serif;color:#1f2933;display:flex;flex-direction:column;align-items:flex-end} :host(.left){right:auto;left:16px;align-items:flex-start}
     button{font:600 14px system-ui,sans-serif;padding:10px 14px;border:0;border-radius:8px;background:#8a5300;color:#fff;cursor:pointer}
     button:disabled{opacity:.6;cursor:default} button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
     section{box-sizing:border-box;width:min(860px,calc(100vw - 48px));max-height:70vh;overflow:auto;background:#fff;border:2px solid #f4b400;border-radius:10px;padding:14px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -15,8 +15,16 @@
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     section.live{width:min(380px,calc(100vw - 48px))} .live ol{margin:0 0 10px;padding-left:20px} .live li{color:#7b8794;margin-bottom:4px} .live li.now{color:#8a5300;font-weight:600} .live li.ok{color:#0b6b3a} .live li.stop{color:#b3261e} .live li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
-  </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="practice">Test (sample)</button> <button id="systems">Check all systems</button>`;
-  const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
+    #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} #logo:disabled{opacity:1}
+    nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
+    nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
+  </style><section aria-live="polite"></section>
+  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
+  const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
+  const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
+  const icon = document.querySelector('link[rel*=icon]'); // the Vedantu logo, from V-Tools itself; the letter V stays if it does not load
+  if (icon) { const img = new Image(); img.alt = ''; img.onload = () => logo.replaceChildren(img); img.src = icon.href.replace('32x32', '96x96'); }
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
   async function listings(classId, from, to) {
@@ -48,7 +56,7 @@
     if (!got || got.error) throw new Error(got ? got.error : 'The extension did not answer. Reload this page.');
     return got.csv;
   };
-  const run = f => async () => { box.className = host.className = ''; main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
+  const run = f => async () => { box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
   const button = (text, f) => { const b = el('button', text); b.onclick = () => { b.remove(); run(f)(); }; return b; };
 
   // Planner + V-Tools -> what to do -> CSV -> cross-check with a second search
@@ -82,6 +90,8 @@
     const { plan, jobs, todo, csv, bad } = await prepare();
     if (!plan.length) return box.replaceChildren(el('p', 'No tests in the TESTING plan for the next 7 days.'));
     const out = [el('p', `Step 1 done: ${plan.length} tests checked in V-Tools.`, 'ok')];
+    const at = (await ask('built')).match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/);
+    if (!at || Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) > 2 * DAY) out.push(el('p', `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab TESTING - Upload Plan first, then check again.`, 'stop'));
     if (!todo.length) out.push(el('p', 'Step 2: no CSV needed. No test 1-2 days ahead is waiting for an upload.', 'ok'));
     else {
       out.push(el('p', `Step 2 done: CSV made with ${todo.length} row(s), ${todo.filter(j => j.d.id).length} with an existing Listing ID.`, 'ok'));
@@ -234,58 +244,10 @@
     }
   }
 
-  // Tries every part and says which one works. It goes as far as the V-Tools review page and never confirms.
-  async function systems() {
-    const table = el('table'), head = table.insertRow(), count = { Working: 0, Problem: 0, 'Not tested': 0 };
-    ['Part', 'Result', 'Details'].forEach(h => head.append(el('th', h)));
-    box.replaceChildren(el('p', 'Testing all systems. Please do not click on the page until this is finished.'), table);
-    const line = (part, result, text) => { count[result]++; const tr = table.insertRow(); tr.append(el('td', part), el('td', result, { Working: 'ok', Problem: 'stop' }[result] || 'do'), el('td', text)); };
-    // f returns the details, { skip: reason }, or throws the problem
-    const part = async (name, f) => { try { const x = await f(); line(name, x.skip ? 'Not tested' : 'Working', x.skip || x); } catch (e) { line(name, 'Problem', e.message); } };
-    let plan, jobs;
-
-    await part('V-Tools sign-in and search', async () => `${(await listings('68ad51fb417c7b3f191ea457', Date.now() - 30 * DAY, Date.now() + 30 * DAY)).length} tests found for Sankalp JEE A, 30 days either side`);
-    await part('Planner tab (TESTING - Upload Plan)', async () => { plan = readPlan(await ask('plan')); return `${plan.length} tests in the plan, ${plan.filter(p => p.status === 'Needs fixing').length} need fixing in Test DUMP 2026`; });
-    await part('Apps Script (fills the planner tab)', async () => {
-      const text = await ask('built'), at = text.match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/), rules = text.match(/(\d+) rows identical, (\d+) different/);
-      if (!at) throw new Error('No build time in cell C2');
-      if (Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) > 2 * DAY) throw new Error(`Last run ${at[0].slice(6)}, more than 2 days ago. Tick B2 in the tab.`);
-      if (rules && +rules[2]) throw new Error(rules[0] + ' from the real upload tabs');
-      return `Last run ${at[0].slice(6)}` + (rules ? `. Rule check: ${rules[0]}` : '');
-    });
-    await part('Who uploads (Automation Control)', async () => {
-      const c = readChoice(await ask('choice'));
-      if (!c) throw new Error('The hidden tab Automation Control cannot be read');
-      return c === NOBODY ? `"${c}": this extension may upload` : `"${c}": the upload button here stays off`;
-    });
-    for (const [name, wrong] of selfTest()) line(name, wrong ? 'Problem' : 'Working', wrong ? 'Wrong answer for: ' + wrong : 'Right answers on a made-up test');
-    await part('Planned tests against V-Tools', async () => {
-      if (!plan) return { skip: 'Needs the planner tab' };
-      const found = await search(plan);
-      jobs = plan.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) }));
-      const n = re => jobs.filter(j => re.test(j.d.act)).length;
-      return `${n(/^Already sch/)} already scheduled, ${n(/^Would/)} to upload, ${n(/^(?!Already sch|Would)/)} need you. Press "TESTING: check tests" for the list.`;
-    });
-    await part('V-Tools upload, up to Confirm changes', async () => {
-      const job = (jobs || []).find(j => j.d.act === 'Already scheduled' && j.p.start > Date.now());
-      if (!job) return { skip: 'Needs one planned test that is already scheduled and has not started' };
-      const same = async () => JSON.stringify((await search([job.p]))[job.p.classId]), before = await same();
-      let bad, ready;
-      try {
-        const rows = await sendToReview(makeCsv([job]), 'SYSTEM_TEST_do_not_confirm.csv');
-        ready = pageButton('.confirm-changes-container', 'Confirm changes');
-        bad = checkReview(rows, [job]).bad.concat(rows.flatMap(r => r.lines).filter(x => !/^syllabus is added|^Warning: Exam Integrity Rules\?/.test(x)));
-      } finally { if (!await leaveReview()) throw new Error('Could not leave the review page. Do not confirm. Refresh the page.'); }
-      if (bad.length) throw new Error('Unexpected on the review page: ' + bad.join('. '));
-      if (!ready) throw new Error('Confirm changes did not appear');
-      if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
-      return `Sent ${job.p.title} (already scheduled) to the review page. Confirm changes appeared and was not pressed. Nothing changed in V-Tools.`;
-    });
-    box.firstChild.replaceWith(el('p', count.Problem ? `${count.Problem} part(s) have a problem, ${count.Working} work.` : `All ${count.Working} tested parts work.` + (count['Not tested'] ? ` ${count['Not tested']} not tested.` : ''), count.Problem ? 'stop' : 'ok'));
-  }
-
   root.querySelector('#check').onclick = run(check);
   root.querySelector('#practice').onclick = run(practice);
-  root.querySelector('#systems').onclick = run(systems);
+  root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
+  logo.onclick = () => openMenu(menu.hidden);
+  root.addEventListener('keydown', e => { if (e.key === 'Escape') { openMenu(false); logo.focus(); } });
   document.body.append(host);
 })();

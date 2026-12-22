@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -84,7 +84,6 @@ t('the uploader choice is read only from the right tab', () => { assert.equal(re
 t("only upload.js presses V-Tools buttons: Upload, Confirm and Back, once each", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
   for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 3);
   assert.equal(src("panel.js").match(/pressConfirm/g).length, 1); assert.doesNotMatch(src("panel.js").split("async function practice()")[1], /pressConfirm|finish\(|review\(/); });
-t("system test: the rules pass on any day", () => { for (let d = 0; d < 40; d++) assert.deepEqual(selfTest(Date.parse("2026-12-10T23:50:00+05:30") + d * 864e5).map(x => x[1]), ["", "", ""]); });
 t('sample: an older test that matches V-Tools is recognised, its cancelled twin is not used', () => { const old = { ...p3, title: 'CT-09', start: ist('21/12/2026 09:00:00'), result: ist('24/12/2026 20:00:00'), grace: 180, status: 'Scheduled', listingId: ID };
   const l = o => ({ id: ID, testTitle: '13-CT-09-NEET', testId: old.testId, testStartTime: old.start, joiningGraceTime: old.start + 108e5, resultDateTime: old.result, isTestCancelled: false, entityState: 'ACTIVE', ...o });
   const d = decide(old, [l({ id: 'e'.repeat(24), testTitle: 'CT-09', testId: '', testStartTime: old.start - 2 * 864e5, isTestCancelled: true }), l(), l({ id: 'f'.repeat(24), testTitle: 'RT-11', testId: '' })], [old], Date.parse('2027-03-01'));
