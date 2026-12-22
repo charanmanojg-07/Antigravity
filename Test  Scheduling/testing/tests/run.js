@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, NEXT4, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -56,6 +56,12 @@ t('the same test name planned on two dates is not a duplicate', () => { const p 
   assert.equal(decide(p[0], [live(), live({ id: 'x2', testId: T2, testStartTime: ist('08/01/2027 09:00:00') })], p, NOW).act, 'Already scheduled'); });
 t('a started exam is never changed', () => assert.equal(decide(planOf(full())[0], [live({ resultDateTime: 1 })], [], ist('04/01/2027 09:30:00')).act, 'Already started: ask you'));
 t('only exams 1-2 days ahead go into the CSV', () => { const [p] = planOf(full()); const at = d => inWindow(p, ist(d + ' 10:00:00')); assert.deepEqual([at('01/01/2027'), at('02/01/2027'), at('03/01/2027'), at('04/01/2027')], [false, true, true, false]); });
+t('Test schedule takes exams from today up to 4 days ahead, and the cross-check agrees', () => {
+  const [p] = planOf(full()), at = d => inWindow(p, ist(d + ' 07:00:00'), NEXT4);
+  assert.deepEqual([at('30/12/2026'), at('31/12/2026'), at('03/01/2027'), at('04/01/2027'), at('05/01/2027')], [false, true, true, true, false]);
+  const now = ist('31/12/2026 10:00:00'), d = decide(p, [], [p], now), csv = makeCsv([{ p, d }]);
+  assert.deepEqual(crossCheck(csv, [p], {}, now, NEXT4), []);
+  assert.match(crossCheck(csv, [p], {}, now)[0], /V-Tools now says/); });
 
 const plan2 = planOf(full(), full({ id: A, title: 'CT-15', test: T2 })), v = { [D]: [live({ ...empty, id: ID })], [A]: [] };
 const csvOf = () => makeCsv(plan2.map(p => ({ p, d: decide(p, v[p.classId], plan2, NOW) })));

@@ -70,9 +70,10 @@ function decide(p, listings, plan = [], now = Date.now()) {
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
 }
 
-// Only exams 1 or 2 days ahead go into the CSV (owner's rule).
-const inWindow = (p, now = Date.now()) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= 1 && d <= 2; };
-const toUpload = (p, d, now) => /^Would/.test(d.act) && inWindow(p, now);
+// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead.
+const SOON = [1, 2], NEXT4 = [0, 4];
+const inWindow = (p, now = Date.now(), days = SOON) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= days[0] && d <= days[1]; };
+const toUpload = (p, d, now, days) => /^Would/.test(d.act) && inWindow(p, now, days);
 
 const CSV_HEAD = [
   ['Listing ID', 'Classroom Ids*', 'Test Title*', 'Test Type*', 'Test Start Date Time', 'Joining Grace Time(mins)*', 'Result Date Time', 'Subjects*', 'Syllabus Type*', 'Syllabus', 'Test Id', 'Test Cancelled?', 'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?'],
@@ -85,7 +86,7 @@ function makeCsv(jobs) {
 }
 
 // Reads the finished CSV back and compares each row with the plan and with a fresh V-Tools search. Returns the problems found.
-function crossCheck(csv, plan, byClass, now = Date.now()) {
+function crossCheck(csv, plan, byClass, now = Date.now(), days = SOON) {
   const rows = parseCsv(csv), bad = [], ids = new Set(), tests = new Set();
   if (JSON.stringify(rows.slice(0, 2)) !== JSON.stringify(CSV_HEAD)) bad.push('The heading rows are wrong');
   rows.slice(2).forEach((r, i) => {
@@ -97,7 +98,7 @@ function crossCheck(csv, plan, byClass, now = Date.now()) {
     if (!/^[0-9a-f]{24}$/.test(r[10])) say('no valid Test ID');
     if (r[11]) say('Test Cancelled? must be blank');
     const all = byClass[p.classId] || [], d = decide(p, all, plan, now), key = r[1] + r[10] + r[4];
-    if (!toUpload(p, d, now)) say('V-Tools now says: ' + d.act);
+    if (!toUpload(p, d, now, days)) say('V-Tools now says: ' + d.act);
     else if (r[0] !== (d.id || '')) say('Listing ID should be ' + (d.id || 'blank'));
     if (r[0] && !all.some(l => l.id === r[0] && live_(l))) say('Listing ID is not a live listing of this class');
     if (r[0] && ids.has(r[0]) || tests.has(key)) say('is in the file twice');
@@ -133,4 +134,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

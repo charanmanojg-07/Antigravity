@@ -14,12 +14,12 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-    section.live{width:min(380px,calc(100vw - 48px))} .live ol{margin:0 0 10px;padding-left:20px} .live li{color:#7b8794;margin-bottom:4px} .live li.now{color:#8a5300;font-weight:600} .live li.ok{color:#0b6b3a} .live li.stop{color:#b3261e} .live li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
+    .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} #logo:disabled{opacity:1}
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the tests of the next 4 days. You approve at the end</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -60,11 +60,16 @@
   const button = (text, f) => { const b = el('button', text); b.onclick = () => { b.remove(); run(f)(); }; return b; };
 
   // Planner + V-Tools -> what to do -> CSV -> cross-check with a second search
-  async function prepare() {
+  async function prepare(days = SOON) {
     const plan = readPlan(await ask('plan')), found = await search(plan);
-    const jobs = plan.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d));
+    const jobs = plan.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d, Date.now(), days));
     const csv = todo.length ? makeCsv(todo) : '';
-    return { plan, jobs, todo, csv, bad: todo.length ? crossCheck(csv, plan, await search(plan)) : [] };
+    return { plan, jobs, todo, csv, bad: todo.length ? crossCheck(csv, plan, await search(plan), Date.now(), days) : [] };
+  }
+  // '' when the plan was filled in the last 2 days, otherwise what to do about it
+  async function oldPlan() {
+    const at = (await ask('built')).match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/);
+    return at && Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) <= 2 * DAY ? '' : `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab TESTING - Upload Plan first, then `;
   }
   const fileName = todo => {
     const days = todo.map(j => j.p.date).sort(), dmy = k => k.split('-').reverse().join('-');
@@ -85,13 +90,34 @@
     return table;
   }
 
+  // The four checks of every test, before anything is uploaded
+  function report(jobs) {
+    const table = el('table'), head = table.insertRow(), wrap = el('div', '', 'report'), nothing = 'No listing, nothing to check';
+    ['Test', '1. Listing ID', '2. Cancelled?', '3. Test linked?', '4. Date and times', 'What happens'].forEach(h => head.append(el('th', h)));
+    for (const { p, d } of jobs) {
+      const live = d.seen.filter(l => !l.isTestCancelled), gone = d.seen.filter(l => l.isTestCancelled), tr = table.insertRow();
+      const cell = (text, cls, ...small) => { const td = el('td'); td.append(el('div', text, cls), ...small.map(t => el('small', t))); tr.append(td); };
+      const each = f => live.map(f).join('; ') || nothing, same = l => l.testStartTime === p.start && l.joiningGraceTime === p.start + p.grace * 6e4 && l.resultDateTime === p.result;
+      cell(p.title, '', p.cls.replace(/-WD-Adilabad-\(\d+-\d+\)/, ''), show(p.start));
+      cell(each(l => l.id).replace(nothing, 'None'));
+      cell(live.length ? 'No' : gone.length ? 'Yes' : nothing, '', ...gone.map(l => `Old listing ${l.id} is cancelled, not used`));
+      cell(each(l => l.testId === p.testId ? 'Yes, ours' : l.testId ? 'Yes, another one' : 'No'));
+      cell(each(l => same(l) ? 'Same as the sheet' : `Different: ${show(l.testStartTime)}, late joining until ${show(l.joiningGraceTime)}, result ${show(l.resultDateTime)}`));
+      if (d.act === 'Already scheduled') cell('Already scheduled, no upload', 'ok');
+      else if (/^Would/.test(d.act)) cell(d.act.replace('Would', 'Upload:'), 'do', d.why);
+      else cell('Not uploaded. ' + d.act, 'stop', d.why);
+    }
+    wrap.append(table);
+    return wrap;
+  }
+
   async function check() {
     box.replaceChildren(el('p', 'Step 1: checking V-Tools for every planned test...'));
     const { plan, jobs, todo, csv, bad } = await prepare();
     if (!plan.length) return box.replaceChildren(el('p', 'No tests in the TESTING plan for the next 7 days.'));
     const out = [el('p', `Step 1 done: ${plan.length} tests checked in V-Tools.`, 'ok')];
-    const at = (await ask('built')).match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/);
-    if (!at || Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) > 2 * DAY) out.push(el('p', `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab TESTING - Upload Plan first, then check again.`, 'stop'));
+    const old = await oldPlan();
+    if (old) out.push(el('p', old + 'check again.', 'stop'));
     if (!todo.length) out.push(el('p', 'Step 2: no CSV needed. No test 1-2 days ahead is waiting for an upload.', 'ok'));
     else {
       out.push(el('p', `Step 2 done: CSV made with ${todo.length} row(s), ${todo.filter(j => j.d.id).length} with an existing Listing ID.`, 'ok'));
@@ -107,26 +133,51 @@
     box.replaceChildren(...out, listTable(jobs));
   }
 
-  // Everything is checked again just before sending and just before confirming.
-  async function review(before) {
+  // "Test schedule": one press does every step for the tests of the next 4 days (owner, 22-Dec-2026). It still asks for approval at Confirm changes.
+  async function schedule() {
+    const steps = el('ol'), add = text => { const li = el('li', text, 'now'); steps.append(li); return (cls, more) => { li.className = cls; li.textContent = text + ': ' + more; }; };
+    box.className = 'live';
+    box.replaceChildren(el('p', 'Scheduling the tests of the next 4 days', 'do'), steps);
+    try {
+      let done = add('Read the sheet');
+      const old = await oldPlan(), choice = readChoice(await ask('choice'));
+      if (old) throw new Error(old + 'press Test schedule again.');
+      if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
+      const { jobs: all, todo, csv, bad } = await prepare(NEXT4), jobs = all.filter(j => inWindow(j.p, Date.now(), NEXT4));
+      done('ok', jobs.length + ' test(s) in the next 4 days');
+      const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
+      add('Check V-Tools')('ok', `${ready.length} already scheduled, ${todo.length} to upload` + (other.length ? `, ${other.length} need(s) you` : ''));
+      const keep = [steps, report(jobs)];
+      box.className = '';
+      box.replaceChildren(...keep);
+      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of the next 4 days is already scheduled.' : 'There are no tests in the next 4 days.', 'ok'));
+      done = add('Make the CSV and compare it with the sheet and V-Tools');
+      if (bad.length) throw new Error('Cross-check failed, so nothing was uploaded. ' + bad.join('. '));
+      done('ok', `${todo.length} row(s) from this report, all correct`);
+      await review(csv, NEXT4, keep);
+    } catch (e) { const now = steps.querySelector('.now'); if (now) now.className = 'stop'; throw e; }
+  }
+
+  // Everything is checked again just before sending and just before confirming. keep = what stays on top of the box.
+  async function review(before, days = SOON, keep = []) {
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
-      const now = await prepare();
+      const now = await prepare(days);
       if (now.bad.length || now.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Refresh the page and check again.');
       return now;
     };
-    box.replaceChildren(el('p', 'Step 4: sending the file to the review page...'));
+    box.replaceChildren(...keep, el('p', 'Step 4: sending the file to the review page...'));
     const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)), todo);
-    if (bad.length) return box.replaceChildren(el('p', 'Stopped, nothing was changed. The review page is not as expected: ' + bad.join('. ') + '. Refresh the page to leave it.', 'stop'));
+    if (bad.length) return box.replaceChildren(...keep, el('p', 'Stopped, nothing was changed. The review page is not as expected: ' + bad.join('. ') + '. Refresh the page to leave it.', 'stop'));
     const news = todo.filter(j => !j.d.id).map(j => `New: ${j.p.title}, ${j.p.cls}, ${show(j.p.start)}`);
-    box.replaceChildren(el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.map(l => el('p', l)), ...look.map(l => el('p', 'Changes an existing listing: ' + l)),
+    box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.map(l => el('p', l)), ...look.map(l => el('p', 'Changes an existing listing: ' + l)),
       el('p', 'Do you approve this upload?', 'do'),
-      button('Yes, approve and confirm', async () => { box.replaceChildren(el('p', 'Checking once more, then confirming...')); await again(); await finish(todo, await pressConfirm()); }), ' ',
+      button('Yes, approve and confirm', async () => { box.replaceChildren(el('p', 'Checking once more, then confirming...')); await again(); await finish(todo, await pressConfirm(), keep); }), ' ',
       button('No, stop', async () => { const left = await leaveReview(); box.replaceChildren(el('p', 'Stopped. Nothing was changed in V-Tools.' + (left ? '' : ' Refresh the page to leave the review page.'), 'stop')); }));
   }
 
-  async function finish(todo, said) {
-    box.replaceChildren(el('p', 'Step 6: checking the result in V-Tools...'));
+  async function finish(todo, said, keep) {
+    box.replaceChildren(...keep, el('p', 'Step 6: checking the result in V-Tools...'));
     let jobs;
     for (let i = 0; i < 5; i++) {
       const found = await search(todo.map(j => j.p));
@@ -137,7 +188,7 @@
     const good = jobs.every(j => j.d.act === 'Already scheduled');
     const ids = el('button', 'Copy the Listing IDs');
     ids.onclick = async () => { await navigator.clipboard.writeText(jobs.map(({ p, d }) => [p.date, p.classId, p.cls, p.title, p.testId, d.id].join('\t')).join('\n')); ids.textContent = 'Copied'; };
-    box.replaceChildren(el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
+    box.replaceChildren(...keep, el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
       : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs), ...(good ? [ids] : []));
   }
   // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample and are real, most of them over.
@@ -245,6 +296,7 @@
   }
 
   root.querySelector('#check').onclick = run(check);
+  root.querySelector('#schedule').onclick = run(schedule);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
   logo.onclick = () => openMenu(menu.hidden);
