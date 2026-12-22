@@ -3,7 +3,7 @@ importScripts('decide.js', 'telegram.js');
 // Reads the planner sheet with the owner's own Google sign-in. This part only reads.
 const read = (tab, range) => 'https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/gviz/tq?tqx=out:csv&headers=0&sheet=' +
   encodeURIComponent(tab) + '&range=' + range;
-const PLACES = { plan: read('TESTING - Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('TESTING - Upload Plan', 'C2:C3'), sample: read('TESTING - Sample', 'A4:T20') };
+const PLACES = { plan: read('Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('Upload Plan', 'C2:C3'), sample: read('Sample Tests', 'A4:T20') };
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!PLACES[msg]) return;
@@ -16,7 +16,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true; // the reply comes later
 });
 
-// Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log through the TESTING Apps Script (only the owner's account can open it).
+// Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log through the Test Scheduling Planner Apps Script (only the owner's account can open it).
 const WRITER = ''; // web app address; empty = not switched on yet
 async function record({ record: tests }) {
   if (!WRITER) return { off: true };

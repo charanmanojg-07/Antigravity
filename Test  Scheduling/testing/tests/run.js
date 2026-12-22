@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 const { decide, code, readPlan, ist, NEXT4, autoDue, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
 const A = '68ad51fb417c7b3f191ea457', D = '68ad51fbc4ea38216bf7ebe9', N = '68ad51fbc4ea38216bf7ebeb';
 const row = (cls, curr, name, date, time, link, o = {}) => {
@@ -105,7 +105,7 @@ t('sample: an older test that matches V-Tools is recognised, its cancelled twin 
   const l = o => ({ id: ID, testTitle: '13-CT-09-NEET', testId: old.testId, testStartTime: old.start, joiningGraceTime: old.start + 108e5, resultDateTime: old.result, isTestCancelled: false, entityState: 'ACTIVE', ...o });
   const d = decide(old, [l({ id: 'e'.repeat(24), testTitle: 'CT-09', testId: '', testStartTime: old.start - 2 * 864e5, isTestCancelled: true }), l(), l({ id: 'f'.repeat(24), testTitle: 'RT-11', testId: '' })], [old], Date.parse('2027-03-01'));
   assert.equal(d.act, 'Already scheduled'); assert.equal(d.id, ID); assert.equal(d.seen.length, 2); });
-t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'TESTING - Sample'), /TESTING - Sample was not found/));
+t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'Sample Tests'), /Sample Tests was not found/));
 
 // Listing IDs into the sheet, on an imitated spreadsheet
 function fakeBook(tabs) {
@@ -125,7 +125,7 @@ const plannedRow = (title, cls, test, day) => { const [y, m, d] = day.split('-')
 const sent = (r, id) => ({ classId: r[4], testId: r[13], start: r[7], id });
 const P1 = plannedRow('Rev-10', A, T1, '2026-12-28'), P2 = plannedRow('RT-11', D, T2, '2026-12-28');
 const upload = (r, id = '') => [id, ...r.slice(4, 18)];
-const bookOf = (uploads, log) => fakeBook({ 'Test DUMP 2026': [['x']], ...uploads, 'Test Log': [['h'], ...log], 'TESTING - Upload Plan': [['a'], ['a'], ['a'], [], ['h'], P1.slice(), P2.slice()] });
+const bookOf = (uploads, log) => fakeBook({ 'Test DUMP 2026': [['x']], ...uploads, 'Test Log': [['h'], ...log], 'Upload Plan': [['a'], ['a'], ['a'], [], ['h'], P1.slice(), P2.slice()] });
 const write = (b, ...x) => JSON.parse(JSON.stringify(ctx.testingRecord_(b, x)));
 const logged = (b, i) => b.getSheetByName('Test Log').v[i].slice(0, 8);
 t('Listing ID goes into column A of the existing upload tab and into the waiting Test Log row', () => {

@@ -1,11 +1,11 @@
 /**
- * TESTING - Adilabad Test Planner
+ * Adilabad Test Scheduling Planner (called "TESTING - Adilabad Test Planner" until 22-Dec-2026)
  *
- * Trial replacement for the parts of test scheduling that need no browser. Separate from
+ * The parts of test scheduling that need no browser. Separate from
  * "Adilabad Test Automation" and from the sheet's own "VLC CSV Generator"; it changes neither.
  *
  * Source: the sheet TEST Planner Adilabad (2026), tabs "Test DUMP 2026" and "Test Log".
- * Writes: the tab "TESTING - Upload Plan". And, since 22-Dec-2026 at the owner's request, the Listing IDs the extension found
+ * Writes: the tab "Upload Plan". And, since 22-Dec-2026 at the owner's request, the Listing IDs the extension found
  * in V-Tools: into column A of the VLC_Classroom_* tab and into "Test Log" (see testingRecord_).
  * Never uploads, never sends messages.
  *
@@ -22,7 +22,7 @@ var T = {
   SHEET_ID: '1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94',
   DUMP: 'Test DUMP 2026',
   LOG: 'Test Log',
-  PLAN: 'TESTING - Upload Plan',
+  PLAN: 'Upload Plan',
   TZ: 'Asia/Kolkata',
   DAYS: 7,
   FIRST_ROW: 6
@@ -36,7 +36,7 @@ var HEX = /^[0-9a-f]{24}$/;
 
 /* ---------------------------------------------------------------- run these */
 
-/** Run once: makes the TESTING tab, the daily runs and the tick-box, then builds the first plan. */
+/** Run once: makes the Upload Plan tab, the daily runs and the tick-box, then builds the first plan. */
 function testingSetup() {
   var ss = SpreadsheetApp.openById(T.SHEET_ID);
   planTab_(ss);
@@ -52,7 +52,7 @@ function testingDailyRun() {
   testingBuildPlan();
 }
 
-/** The tick-box in B2 of the TESTING tab. Every other edit is ignored. */
+/** The tick-box in B2 of the Upload Plan tab. Every other edit is ignored. */
 function testingOnEdit(e) {
   if (!e || !e.range || e.range.getSheet().getName() !== T.PLAN || e.range.getA1Notation() !== 'B2' || e.range.getValue() !== true) return;
   try { testingBuildPlan(); } finally { e.range.setValue(false); }
@@ -182,14 +182,14 @@ function logStatus_(ss) {
   return map;
 }
 
-/* ---------------------------------------------------------------- the TESTING tab */
+/* ---------------------------------------------------------------- the Upload Plan tab */
 
 function planTab_(ss) {
   var sh = ss.getSheetByName(T.PLAN);
   if (sh) return sh;
   sh = ss.insertSheet(T.PLAN, ss.getNumSheets());
   sh.setTabColor('#f4b400');
-  sh.getRange('A1').setValue('TESTING ONLY - this tab uploads nothing. Source: Test DUMP 2026 and Test Log.').setFontWeight('bold').setFontSize(13);
+  sh.getRange('A1').setValue('Test Scheduling Planner - upload plan. Source: Test DUMP 2026 and Test Log.').setFontWeight('bold').setFontSize(13);
   sh.getRange('A2').setValue('Tick to rebuild now');
   sh.getRange('B2').insertCheckboxes();
   sh.getRange('A3').setValue('Rule check');
@@ -337,7 +337,7 @@ function logRow_(ss, t, p) {
 function logId_(ss, t, p, stamp, now) {
   var sh = ss.getSheetByName(T.LOG), had = logRow_(ss, t, p);
   if (had && had.v[6] === t.id && had.v[7] === 'Yes' && had.v[5] === t.testId) return; // already right: leave the remark alone
-  var note = 'Scheduled; found in V-Tools by the TESTING extension ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
+  var note = 'Scheduled; found in V-Tools by the Test Scheduling Planner ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
     (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');
   if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', note]]); return; }
   var row = sh.getLastRow() + 1, to = sh.getRange(row, 1, 1, 9);

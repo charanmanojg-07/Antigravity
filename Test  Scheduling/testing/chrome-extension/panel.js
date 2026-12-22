@@ -1,4 +1,4 @@
-// The TESTING panel on the V-Tools bulk scheduling page: check V-Tools, make the CSV, cross-check it, then upload.
+// The Test Scheduling Planner panel on the V-Tools bulk scheduling page: check V-Tools, make the CSV, cross-check it, then upload.
 // It asks the owner to approve at Confirm changes, until the owner says it works properly (22-Dec-2026). Never while another automation is set to upload, and it stops on anything unexpected.
 (() => {
   if (window.top !== window || !location.pathname.includes('classroom-bulk-test-scheduling') || document.getElementById('adb-testing')) return;
@@ -19,7 +19,7 @@
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>Test Scheduling Planner</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -88,12 +88,12 @@
   // '' when the plan was filled in the last 2 days, otherwise what to do about it
   async function oldPlan() {
     const at = (await ask('built')).match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/);
-    return at && Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) <= 2 * DAY ? '' : `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab TESTING - Upload Plan first, then `;
+    return at && Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) <= 2 * DAY ? '' : `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab Upload Plan first, then `;
   }
   const dmy = k => k.split('-').reverse().join('-');
   const fileName = todo => {
     const days = todo.map(j => j.p.date).sort();
-    return `TESTING_VLC_Classroom_${dmy(days[0])}_to_${dmy(days.at(-1))}_${dmy(keyOf(Date.now()))}.csv`;
+    return `VLC_Classroom_${dmy(days[0])}_to_${dmy(days.at(-1))}_${dmy(keyOf(Date.now()))}.csv`;
   };
   function listTable(jobs) {
     const table = el('table'), head = table.insertRow();
@@ -143,7 +143,7 @@
   async function check() {
     box.replaceChildren(el('p', 'Step 1: checking V-Tools for every planned test...'));
     const { plan, jobs, todo, csv, bad } = await prepare();
-    if (!plan.length) return box.replaceChildren(el('p', 'No tests in the TESTING plan for the next 7 days.'));
+    if (!plan.length) return box.replaceChildren(el('p', 'No tests in the upload plan for the next 7 days.'));
     const out = [el('p', `Step 1 done: ${plan.length} tests checked in V-Tools.`, 'ok')];
     const old = await oldPlan();
     if (old) out.push(el('p', old + 'check again.', 'stop'));
@@ -281,7 +281,7 @@
       : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), ...(wrote ? [el('p', wrote.text, wrote.cls)] : []), listTable(jobs), ...(good ? [ids] : []));
     return (good ? `Done. ${jobs.length} test(s) scheduled and checked.\n\n` : 'Please look at V-Tools: not every test is right yet. Do not upload again.\n\n') + names + (wrote ? '\n\n' + wrote.text : '');
   }
-  // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample and are real, most of them over.
+  // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab Sample Tests and are real, most of them over.
   // V-Tools refuses a test whose date has passed, so the upload part takes a real test that is already scheduled. It never confirms.
   async function practice() {
     let stopped = false, marked;
@@ -301,9 +301,9 @@
     box.replaceChildren(el('p', 'TEST. Watch the page. Nothing will be confirmed.', 'do'), steps, line, foot);
     try {
       let done = step('Read the sheet');
-      await point(null, 'Reading the tab TESTING - Sample');
-      const tests = readPlan(await ask('sample'), 'TESTING - Sample');
-      if (!tests.length) throw new Error('There are no tests in the tab TESTING - Sample.');
+      await point(null, 'Reading the tab Sample Tests');
+      const tests = readPlan(await ask('sample'), 'Sample Tests');
+      if (!tests.length) throw new Error('There are no tests in the tab Sample Tests.');
       done('ok', tests.length + ' tests');
       done = step('Make the CSV');
       await point(null, 'Putting the tests into the CSV');

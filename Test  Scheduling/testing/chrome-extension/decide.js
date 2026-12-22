@@ -15,8 +15,8 @@ function parseCsv(text) {
   return rows.filter(r => r.some(Boolean));
 }
 
-// Row 5 is the heading. Google quietly returns another tab when the TESTING tab is missing, so check it.
-function readPlan(csv, tab = "TESTING - Upload Plan") {
+// Row 5 is the heading. Google quietly returns another tab when a tab is missing, so check it.
+function readPlan(csv, tab = "Upload Plan") {
   const rows = parseCsv(csv);
   if (!rows.length || rows[0][0] !== "Status" || rows[0][13] !== "Test Id") throw new Error(`The tab ${tab} was not found in the planner sheet.`);
   return rows.slice(1).filter(r => r[0]).map(planRow);
@@ -132,7 +132,7 @@ function autoDue(a, now = Date.now()) {
   return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && t.getUTCHours() === 18;
 }
 
-// The testing has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
+// The planner has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
 const NOBODY = 'Cloud only (no upload)';
 // 'Automation Control'!A1:B3. Google quietly returns another tab when this one is missing, so the question in A3 must be there.
 function readChoice(csv) {
