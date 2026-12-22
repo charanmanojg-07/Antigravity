@@ -135,12 +135,12 @@
   async function practice() {
     let stopped = false, marked;
     const steps = el('ol'), line = el('p', '', 'do'), stopButton = el('button', 'Stop', 'plain'), foot = el('p');
-    const unmark = () => { if (marked) marked.style.outline = ''; marked = null; };
+    const unmark = () => { if (marked) marked.style.outline = marked.style.scrollMarginTop = ''; marked = null; };
     const point = async (e, text, ms = 1300) => {
       if (stopped) throw new Error('Stopped. Nothing was changed in V-Tools.');
       line.textContent = text;
       unmark();
-      if (e) { marked = e; e.style.outline = '4px solid #f4b400'; e.scrollIntoView({ block: 'center', inline: 'center' }); }
+      if (e) { marked = e; e.style.outline = '4px solid #f4b400'; e.style.scrollMarginTop = '30vh'; e.scrollIntoView({ block: 'start', inline: 'center' }); } // the top of it: rows with a long syllabus are taller than the screen
       await new Promise(r => setTimeout(r, ms));
     };
     const step = text => { const li = el('li', text, 'now'); steps.append(li); box.scrollTop = box.scrollHeight; return (cls, more) => { li.className = cls; if (more) li.textContent = text + ': ' + more; }; };
