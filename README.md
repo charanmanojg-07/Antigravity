@@ -4,6 +4,7 @@ Shared GitHub repository (`charanmanojg-07/Antigravity`) for keeping **Antigravi
 
 ## Repository Layout
 
+- `AUTOMATIONS.md` — **Start here:** what each automation does, when it runs and its current state.
 - `AGENTS.md` — Shared instructions automatically loaded by Antigravity on any machine that opens this repo.
 - `.agents/skills/<skill-name>/SKILL.md` — Project-scoped Antigravity skills shared across machines.
 - `Test  Scheduling/` — Vedantu bulk test scheduling scripts, templates, and documentation.

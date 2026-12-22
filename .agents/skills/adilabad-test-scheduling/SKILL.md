@@ -59,3 +59,8 @@ Follow the full runbook in `Test  Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md`
    - Prune any `Test Log` row older than 30 days on every run.
    - Morning (`10:00 AM IST`) or Evening with no exam in the next 2 days: Check-only (no CSV export, no upload, no completion webhook).
    - Scheduled automation runs with `--reuse-conversation` so all `10:00 AM` / `6:00 PM` runs stay in one persistent thread.
+
+## Who uploads (owner's switch)
+
+- Read `'Automation Control'!B3` of the planner before starting and again right before `Upload`. Upload only if it names this runner; otherwise write your status row and stop. Never change B3.
+- The owner can also choose in Telegram (buttons on the authorization message, or `/uploader`). See the SOP, "Owner's switch".
