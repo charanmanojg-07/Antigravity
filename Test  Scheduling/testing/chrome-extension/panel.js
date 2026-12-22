@@ -14,6 +14,8 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
+    h2{font-size:17px;margin:0 0 8px} .rail{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 14px;padding:0 0 0 18px;font-size:12px;color:#7b8794} .rail li{margin-right:12px} .rail .past{color:#0b6b3a} .rail .now{color:#8a5300;font-weight:700}
+    .screen{border:1px solid #9aa5b1;border-radius:6px;padding:12px;margin-bottom:12px;background:#f7f9fa} .fake{display:inline-block;padding:6px 14px;border:1px solid #9aa5b1;border-radius:4px;background:#fff} .fake.on{background:#1677ff;color:#fff;border-color:#1677ff;outline:3px solid #f4b400;outline-offset:2px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     .grid{overflow-x:auto;margin-bottom:12px;font-size:12px} .grid td:first-child{white-space:normal;min-width:110px} .grid td:nth-child(10){min-width:240px}
   </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="practice">Test (sample)</button> <button id="systems">Check all systems</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
@@ -138,30 +140,59 @@
     return wrap;
   }
 
-  // "Test (sample)": the same steps as a real run, on the pretend tests of the tab TESTING - Sample. Nothing is sent to V-Tools.
+  // "Test (sample)": a real run shown one step at a time, on the pretend tests of the tab TESTING - Sample.
+  // The V-Tools screens are drawn here in the panel. Nothing is sent to V-Tools.
   async function practice() {
     box.replaceChildren(el('p', 'Reading the samples...'));
     const list = readSample(await ask('sample')), plan = list.map(s => s.p), held = {};
     list.forEach(s => (held[s.p.classId] ??= []).push(...s.listings));
     const jobs = list.map(s => ({ ...s, d: decide(s.p, held[s.p.classId], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d));
     if (!todo.length) throw new Error('No sample needs an upload. Change a yellow cell in the tab TESTING - Sample.');
-    const csv = makeCsv(todo), bad = crossCheck(csv, plan, held), clock = t => show(t).slice(6);
-    const a = el('a', 'Download the sample CSV'), dl = el('p', `3. The CSV. ${todo.length} of ${jobs.length} samples need an upload. A blank Listing ID means a new test. `, 'ok');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'SAMPLE_do_not_upload.csv'; dl.append(a);
-    const p0 = plan[0], out = [
-      el('p', 'PRACTICE with sample tests. Nothing here goes to V-Tools or to students.', 'do'),
-      el('p', `1. The planner. Read ${jobs.length} samples from the tab TESTING - Sample and set them for tomorrow, ${p0.date.split('-').reverse().join('-')}, ${clock(p0.start)} to ${clock(p0.start + p0.grace * 6e4)}.`, 'ok'),
-      el('p', '2. The V-Tools check. Looked at Classroom ID, Listing ID and Cancelled for each sample.', 'ok'),
-      grid(['Sample', 'Classroom ID', 'Listing ID', 'Cancelled?', 'What the extension does'], jobs.map(j => [j.name, j.p.classId, j.listings.map(l => l.id).join(', ') || 'none', j.listings.length ? yes(j.listings[0].isTestCancelled) : '-', [j.d.act + '. ' + j.d.why, /^Already sch/.test(j.d.act) ? 'ok' : /^Would/.test(j.d.act) ? 'do' : 'stop']])),
-      dl, grid(CSV_HEAD[0].slice(0, 12), parseCsv(csv).slice(2).map(r => r.slice(0, 12).map(c => c || 'blank')))];
-    if (bad.length) return box.replaceChildren(...out, el('p', '4. The cross-check found a mistake, so it stops here: ' + bad.join('. '), 'stop'));
-    out.push(el('p', '4. The cross-check. Every row matches the planner and V-Tools.', 'ok'), el('p', `5. The review page. V-Tools shows the ${todo.length} changes and waits at Confirm changes. Should I upload?`, 'do'));
-    const ask2 = el('p'), end = (...x) => { ask2.replaceChildren(...x); x[0].scrollIntoView({ block: 'nearest' }); };
-    const yesB = el('button', 'Yes, upload'), noB = el('button', 'No, stop');
-    noB.onclick = () => end(el('span', 'Stopped. In a real run nothing would change in V-Tools.', 'stop'));
-    yesB.onclick = () => end(el('span', `6. Confirmed, for practice only: nothing was uploaded. 7. In a real run I now search V-Tools again and take the Listing IDs:`, 'ok'),
-      grid(['Test', 'Classroom ID', 'Listing ID'], todo.map(j => [j.p.title, j.p.classId, j.d.id ? j.d.id + ' (kept)' : 'a new ID from V-Tools'])));
-    ask2.append(yesB, ' ', noB); box.replaceChildren(...out, ask2);
+    const csv = makeCsv(todo), bad = crossCheck(csv, plan, held), n = todo.length, clock = t => show(t).slice(6), file = 'SAMPLE_do_not_upload.csv';
+    const when = p => p.date.split('-').reverse().join('-') + ', ' + clock(p.start) + ' to ' + clock(p.start + p.grace * 6e4);
+    const link = el('a', 'Download the sample CSV'); link.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); link.download = file;
+    const log = ({ p, d }) => d.id ? `Listing ${d.id} is changed: ${d.why}`
+      : `Test ${p.testId} is added. Start time added is: ${show(p.start)}. Joining grace time added is: ${p.grace}. Subjects added are: ${p.raw[10]}. Syllabus type added is: ${p.raw[11]}`;
+    const screen = (...x) => { const s = el('div', '', 'screen'); s.append(el('small', 'V-Tools screen (drawing)'), ...x); return s; };
+    const fake = (text, on) => el('span', text, on ? 'fake on' : 'fake');
+
+    const steps = [
+      ['Read the planner', 'Your Google Sheet', `Reads the planned tests and their dates. For this practice: ${jobs.length} sample tests from the tab TESTING - Sample, set for tomorrow.`,
+        () => [grid(['Test', 'Class', 'Classroom ID', 'Test ID', 'Date and time'], jobs.map(({ p }) => [p.title, p.cls, p.classId, p.testId, when(p)]))]],
+      ['Search V-Tools', 'V-Tools, Test Scheduling Bulk, Search', 'Looks up each Classroom ID, 8 days before and after the test. For every test it finds: the Listing ID, whether a test is linked, and whether it is cancelled.',
+        () => [grid(['Test', 'Classroom ID', 'Listing ID found', 'Linked?', 'Cancelled?', 'Time in V-Tools'], jobs.map(({ p, listings: l }) => [p.title, p.classId, l.map(x => x.id).join(', ') || 'none', ...(l.length ? [yes(l[0].testId), yes(l[0].isTestCancelled), show(l[0].testStartTime)] : ['-', '-', '-'])]))]],
+      ['Decide', 'Inside the extension', 'Compares the planner with V-Tools and decides what each test needs.',
+        () => [grid(['Sample', 'Decision', 'Why'], jobs.map(({ name, d }) => [name, [d.act.replace(/^Would (\w)/, (_, c) => c.toUpperCase()), /^Already sch/.test(d.act) ? 'ok' : /^Would/.test(d.act) ? 'do' : 'stop'], d.why]))]],
+      ['Make the CSV', 'Inside the extension', `Writes only the ${n} tests that need an upload. A live test keeps its Listing ID. A new or cancelled one gets a blank Listing ID.`,
+        () => [grid(CSV_HEAD[0].slice(0, 12), parseCsv(csv).slice(2).map(r => r.slice(0, 12).map(c => c || 'blank'))), link]],
+      ['Cross-check the CSV', 'The CSV, the planner and V-Tools again', 'Opens the finished CSV, searches V-Tools once more and compares every row. One mistake stops everything.',
+        () => bad.length ? [el('p', 'Stopped: ' + bad.join('. '), 'stop')] : [grid(['Test', 'Classroom ID', 'Test ID', 'Date and time', 'Listing ID', 'Not in twice'], todo.map(({ p }) => [p.title, ...Array(5).fill(['Correct', 'ok'])]))]],
+      ['Upload the CSV', 'V-Tools, Bulk Upload', 'Puts the CSV into V-Tools and presses Upload. V-Tools does not change anything yet.',
+        () => [screen(el('p', 'Bulk Upload Test Details'), el('p', 'Chosen file: ' + file), fake('Upload', true)), el('p', 'The extension presses the marked button.')]],
+      ['Check the review page', 'V-Tools, Confirmation - Review Changes', 'V-Tools lists what it will change. The extension compares every line with the CSV. Anything unexpected stops it here.',
+        () => [screen(el('p', 'Confirmation - Review Changes'), grid(['Row', 'Classroom Ids', 'Test Title', 'Change Log'], todo.map((j, i) => [String(i + 1), j.p.classId, j.p.title, log(j)])), fake('Back'), ' ', fake('Confirm changes', true)),
+          el('p', 'All lines are as expected. The next press is Confirm changes. Should I upload?', 'do')]],
+      ['Confirm', 'V-Tools, Confirm changes', 'Presses Confirm changes once and waits for the message from V-Tools. Now the tests are scheduled.',
+        () => [screen(el('p', 'Changes confirmed successfully!', 'ok')), el('p', 'Practice only: nothing was really confirmed.', 'do')]],
+      ['Take the Listing IDs', 'V-Tools, Search again', 'Searches V-Tools again, checks that every test is live and correct, and takes the Listing IDs.',
+        () => [grid(['Test', 'Classroom ID', 'Listing ID', 'Live?'], todo.map(({ p, d }, i) => [p.title, p.classId, d.id ? d.id + ' (kept)' : 'e'.repeat(23) + (i + 1) + ' (new)', ['Yes', 'ok']])),
+          el('p', `Practice finished. In a real run ${n} tests would now be scheduled. Nothing was sent to V-Tools.`, 'ok')]]];
+
+    const go = i => {
+      const [title, where, what, body] = steps[i], rail = el('ol', '', 'rail'), nav = el('p');
+      steps.forEach(([t], k) => rail.append(el('li', t, k < i ? 'past' : k === i ? 'now' : '')));
+      const press = (text, f) => { const b = el('button', text); b.onclick = f; nav.append(b, ' '); return b; };
+      const stop = () => box.replaceChildren(el('p', 'You pressed No, so it stops here. In a real run nothing would change in V-Tools.', 'stop'), again());
+      const again = () => { const b = el('button', 'Start the practice again'); b.onclick = run(practice); return b; };
+      if (steps[i][0] === 'Check the review page') { press('Yes, upload', () => go(i + 1)); press('No, stop', stop); }
+      else if (i === steps.length - 1 || bad.length && title === 'Cross-check the CSV') nav.append(again());
+      else press('Next step', () => go(i + 1));
+      if (i) press('Previous', () => go(i - 1)).className = 'plain';
+      const facts = el('p'); facts.append(el('b', 'Where: '), where, el('br'), el('b', 'What it does: '), what);
+      box.replaceChildren(el('p', 'PRACTICE with sample tests. Nothing goes to V-Tools or to students.', 'do'), rail, el('h2', `Step ${i + 1} of ${steps.length}: ${title}`), facts, ...body(), nav);
+      box.scrollTop = 0;
+    };
+    go(0);
   }
 
   // Tries every part and says which one works. It goes as far as the V-Tools review page and never confirms.
