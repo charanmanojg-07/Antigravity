@@ -1,14 +1,14 @@
-# TESTING: test scheduling with Apps Script and a Chrome extension
+# Test Scheduling Planner: Apps Script and a Chrome extension
 
-A trial, started 22-Dec-2026. It does not replace anything yet. Since version 0.3.0 the extension can upload, but only after the owner approves at **Confirm changes**. It works from its own tab `TESTING - Upload Plan` and has no entry in `Automation Control`, which belongs to the cloud, Antigravity and Claude desktop (owner, 22-Dec-2026). No real upload has been made with it yet.
+Started 22-Dec-2026 as a trial called TESTING; made official under this name the same evening (owner), version 1.0.0. The folder is still called `testing` and the script's functions still start with `testing`: moving the folder would disconnect the extension in the owner's Chrome and lose the saved Telegram token. The other automations keep running beside it. The extension uploads only after the owner approves at **Confirm changes**. It works from its own tab `Upload Plan` and has no entry in `Automation Control`, which belongs to the cloud, Antigravity and Claude desktop (owner, 22-Dec-2026). No real upload has been made with it yet.
 
 | Part | What it does | Laptop needed |
 |---|---|---|
-| `apps-script/Testing_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `TESTING - Upload Plan` of the same sheet | No |
+| `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `Upload Plan` of the same sheet | No |
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
 | `tests/run.js` | 54 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
-The Apps Script project is called **TESTING - Adilabad Test Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
+The Apps Script project is called **Adilabad Test Scheduling Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
 
 ## What Test scheduling does, in the owner's order (22-Dec-2026)
 1. **Check V-Tools first.** Searches every planned class, 8 days either side, linked and not linked. Shows each Listing ID with linked Yes/No and cancelled Yes/No, and decides with the table in SOP section 2.
@@ -29,7 +29,7 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 - After the upload the extension searches V-Tools again by Classroom ID. Only a test that is live, linked, not cancelled and equal to the planner is written.
 - The Listing ID goes into column A of the `VLC_Classroom_*` tab (the tab that has the test, or a new one with the layout of the newest tab) and into `Test Log` with `Scheduled? = Yes`. Then the upload plan is rebuilt, so the ID shows there too. Every write is read back. An entry that is already right is left alone.
 - Test schedule also does this for tests that are live in V-Tools but missing from the Test Log.
-- The extension cannot write to the sheet itself. It asks the TESTING Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address goes into `WRITER` in `background.js`. While that is empty, the panel says that the IDs are not in the sheet yet.
+- The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address goes into `WRITER` in `background.js`. While that is empty, the panel says that the IDs are not in the sheet yet.
 
 ## Approval by Telegram (version 0.11.0)
 - Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.
@@ -38,7 +38,7 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 - The laptop must be on, with Chrome and the V-Tools page open.
 
 ## Test sample
-- **Test sample:** works the V-Tools page live, slowly enough to watch, about 2 minutes (owner, 22-Dec-2026). For each real test in the tab `TESTING - Sample` it types the Classroom ID, sets 7 days before and after the exam and presses **Search**, again for every check: check 1 Listing ID, check 2 cancelled, check 3 Test ID linked (search with Test Linked = Yes), check 4 date and times in that result. When no test is found it says so, and that the later checks cannot be done. V-Tools refuses a test whose date has passed, so the upload part takes a test from the plan that is already scheduled and has not started; without one it says "not tested". It sends that test to the real review page and asks **Do you approve this upload?** Yes and No both go back and take the file out; it never confirms. **Stop** ends it at any moment. To try another test, copy its row from a `VLC_Classroom_*` tab into the sample tab.
+- **Test sample:** works the V-Tools page live, slowly enough to watch, about 2 minutes (owner, 22-Dec-2026). For each real test in the tab `Sample Tests` it types the Classroom ID, sets 7 days before and after the exam and presses **Search**, again for every check: check 1 Listing ID, check 2 cancelled, check 3 Test ID linked (search with Test Linked = Yes), check 4 date and times in that result. When no test is found it says so, and that the later checks cannot be done. V-Tools refuses a test whose date has passed, so the upload part takes a test from the plan that is already scheduled and has not started; without one it says "not tested". It sends that test to the real review page and asks **Do you approve this upload?** Yes and No both go back and take the file out; it never confirms. **Stop** ends it at any moment. To try another test, copy its row from a `VLC_Classroom_*` tab into the sample tab.
 - **Check all systems** was removed in 0.9.0 (owner: Test sample already covers it). Its warning about an old plan moved into Test scheduling.
 
 It stops and asks for: two live listings, a similar name it cannot be sure of, or an exam that has started. It does not make cancel rows (`Y`) yet.
@@ -47,7 +47,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 
 ## What it will not do
 - Upload without the owner's click, or while another uploader is chosen. Never cancel a test. Only `upload.js` presses V-Tools buttons.
-- Write to any tab except `TESTING - Upload Plan` and, for Listing IDs, the `VLC_Classroom_*` tab and `Test Log`.
+- Write to any tab except `Upload Plan` and, for Listing IDs, the `VLC_Classroom_*` tab and `Test Log`.
 - Send the Google Chat completion card. After an upload, ask Claude to do the Listing ID gate and the card.
 - Let AI decide a date, time, Test ID or upload. AI only suggests what an unreadable time could mean, in its own column.
 
