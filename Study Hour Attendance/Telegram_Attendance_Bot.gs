@@ -181,6 +181,10 @@ function handleMessage_(cfg, message) {
   var chatId = String(message.chat.id);
   // In groups Telegram may send "/status@BotName"
   var text = String(message.text || '').trim().replace(/^(\/[a-z]+)@\w+/i, '$1');
+  if (text === '/uploader' && isAuthPlace_(cfg, message.chat, message.message_thread_id, message.from && message.from.id)) {
+    sendUploaderMenu_(cfg, chatId, message.message_thread_id);
+    return;
+  }
   var source = updateSource_(cfg, message.chat, message.message_thread_id, message.from && message.from.id);
   if (source === 'ignore') return;
 
@@ -1076,6 +1080,99 @@ function removeFromWaiting_(cfg, chatId, names) {
 }
 
 // ---------------------------------------------------------------------------
+// Test Scheduling: who uploads to V-Tools (buttons in the Google Authentication topic)
+// Sets 'Automation Control'!B3 of the test planner; the cloud, Antigravity and Claude read that cell.
+// ---------------------------------------------------------------------------
+
+var PLANNER_SPREADSHEET_ID = '1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94';
+var CONTROL_SHEET = 'Automation Control';
+var CONTROL_CELL = 'B3';
+var UPLOADERS = [ // value must match the dropdown in the sheet exactly
+  { code: 'ag', value: 'Antigravity', label: 'Antigravity' },
+  { code: 'cd', value: 'Claude desktop', label: 'Claude desktop' },
+  { code: 'bo', value: 'Antigravity, then Claude backup', label: 'Both (Claude as backup)' },
+  { code: 'co', value: 'Cloud only (no upload)', label: 'Cloud only (no upload)' }
+];
+
+/** True only for the owner, in the group's authentication topic or in the private chat. */
+function isAuthPlace_(cfg, chat, threadId, fromId) {
+  if (!cfg.allowedChatId || String(fromId || '') !== cfg.allowedChatId) return false;
+  if (chat && chat.type === 'private') return true;
+  var authTopicId = (PropertiesService.getScriptProperties().getProperty('AUTH_TOPIC_ID') || '6').trim();
+  return !!cfg.groupChatId && String(chat && chat.id) === cfg.groupChatId && String(threadId || '') === authTopicId;
+}
+
+function controlCell_() {
+  var sheet = SpreadsheetApp.openById(PLANNER_SPREADSHEET_ID).getSheetByName(CONTROL_SHEET);
+  if (!sheet) throw new Error('The "' + CONTROL_SHEET + '" tab is missing in the test planner.');
+  return sheet.getRange(CONTROL_CELL);
+}
+
+/** Two rows of two buttons; the current choice gets a tick. */
+function uploaderRows_(current) {
+  var buttons = UPLOADERS.map(function(u) {
+    return { text: (u.value === current ? '✅ ' : '') + u.label, callback_data: 'up:' + u.code };
+  });
+  return [buttons.slice(0, 2), buttons.slice(2, 4)];
+}
+
+/** /uploader — shows the choice buttons at any time (no sign-in message needed). */
+function sendUploaderMenu_(cfg, chatId, threadId) {
+  var current = String(controlCell_().getValue() || '').trim();
+  var payload = {
+    chat_id: chatId,
+    text: '🎛 <b>Who uploads the tests to V-Tools?</b>\nNow: <b>' + escapeHtml_(current || 'not chosen') + '</b>\nTap to change. The cloud always prepares the sheet.',
+    parse_mode: 'HTML',
+    reply_markup: { inline_keyboard: uploaderRows_(current) }
+  };
+  if (threadId) payload.message_thread_id = Number(threadId);
+  tgApi_(cfg.token, 'sendMessage', payload);
+}
+
+/** EDITOR TOOL: posts the choice buttons in the authentication topic (same as typing /uploader there). */
+function showUploaderMenu() {
+  var cfg = getConfig_();
+  var topic = (PropertiesService.getScriptProperties().getProperty('AUTH_TOPIC_ID') || '6').trim();
+  if (cfg.groupChatId) sendUploaderMenu_(cfg, cfg.groupChatId, topic);
+  else sendUploaderMenu_(cfg, cfg.allowedChatId, null);
+}
+
+function handleUploaderChoice_(cfg, cb, code) {
+  if (!isAuthPlace_(cfg, cb.message.chat, cb.message.message_thread_id, cb.from && cb.from.id)) {
+    answerCallback_(cfg.token, cb.id, 'Not authorized.');
+    return;
+  }
+  var choice = UPLOADERS.filter(function(u) { return u.code === code; })[0];
+  if (!choice) {
+    answerCallback_(cfg.token, cb.id, 'Unknown choice. Nothing changed.');
+    return;
+  }
+  var saved = '';
+  try {
+    var cell = controlCell_();
+    cell.setValue(choice.value);
+    SpreadsheetApp.flush();
+    saved = String(cell.getValue() || '').trim();
+  } catch (err) {
+    Logger.log('uploader choice error: ' + err);
+  }
+  if (saved !== choice.value) {
+    answerCallback_(cfg.token, cb.id, 'Could not save. Change it in the Automation Control tab of the test planner.');
+    return;
+  }
+  answerCallback_(cfg.token, cb.id, choice.code === 'co' ? 'Saved: nobody uploads. The cloud still prepares the sheet.' : 'Saved: ' + choice.value);
+  // Move the tick; keep the other buttons of the message (Open V-Tools, Done)
+  var others = ((cb.message.reply_markup && cb.message.reply_markup.inline_keyboard) || []).filter(function(row) {
+    return !row.some(function(b) { return String(b.callback_data || '').indexOf('up:') === 0; });
+  });
+  tgApi_(cfg.token, 'editMessageReplyMarkup', {
+    chat_id: String(cb.message.chat.id),
+    message_id: cb.message.message_id,
+    reply_markup: { inline_keyboard: others.concat(uploaderRows_(choice.value)) }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Buttons
 // ---------------------------------------------------------------------------
 
@@ -1105,6 +1202,12 @@ function handleCallback_(cfg, cb) {
     };
     if (threadId) ackPayload.message_thread_id = Number(threadId);
     try { tgApi_(cfg.token, 'sendMessage', ackPayload); } catch (_) {}
+    return;
+  }
+
+  // Who uploads the tests (Adilabad Test Scheduling)
+  if (data.indexOf('up:') === 0) {
+    handleUploaderChoice_(cfg, cb, data.slice(3));
     return;
   }
 

@@ -29,6 +29,22 @@ if ($MessageFile -and (Test-Path $MessageFile)) { $Text = [System.IO.File]::Read
 $vtoolsUrl  = "https://tools.vedantu.com/tools/classroom-bulk-test-scheduling"
 $plannerUrl = "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/edit"
 
+# Who uploads the tests: same switch as 'Automation Control'!B3. Taps are handled by the bot (callback up:<code>).
+function Get-UploaderRows {
+    $now = ""
+    try {
+        $gs = Join-Path $env:USERPROFILE ".gemini\antigravity\bin\gsheets.cmd"
+        if (Test-Path $gs) { $now = ([string](& $gs readonly read 1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94 "'Automation Control'!B3" 2>$null | Select-Object -First 1)).Trim() }
+    } catch { $now = "" }   # buttons still work without the tick
+    $b = @(
+        @("Antigravity", "ag", "Antigravity"),
+        @("Claude desktop", "cd", "Claude desktop"),
+        @("Antigravity, then Claude backup", "bo", "Both (Claude as backup)"),
+        @("Cloud only (no upload)", "co", "Cloud only (no upload)")
+    ) | ForEach-Object { @{ text = $(if ($_[0] -eq $now) { "$(E 0x2705) " } else { "" }) + $_[2]; callback_data = "up:" + $_[1] } }
+    return ,@(@($b[0], $b[1]), @($b[2], $b[3]))
+}
+
 try {
     $cfg = Get-TgConfig
     if (-not $cfg.chat_id) { throw "chat_id not set - run Telegram_Setup.ps1 first." }
@@ -73,6 +89,11 @@ try {
             $title = switch ($Kind) { "Completion" { "$(E 0x1F4CB) Adilabad Test Update" } "Digest" { "" } default { "" } }
             $buttons = ,@(@{ text = "$(E 0x1F4CA) Test Planner"; url = $plannerUrl }, @{ text = "$(E 0x1F680) V-Tools"; url = $vtoolsUrl })
         }
+    }
+
+    if ($Kind -in @("AuthAlert", "AuthRetry")) {
+        $buttons += Get-UploaderRows
+        $Text = $Text.Trim() + "`n`n*Who should upload the tests?* Tap a name to change it."
     }
 
     $body = ConvertTo-TgHtml $Text.Trim()

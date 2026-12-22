@@ -110,8 +110,13 @@ var SHEET = {
     };
   }
 };
-var SpreadsheetApp = { openById: function() { return {
-  getSheetByName: function(n) { return n === 'Study Hour attendance' ? SHEET : null; }
+var CONTROL = { value: 'Cloud only (no upload)', missing: false };
+var SpreadsheetApp = { flush: function() {}, openById: function() { return {
+  getSheetByName: function(n) {
+    if (n === 'Automation Control' && !CONTROL.missing) return { getRange: function() { return {
+      getValue: function() { return CONTROL.value; }, setValue: function(v) { CONTROL.value = v; } }; } };
+    return n === 'Study Hour attendance' ? SHEET : null;
+  }
 }; } };
 
 var TG = [];        // every Telegram API call {method, payload}
@@ -202,6 +207,7 @@ function resetAll() {
     }
   });
   WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
+  CONTROL = { value: 'Cloud only (no upload)', missing: false };
   FAKE_DOW = '1'; // run every test on a Monday unless it says otherwise
   GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
   GROQ_CODES = []; GROQ_CALLS = 0; GROQ_KEYS_USED = [];
@@ -1015,6 +1021,61 @@ test('checkApiKeys: a photo model this key cannot use is named in a note', funct
   var out = captureLogs(function() { return checkApiKeys(); });
   check(out.text.indexOf('✅ working (note: photo model gemini-retired-9 is not offered to this key)') !== -1, 'note: ' + out.text);
 });
+
+// ---------------------------------------------------------------- Test Scheduling: who uploads
+function uploaderSetup() { PROPS.GROUP_CHAT_ID = '-100'; PROPS.GROUP_TOPIC_ID = '8'; PROPS.AUTH_TOPIC_ID = '6'; }
+function tapUp(code, opt) {
+  opt = opt || {};
+  post({ callback_query: { id: 'cb' + UID, data: 'up:' + code, from: { id: opt.from || Number(CHAT) }, message: {
+    chat: { id: -100, type: 'supergroup' }, message_id: 77, message_thread_id: opt.thread || 6,
+    reply_markup: { inline_keyboard: [[{ text: 'Open V-Tools', url: 'https://x' }, { text: 'Done', callback_data: 'auth_done' }],
+      [{ text: 'Antigravity', callback_data: 'up:ag' }, { text: 'Claude desktop', callback_data: 'up:cd' }]] } } } });
+}
+function lastOf(method) { var a = TG.filter(function(c) { return c.method === method; }); return a.length ? a[a.length - 1].payload : null; }
+
+test('Uploader buttons: each choice saves the exact sheet value and moves the tick', function(check) {
+  [['ag', 'Antigravity'], ['cd', 'Claude desktop'], ['bo', 'Antigravity, then Claude backup'], ['co', 'Cloud only (no upload)']].forEach(function(c) {
+    tapUp(c[0]);
+    check(CONTROL.value === c[1], c[0] + ' saved "' + CONTROL.value + '"');
+    var kb = lastOf('editMessageReplyMarkup').reply_markup.inline_keyboard;
+    var ticked = [].concat.apply([], kb).filter(function(b) { return b.text.indexOf('✅ ') === 0; });
+    check(ticked.length === 1 && ticked[0].callback_data === 'up:' + c[0], 'tick wrong for ' + c[0]);
+    check(kb.length === 3 && kb[0][1].callback_data === 'auth_done', 'Done button lost');
+  });
+  check(!PROPS.AUTH_DONE_AT, 'choosing also pressed Done');
+  check(WRITES.length === 0, 'attendance sheet written');
+}, uploaderSetup);
+
+test('Uploader buttons: strangers, other topics and unknown codes change nothing', function(check) {
+  tapUp('ag', { from: 999 });
+  tapUp('ag', { thread: 8 });
+  tapUp('zz');
+  check(CONTROL.value === 'Cloud only (no upload)', 'changed to ' + CONTROL.value);
+  check(!lastOf('editMessageReplyMarkup'), 'message edited');
+}, uploaderSetup);
+
+test('Uploader buttons: a sheet problem is reported, never shown as saved', function(check) {
+  CONTROL.missing = true;
+  tapUp('ag');
+  check(lastOf('answerCallbackQuery').text.indexOf('Could not save') === 0, 'said: ' + lastOf('answerCallbackQuery').text);
+  check(!lastOf('editMessageReplyMarkup'), 'tick moved');
+}, uploaderSetup);
+
+test('/uploader shows the current choice in the auth topic; ignored elsewhere', function(check) {
+  var send = function(from, thread) { post({ message: { chat: { id: -100, type: 'supergroup' }, message_thread_id: thread, from: { id: from }, text: '/uploader@SomeBot' } }); };
+  send(999, 6); send(Number(CHAT), 3);
+  check(!lastOf('sendMessage'), 'answered a stranger or another topic');
+  send(Number(CHAT), 6);
+  var p = lastOf('sendMessage');
+  check(p && p.message_thread_id === 6 && p.text.indexOf('Now: <b>Cloud only (no upload)</b>') !== -1, 'menu wrong');
+  check(p && p.reply_markup.inline_keyboard[1][1].text === '✅ Cloud only (no upload)', 'tick missing');
+}, uploaderSetup);
+
+test('Done button still works on its own', function(check) {
+  post({ callback_query: { id: 'cbx', data: 'auth_done', from: { id: Number(CHAT) }, message: { chat: { id: -100, type: 'supergroup' }, message_id: 77, message_thread_id: 6 } } });
+  check(!!PROPS.AUTH_DONE_AT, 'Done not recorded');
+  check(CONTROL.value === 'Cloud only (no upload)', 'choice changed');
+}, uploaderSetup);
 
 // ---------------------------------------------------------------- Report
 var failed =results.filter(function(r) { return r.fails.length; });

@@ -1,4 +1,4 @@
-﻿# Adilabad Study Hour Attendance — Standard Operating Procedure (SOP)
+# Adilabad Study Hour Attendance — Standard Operating Procedure (SOP)
 
 **Last Updated:** 2026-12-19
 
