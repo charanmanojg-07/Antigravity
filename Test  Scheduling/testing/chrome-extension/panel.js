@@ -115,7 +115,7 @@
     const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id })) }).catch(() => null);
     if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Tell Claude, so they go into the Test Log.' };
     const bad = got?.tests ? got.tests.filter(t => !t.ok) : null;
-    if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'no answer') + '. Tell Claude.' };
+    if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'No answer.') + ' Tell Claude.' };
     return { cls: 'ok', text: `${jobs.length} Listing ID(s) written to the Test Log and to column A of ${[...new Set(got.tests.map(t => t.tab))].join(', ')}.` };
   }
 
@@ -242,8 +242,9 @@
       return now;
     };
     box.replaceChildren(...keep, el('p', 'Step 4: sending the file to the review page...'));
-    const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)), todo);
-    if (bad.length) return box.replaceChildren(...keep, el('p', 'Stopped, nothing was changed. The review page is not as expected: ' + bad.join('. ') + '. Refresh the page to leave it.', 'stop'));
+    const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)).catch(async e => { await leaveReview(); throw e; }), todo);
+    if (bad.length) await leaveReview();
+    if (bad.length) return box.replaceChildren(...keep, el('p', 'Stopped, nothing was changed. The review page was not as expected: ' + bad.join('. ') + '.', 'stop'));
     const news = todo.filter(j => !j.d.id).map(j => `New: ${j.p.title}, ${j.p.cls}, ${show(j.p.start)}`);
     const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');
     box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
