@@ -31,3 +31,14 @@ async function pressConfirm() {
   b.click();
   return !!await until(() => /Changes confirmed successfully/.test(document.querySelector('.ant-message')?.textContent), 45000);
 }
+
+// Goes back from the review or error page to the first step without confirming. true = V-Tools is on its first step.
+async function leaveReview() {
+  const first = () => document.querySelector('.bulk-upload-container');
+  for (let i = 0; i < 3 && !first(); i++) {
+    const back = pageButton('.confirm-changes-container', 'Back') || pageButton('.validate-upload-container', 'Back');
+    if (back) back.click();
+    await until(first, 1000);
+  }
+  return !!first();
+}

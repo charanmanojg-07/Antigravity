@@ -14,8 +14,8 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-  </style><section aria-live="polite"></section><button>TESTING: check tests</button>`;
-  const box = root.querySelector('section'), btn = root.querySelector('button');
+  </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="systems">Test all systems</button>`;
+  const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
   async function listings(classId, from, to) {
@@ -47,7 +47,7 @@
     if (!got || got.error) throw new Error(got ? got.error : 'The extension did not answer. Reload this page.');
     return got.csv;
   };
-  const run = f => async () => { btn.disabled = true; try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { btn.disabled = false; box.scrollTop = 0; } };
+  const run = f => async () => { main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
   const button = (text, f) => { const b = el('button', text); b.onclick = () => { b.remove(); run(f)(); }; return b; };
 
   // Planner + V-Tools -> what to do -> CSV -> cross-check with a second search
@@ -126,6 +126,57 @@
     box.replaceChildren(el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. Tell Claude, so the Listing IDs go into the Test Log.`
       : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs));
   }
-  btn.onclick = run(check);
+  // Tries every part and says which one works. It goes as far as the V-Tools review page and never confirms.
+  async function systems() {
+    const table = el('table'), head = table.insertRow(), count = { Working: 0, Problem: 0, 'Not tested': 0 };
+    ['Part', 'Result', 'Details'].forEach(h => head.append(el('th', h)));
+    box.replaceChildren(el('p', 'Testing all systems. Please do not click on the page until this is finished.'), table);
+    const line = (part, result, text) => { count[result]++; const tr = table.insertRow(); tr.append(el('td', part), el('td', result, { Working: 'ok', Problem: 'stop' }[result] || 'do'), el('td', text)); };
+    // f returns the details, { skip: reason }, or throws the problem
+    const part = async (name, f) => { try { const x = await f(); line(name, x.skip ? 'Not tested' : 'Working', x.skip || x); } catch (e) { line(name, 'Problem', e.message); } };
+    let plan, jobs;
+
+    await part('V-Tools sign-in and search', async () => `${(await listings('68ad51fb417c7b3f191ea457', Date.now() - 30 * DAY, Date.now() + 30 * DAY)).length} tests found for Sankalp JEE A, 30 days either side`);
+    await part('Planner tab (TESTING - Upload Plan)', async () => { plan = readPlan(await ask('plan')); return `${plan.length} tests in the plan, ${plan.filter(p => p.status === 'Needs fixing').length} need fixing in Test DUMP 2026`; });
+    await part('Apps Script (fills the planner tab)', async () => {
+      const text = await ask('built'), at = text.match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/), rules = text.match(/(\d+) rows identical, (\d+) different/);
+      if (!at) throw new Error('No build time in cell C2');
+      if (Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) > 2 * DAY) throw new Error(`Last run ${at[0].slice(6)}, more than 2 days ago. Tick B2 in the tab.`);
+      if (rules && +rules[2]) throw new Error(rules[0] + ' from the real upload tabs');
+      return `Last run ${at[0].slice(6)}` + (rules ? `. Rule check: ${rules[0]}` : '');
+    });
+    await part('Who uploads (Automation Control)', async () => {
+      const c = readChoice(await ask('choice'));
+      if (!c) throw new Error('The hidden tab Automation Control cannot be read');
+      return c === NOBODY ? `"${c}": this extension may upload` : `"${c}": the upload button here stays off`;
+    });
+    for (const [name, wrong] of selfTest()) line(name, wrong ? 'Problem' : 'Working', wrong ? 'Wrong answer for: ' + wrong : 'Right answers on a made-up test');
+    await part('Planned tests against V-Tools', async () => {
+      if (!plan) return { skip: 'Needs the planner tab' };
+      const found = await search(plan);
+      jobs = plan.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) }));
+      const n = re => jobs.filter(j => re.test(j.d.act)).length;
+      return `${n(/^Already sch/)} already scheduled, ${n(/^Would/)} to upload, ${n(/^(?!Already sch|Would)/)} need you. Press "TESTING: check tests" for the list.`;
+    });
+    await part('V-Tools upload, up to Confirm changes', async () => {
+      const job = (jobs || []).find(j => j.d.act === 'Already scheduled' && j.p.start > Date.now());
+      if (!job) return { skip: 'Needs one planned test that is already scheduled and has not started' };
+      const same = async () => JSON.stringify((await search([job.p]))[job.p.classId]), before = await same();
+      let bad, ready;
+      try {
+        const rows = await sendToReview(makeCsv([job]), 'SYSTEM_TEST_do_not_confirm.csv');
+        ready = pageButton('.confirm-changes-container', 'Confirm changes');
+        bad = checkReview(rows, [job]).bad.concat(rows.flatMap(r => r.lines).filter(x => !/^syllabus is added|^Warning: Exam Integrity Rules\?/.test(x)));
+      } finally { if (!await leaveReview()) throw new Error('Could not leave the review page. Do not confirm. Refresh the page.'); }
+      if (bad.length) throw new Error('Unexpected on the review page: ' + bad.join('. '));
+      if (!ready) throw new Error('Confirm changes did not appear');
+      if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
+      return `Sent ${job.p.title} (already scheduled) to the review page. Confirm changes appeared and was not pressed. Nothing changed in V-Tools.`;
+    });
+    box.firstChild.replaceWith(el('p', count.Problem ? `${count.Problem} part(s) have a problem, ${count.Working} work.` : `All ${count.Working} tested parts work.` + (count['Not tested'] ? ` ${count['Not tested']} not tested.` : ''), count.Problem ? 'stop' : 'ok'));
+  }
+
+  root.querySelector('#check').onclick = run(check);
+  root.querySelector('#systems').onclick = run(systems);
   document.body.append(host);
 })();
