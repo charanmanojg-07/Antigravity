@@ -56,7 +56,9 @@
     if (!got || got.error) throw new Error(got ? got.error : 'The extension did not answer. Reload this page.');
     return got.csv;
   };
-  const run = f => async () => { box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
+  // After the extension is reloaded or updated, a page that was already open keeps the old copy, which can do nothing any more.
+  const cutOff = () => { if (chrome.runtime?.id) return false; openMenu(false); box.className = host.className = ''; box.replaceChildren(el('p', 'The planner was updated. Refresh this page (F5) to use it.', 'stop')); return true; };
+  const run = f => async () => { if (cutOff()) return; box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
   const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
   const tell = tg; // other messages to the extension, with the same error handling
   // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
@@ -186,7 +188,7 @@
   }
   async function tick() {
     const page = document.querySelector('.bulk-upload-container');
-    if (logo.disabled || !page || page.querySelector('.ant-upload-list-item') || !autoDue(await auto())) return; // busy, or someone is working on the page
+    if (!chrome.runtime?.id || logo.disabled || !page || page.querySelector('.ant-upload-list-item') || !autoDue(await auto())) return; // busy, or someone is working on the page
     await navigator.locks.request('adb-testing-auto', { ifAvailable: true }, async lock => { // two open V-Tools tabs: only one runs
       const a = await auto();
       if (!lock || !autoDue(a)) return;
@@ -394,7 +396,7 @@
   root.querySelector('#auto').onclick = run(automation);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
-  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { centre } = await tell('where'); root.querySelector('#setup small').textContent = centre ? 'Centre: ' + centre : 'Not set up yet. Start here'; const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
+  logo.onclick = async () => { if (cutOff()) return; openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { centre } = await tell('where'); root.querySelector('#setup small').textContent = centre ? 'Centre: ' + centre : 'Not set up yet. Start here'; const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
   root.querySelector('#setup').onclick = run(() => tell('setup page'));
   root.querySelector('#telegram').onclick = run(() => tg({ tg: 'settings' }));
   root.addEventListener('keydown', e => { if (e.key === 'Escape') { openMenu(false); logo.focus(); } });

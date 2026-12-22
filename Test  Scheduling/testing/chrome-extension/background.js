@@ -13,7 +13,7 @@ async function read(what) {
   if (!book) throw new Error('Not set up yet. Click the logo, then Sheets and centre.');
   if (what === 'choice' && !book.control) return '"Who uploads","' + NOBODY + '"'; // a work sheet without the tab Automation Control has no other automation
   const r = await fetch(`https://docs.google.com/spreadsheets/d/${book.work}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab)}&range=${range}`, { credentials: 'include', cache: 'no-store' }).catch(() => null);
-  if (!r || !r.ok || !/csv/.test(r.headers.get('content-type') || '')) throw new Error('Cannot read the work sheet. Open it in this Chrome with your Vedantu account, then try again.');
+  if (!r || !r.ok || !/csv/.test(r.headers.get('content-type') || '')) throw new Error('Cannot read the work sheet. Open it in this Chrome with your Google account, then try again.');
   return r.text();
 }
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {

@@ -40,8 +40,12 @@ Logo > **Sheets and centre** opens the set-up page. A new installation opens it 
 
 The settings stay in that Chrome. As long as nothing is saved there, the owner's laptop uses the owner's own sheet (`MINE` in the local `writer.js`). With saved sheets the Upload Plan is filled again at every start, so nobody else needs the 10:00 / 17:00 runs. The time and result rules (SOP sections 4 and 7) are the same for every centre.
 
-**Sharing it:** nobody has to copy or deploy a script. One second Apps Script project with the same `Code.gs` and `apps-script/shared.appsscript.json` serves all: it runs as the person who uses it, so it opens only what that person may open. Its address goes into `shared-url.txt` (local), then `node make-package.js` makes the zip for the Chrome Web Store. Steps for the people who install it: [INSTALL.md](INSTALL.md).
-**Not done yet:** the shared project is not published (needs the owner's yes, because more people get access), and there is no Chrome Web Store account.
+**Sharing it:** nobody has to copy or deploy a script. One second Apps Script project with the same `Code.gs` and `apps-script/shared.appsscript.json` serves all: it runs as the person who uses it, so it opens only what that person may open. Its address goes into `shared-url.txt` (local), then `node make-package.js` makes two zips in `dist/` (local): the folder with `Install.cmd` to hand to people, and the one for the Chrome Web Store. Steps for the people who install it: [INSTALL.md](INSTALL.md).
+- **Published 22-Dec-2026, 21:32, for everyone with a Google account** (owner's decision). The owner's own script stays "Only myself". After a change to the code, update both: Deploy > Manage deployments > pencil > New version.
+- Google takes the name in the permission window from the moment a project is created. A later rename does not change it, so a new shared project must be made as a Drive copy that already has the right name.
+- Google has not verified the script. People outside vedantu.com see a warning first, and at most 100 of them can allow it. Verification needs a Google Cloud project, a website and a privacy policy.
+- Chrome on Windows installs an extension by itself only from the Chrome Web Store. `Install.cmd` copies the files to the user's folder and opens a page with the three clicks that are left. With a store listing it is one click.
+- **Not done yet:** Chrome Web Store account (owner), and nobody has pressed Allow Google for the shared script yet, so it has not read a sheet yet. The same code was tested in the owner's own script.
 
 ## Approval by Telegram (version 0.11.0)
 - Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.

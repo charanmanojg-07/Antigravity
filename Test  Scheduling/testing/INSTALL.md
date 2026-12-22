@@ -2,14 +2,20 @@
 
 For anyone who schedules tests in V-Tools. It takes about five minutes, once.
 
-**You need:** Google Chrome, your Vedantu Google account, a V-Tools login, and the link of the sheet with your test details.
+**You need:** Google Chrome, a Google account that can open your test sheet, a V-Tools login, and the link of the sheet with your test details.
 
 ## 1. Install
-Open the install link and press **Add to Chrome**. The page **Sheets and centre** opens by itself.
+1. Right-click the zip file and choose **Extract All**.
+2. Open the folder and double-click **Install**. If Windows warns, choose **More info**, then **Run anyway**.
+3. A page opens in Chrome with the last steps: open `chrome://extensions`, switch on **Developer mode**, press **Load unpacked** and paste the folder shown there.
+
+The page **Sheets and centre** then opens by itself.
+Chrome does not let a folder add an extension without these clicks. When the planner is in the Chrome Web Store, this becomes one click: **Add to Chrome**.
 
 ## 2. Test sheet
 Paste the link of the sheet with the test details and press **Connect**.
-The first time, press **Allow Google**, choose your Vedantu account, press Allow, come back and press **Connect** again.
+The first time, press **Allow Google**, choose the account that can open your test sheet, press Allow, come back and press **Connect** again.
+With an account outside vedantu.com, Google first warns that it has not checked the app.
 The planner only reads this sheet. It finds the columns by their headings, wherever they are.
 
 ## 3. Your centre
