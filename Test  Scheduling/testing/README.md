@@ -5,10 +5,19 @@ A trial, started 22-Dec-2026. It does not replace anything yet, and it cannot up
 | Part | What it does | Laptop needed |
 |---|---|---|
 | `apps-script/Testing_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `TESTING - Upload Plan` of the same sheet | No |
-| `chrome-extension/` | Adds the button **TESTING: check tests** to the V-Tools bulk scheduling page. Compares the plan with the live listings and shows what it would do | Yes, Chrome signed in to Vedantu |
-| `tests/run.js` | 16 checks with tests scheduled in December 2026: `node tests/run.js` | - |
+| `chrome-extension/` | Adds the button **TESTING: check tests** to the V-Tools bulk scheduling page. Checks V-Tools first, then makes the CSV, then cross-checks it (see below) | Yes, Chrome signed in to Vedantu |
+| `tests/run.js` | 33 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
 The Apps Script project is called **TESTING - Adilabad Test Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
+
+## What the button does, in the owner's order (22-Dec-2026)
+1. **Check V-Tools first.** Searches every planned class, 8 days either side, linked and not linked. Shows each Listing ID with linked Yes/No and cancelled Yes/No, and decides with the table in SOP section 2.
+2. **Make the CSV.** Only exams 1-2 days ahead that still need it. A live listing (cancelled = No) puts its Listing ID in column A with the corrected values. A cancelled or missing listing leaves column A blank. Tests already right are left out.
+3. **Cross-check.** Reads the finished CSV back, searches V-Tools again and compares every row. The download link appears only when nothing differs.
+
+It stops and asks for: two live listings, a similar name it cannot be sure of, or an exam that has started. It does not make cancel rows (`Y`) yet.
+
+After new code: press the reload arrow on the extension card in `chrome://extensions`, then refresh V-Tools.
 
 ## What it will not do
 - Upload, confirm or cancel anything in V-Tools. The extension only uses the search behind the page's own Search button.
@@ -28,4 +37,5 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 
 ## Results so far
 - 22-Dec-2026, first run in the planner sheet: 8 of 8 rows identical to the real upload tabs (exams of 21 and 24 December). Tick-box and daily runs are set.
-- The extension's decisions were right for the 24 December tests when run on the live V-Tools page. It has not been loaded in Chrome yet.
+- The extension's decisions were right for the 24 December tests when run on the live V-Tools page. 
+- Version 0.2.0 (check, CSV, cross-check) ran on the live V-Tools page with real and stand-in rows. Its CSV is byte for byte the same as the file V-Tools accepted on 22-Dec-2026.
