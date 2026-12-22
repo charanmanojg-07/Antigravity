@@ -70,8 +70,8 @@ function decide(p, listings, plan = [], now = Date.now()) {
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
 }
 
-// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead.
-const SOON = [1, 2], NEXT4 = [0, 4];
+// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead, the automatic run up to 3.
+const SOON = [1, 2], NEXT4 = [0, 4], NEXT3 = [0, 3];
 const inWindow = (p, now = Date.now(), days = SOON) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= days[0] && d <= days[1]; };
 const toUpload = (p, d, now, days) => /^Would/.test(d.act) && inWindow(p, now, days);
 
@@ -126,6 +126,12 @@ function checkReview(rows, jobs) {
   return { bad, look };
 }
 
+// Automatic run: once a day between 18:00 and 19:00 India time, on the chosen weekdays (1 = Monday to 6 = Saturday, never Sunday).
+function autoDue(a, now = Date.now()) {
+  const t = new Date(now + 198e5), d = t.getUTCDay();
+  return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && t.getUTCHours() === 18;
+}
+
 // The testing has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
 const NOBODY = 'Cloud only (no upload)';
 // 'Automation Control'!A1:B3. Google quietly returns another tab when this one is missing, so the question in A3 must be there.
@@ -134,4 +140,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, NEXT3, autoDue, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

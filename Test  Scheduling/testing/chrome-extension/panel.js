@@ -14,12 +14,12 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-    .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days input{display:block;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
+    .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select{display:block;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} #logo:disabled{opacity:1}
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>Choose the days. It does all the steps and asks before confirming</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -134,39 +134,58 @@
     box.replaceChildren(...out, listTable(jobs));
   }
 
-  // "Test schedule": asks from which day to which day (the next 4 days at most), then does every step for those exams (owner, 22-Dec-2026).
-  async function chooseDays() {
-    const day = n => keyOf(Date.now() + n * DAY), first = day(NEXT4[0]), last = day(NEXT4[1]), say = el('p', '', 'stop'), start = el('button', 'Start');
-    const field = (text, value) => { const l = el('label', text), i = el('input'); Object.assign(i, { type: 'date', min: first, max: last, value }); l.append(i); return [l, i]; };
-    const [fromLabel, from] = field('From', first), [toLabel, to] = field('To', last), row = el('div', '', 'days');
-    start.onclick = () => {
-      const a = from.value, b = to.value;
-      if (!a || !b || a > b || a < first || b > last) { say.textContent = `Choose days from ${dmy(first)} to ${dmy(last)}, with From not after To.`; return; }
-      run(() => schedule([a, b].map(d => (Date.parse(d) - Date.parse(keyOf(Date.now()))) / DAY), a === b ? dmy(a) : `${dmy(a)} to ${dmy(b)}`))();
-    };
-    row.append(fromLabel, toLabel, start);
+  // Automation (owner, 22-Dec-2026): on the chosen weekdays at 18:00, when this page is open, it does the same as "Test schedule" for the next 3 days.
+  const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const auto = async () => (await chrome.storage.local.get('auto')).auto || { on: false, from: 1, to: 6 };
+  const autoText = a => a.on ? `On: ${a.from === a.to ? '' : WEEK[a.from - 1] + ' to '}${WEEK[a.to - 1]}, 6 PM` : 'Off';
+  async function automation() {
+    const a = await auto(), say = el('p'), row = el('div', '', 'days');
+    const pick = (text, value) => { const l = el('label', text), x = el('select'); WEEK.forEach((w, i) => x.append(new Option(w, i + 1))); x.value = value; l.append(x); row.append(l); return x; };
+    const from = pick('From', a.from), to = pick('To', a.to);
+    const set = (text, on, cls) => { const b = el('button', text, cls); b.onclick = async () => {
+      const next = { ...await auto(), on, from: Number(from.value), to: Number(to.value) }, wrong = on && next.from > next.to;
+      if (!wrong) await chrome.storage.local.set({ auto: next });
+      say.className = wrong ? 'stop' : 'ok';
+      say.textContent = wrong ? 'From must not be after To.' : 'Saved. Automation is ' + autoText(next).replace(/^O/, 'o') + '.';
+    }; row.append(b); };
+    set('Turn on', true); set('Turn off', false, 'plain');
+    say.textContent = 'Now: ' + autoText(a);
     box.className = 'live';
-    box.replaceChildren(el('p', 'Which exam days shall I schedule?', 'do'), row, say, el('p', 'I check every test, show you a report, and ask before confirming.'));
+    box.replaceChildren(el('p', 'On which days shall it run?', 'do'), row, say,
+      el('p', 'Every week on these days at 6 PM it checks the exams of the next 3 days, uploads what is ready and stops at Confirm changes for your approval. This V-Tools page must be open and signed in.'));
   }
+  async function tick() {
+    const page = document.querySelector('.bulk-upload-container');
+    if (logo.disabled || !page || page.querySelector('.ant-upload-list-item') || !autoDue(await auto())) return; // busy, or someone is working on the page
+    await navigator.locks.request('adb-testing-auto', { ifAvailable: true }, async lock => { // two open V-Tools tabs: only one runs
+      const a = await auto();
+      if (!lock || !autoDue(a)) return;
+      await chrome.storage.local.set({ auto: { ...a, last: keyOf(Date.now()) } });
+      run(() => schedule(NEXT3, `Automatic run of ${dmy(keyOf(Date.now()))}: exams of the next 3 days`))();
+    });
+  }
+  setInterval(() => tick().catch(() => {}), 30000);
 
+  // "Test schedule": one press does every step for the exams of the next 4 days (owner, 22-Dec-2026). The automatic run uses it too.
   // It still asks for approval at Confirm changes.
-  async function schedule(days, name) {
+  async function schedule(days, title) {
+    const top = el('p', title, 'do');
     const steps = el('ol'), add = text => { const li = el('li', text, 'now'); steps.append(li); return (cls, more) => { li.className = cls; li.textContent = text + ': ' + more; }; };
     box.className = 'live';
-    box.replaceChildren(el('p', `Scheduling the tests of ${name}`, 'do'), steps);
+    box.replaceChildren(top, steps);
     try {
       let done = add('Read the sheet');
       const old = await oldPlan(), choice = readChoice(await ask('choice'));
       if (old) throw new Error(old + 'press Test schedule again.');
       if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
       const { jobs: all, todo, csv, bad } = await prepare(days), jobs = all.filter(j => inWindow(j.p, Date.now(), days));
-      done('ok', jobs.length + ` test(s), ${name}`);
+      done('ok', jobs.length + ' test(s) on these days');
       const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
       add('Check V-Tools')('ok', `${ready.length} already scheduled, ${todo.length} to upload` + (other.length ? `, ${other.length} need(s) you` : ''));
-      const keep = [steps, report(jobs)];
+      const keep = [top, steps, report(jobs)];
       box.className = '';
       box.replaceChildren(...keep);
-      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.', 'ok'));
+      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [top, steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.', 'ok'));
       done = add('Make the CSV and compare it with the sheet and V-Tools');
       if (bad.length) throw new Error('Cross-check failed, so nothing was uploaded. ' + bad.join('. '));
       done('ok', `${todo.length} row(s) from this report, all correct`);
@@ -312,10 +331,11 @@
   }
 
   root.querySelector('#check').onclick = run(check);
-  root.querySelector('#schedule').onclick = run(chooseDays);
+  root.querySelector('#schedule').onclick = run(() => schedule(NEXT4, 'Exams of the next 4 days'));
+  root.querySelector('#auto').onclick = run(automation);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
-  logo.onclick = () => openMenu(menu.hidden);
+  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); };
   root.addEventListener('keydown', e => { if (e.key === 'Escape') { openMenu(false); logo.focus(); } });
   document.body.append(host);
 })();

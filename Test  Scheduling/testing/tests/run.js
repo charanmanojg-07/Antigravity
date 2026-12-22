@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, NEXT4, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, NEXT4, autoDue, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -55,6 +55,17 @@ t('linked listing plus a leftover empty one -> duplicate', () => assert.equal(ac
 t('the same test name planned on two dates is not a duplicate', () => { const p = planOf(full(), full({ test: T2, start: '08/01/2027 09:00:00', result: '11/01/2027 20:00:00' }));
   assert.equal(decide(p[0], [live(), live({ id: 'x2', testId: T2, testStartTime: ist('08/01/2027 09:00:00') })], p, NOW).act, 'Already scheduled'); });
 t('a started exam is never changed', () => assert.equal(decide(planOf(full())[0], [live({ resultDateTime: 1 })], [], ist('04/01/2027 09:30:00')).act, 'Already started: ask you'));
+t('a test without a Test ID is left out, the other tests of that day still go up', () => {
+  const p = planOf(full(), full({ title: 'RT-12', test: '', id: 'e'.repeat(24), status: 'Needs fixing' })), d = p.map(x => decide(x, [], p, NOW));
+  assert.deepEqual(d.map(x => x.act), ['Would add a new listing', 'Fix the planner first']);
+  assert.deepEqual(crossCheck(makeCsv([{ p: p[0], d: d[0] }]), p, {}, NOW), []); });
+t('the automatic run: chosen weekdays only, 18:00 to 19:00, once a day, never Sunday', () => {
+  const a = { on: true, from: 1, to: 2 }, at = (s, x = a) => autoDue(x, ist(s)); // 21-Dec-2026 is a Monday
+  assert.deepEqual(['21/12/2026 17:59:59', '21/12/2026 18:00:00', '22/12/2026 18:59:00', '22/12/2026 19:00:00', '23/12/2026 18:10:00'].map(s => at(s)), [false, true, true, false, false]);
+  assert.equal(at('27/12/2026 18:10:00', { on: true, from: 0, to: 7 }), false);
+  assert.equal(at('21/12/2026 18:10:00', { ...a, last: '2026-12-21' }), false);
+  assert.equal(at('21/12/2026 18:10:00', { ...a, on: false }), false);
+  assert.equal(at('21/12/2026 18:10:00', null), false); });
 t('only exams 1-2 days ahead go into the CSV', () => { const [p] = planOf(full()); const at = d => inWindow(p, ist(d + ' 10:00:00')); assert.deepEqual([at('01/01/2027'), at('02/01/2027'), at('03/01/2027'), at('04/01/2027')], [false, true, true, false]); });
 t('Test schedule takes exams from today up to 4 days ahead, and the cross-check agrees', () => {
   const [p] = planOf(full()), at = d => inWindow(p, ist(d + ' 07:00:00'), NEXT4);
