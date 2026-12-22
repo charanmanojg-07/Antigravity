@@ -63,13 +63,13 @@
 1. On **Test Scheduling Bulk** (`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`), scroll down below **Bulk Upload Test Details** to **`Download the test details`**.
 2. Fill in the search filters:
    - **`Classroom ID`:** Paste the exact Classroom ID (e.g., `68ad51fbc4ea38216bf7ebe9`).
-   - **`Date range` (`From` / `To`):** Set `From` = **1 day before** the exam date and `To` = **1 day after** the exam date (e.g., for `21-Dec-2026`, select `2026-12-20` to `2026-12-22`).
+   - **`Date range` (`From` / `To`):** Set `From` = **7 days before** the exam date and `To` = **7 days after** it (e.g., for `21-Dec-2026`, select `2026-12-14` to `2026-12-28`), so a listing saved on another date is not missed.
    - **`Test Linked`:**
      - **`Yes`:** Shows tests already linked/scheduled in Vedantu (use to verify what is already done).
      - **`No`:** Shows pre-created unlinked listings (e.g., `TL-RT-10-JEE-Mains`, `TL-RT-10-Advance-TS`) that already have a **`Listing ID`** in Vedantu's system.
 3. Click **`Search`** (or **`Download`**).
 4. **Build the EXPECTED row first** for every test in the window, from `Test DUMP 2026` using the v4.5 logic (Section 7) plus Adilabad Rules A–D (Section 4): `Test Id` (24-hex), `Test Start Date Time` (exam date + start time after Rules A/B/D), `Joining Grace Time(mins)*` (180 standard / 30 for UT·QT·HY·PF), `Result Date Time`.
-5. **Pair each V-Tools listing with our test:** match by `Test ID` first; if no Test ID match, by `Test Title`. A listing that matches none of our tests is **never touched**. If one test has several listings, use the active one (`Test Cancelled? = No`).
+5. **Pair each V-Tools listing with our test:** match by `Test ID` first; if no Test ID match, by `Test Title`. A listing that matches none of our tests is **never touched**. If one test has several listings, use the active one (`Test Cancelled? = No`); if several are active, follow step 7.
 6. **Inspect ALL columns in `Test Details` — `Test Cancelled?`, `Test Linked`, `Test ID`, start date/time, grace, result date/time — and decide with this table (MANDATORY):**
 
    | What V-Tools shows for the test | Action |
@@ -79,8 +79,20 @@
    | `Test Cancelled? = No`, `Test Linked = Yes`, and **date, start time, result time, grace and Test ID ALL match the expected row** | **Already scheduled** — do NOT upload; `Scheduled? = Yes`; record the Listing ID in `Test Log` and Column A of the `VLC_Classroom_*` tab (if one exists); Remark: `Already scheduled correctly (verified <date time>)` |
    | `Test Cancelled? = No`, `Test Linked = Yes`, but **ANY of date / start time / result time / grace / Test ID is wrong** | **Reschedule on the SAME listing** — put that **Listing ID in Column A** with the corrected expected values, upload & confirm; Remark: `Rescheduled on Listing <id>: <field> <old> → <new>` |
    | `Test Cancelled? = No`, `Test Linked = No` (pre-created listing) | Put that **Listing ID in Column A** with the expected values, upload & confirm |
+   | **More than one live listing** (`Test Cancelled? = No`) for one planner test | **Duplicate** - keep one, cancel the extra (steps 7 and 8) |
 
    - **Reschedule safety:** on `Confirmation - Review Changes`, the change log must show the existing listing being **updated** (not a new test added) and only the expected fields changing. If it shows anything else, do **not** confirm — log it and notify the user.
+7. **Duplicate check - one planner test = ONE live listing (owner, 22-Dec-2026). Run it BEFORE every upload and AGAIN after it:**
+   - Search each class with `Test Linked = Show All` and a **7 days before to 7 days after** range. Pre-created listings can sit on another date: Manthan `RT-11` is 28-Dec in the planner but 26-Dec in V-Tools; a 1-day search misses it and a second listing gets created.
+   - Match by class + `Test ID`, then class + test code in the title. `RT-11` and `RT-11(A)` are different tests, and so are two different tests on one day (e.g. `Eklavya-JEE-Rev-*` + `EAPCET-Part Test-*`). The same test planned on several dates (e.g. `PF-01`) is one listing per planner date.
+   - **Before upload:** if a live listing exists for the test, linked or not and on any date in the range, put its Listing ID in Column A. Never leave Column A blank for it.
+   - **If two or more are live:** keep the one whose Test ID, date and time match the expected row (if equal, the one in `Test Log`). Cancel each extra with step 8.
+   - **Do not cancel, ask the owner,** if the test has already started, both listings hold different Test IDs, or it is unclear which one is right.
+8. **How to cancel a session (taught by the owner, 22-Dec-2026):**
+   - Make a row with exactly the same `Listing ID`, `Classroom Ids*`, `Test Id` and all other values as the listing shows in V-Tools. Change only **`Test Cancelled?` to `Y`**. V-Tools accepts only the letter `Y`; `Yes` is silently ignored.
+   - Upload that CSV and confirm. Only that Listing ID, for that classroom and test, is cancelled.
+   - **Safety:** the review page must show only the listing(s) being cancelled. Search again: cancelled one = `Test Cancelled? = Yes`; a kept one = `No` + `Linked = Yes`. Record the cancelled Listing ID in `Test Log` remarks and in the report.
+   - Automations use this only for a confirmed duplicate (step 7). Any other cancellation needs the owner to ask for it.
 
 ---
 
@@ -91,7 +103,7 @@
   `Logged Date` | `Exam Date` | `Classroom ID` | `Classroom Name` | `Test Name` | `Test ID` | `Listing ID` | `Scheduled?` | `Remarks / Status`
 - **Rules:**
   1. Always cross-verify **`Test DUMP 2026`** + **`Test Log`** together before deciding what needs scheduling vs what is already done.
-  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±1 day` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No` AND date, start time, result time, grace and Test ID all match the expected row** (Section 2 decision table). If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing! If it is live but any timing/date/Test ID is wrong, reschedule on the same Listing ID (Column A filled).
+  2. **Mandatory V-Tools Double Verification before marking `Scheduled? = Yes`:** Having a placeholder `Listing ID` in `Test DUMP 2026` alone does NOT prove scheduling is done (`RT-10`/`RT-10(A)` had placeholder IDs while `Not Scheduled`). Always check **Test Scheduling Bulk → Download the test details** (`Classroom ID` + `Date range ±7 days` + `Test Linked = Yes/No`) and inspect **all columns including `Test Cancelled?`** — ONLY mark **`Scheduled? = Yes`** in **`Test Log`** when **`Test Linked = Yes` AND `Test Cancelled? = No` AND date, start time, result time, grace and Test ID all match the expected row** (Section 2 decision table). If `Test Cancelled? = Yes`, do NOT reuse that `Listing ID` — leave Column A (`Listing ID`) **blank** and schedule it as a new listing! If it is live but any timing/date/Test ID is wrong, reschedule on the same Listing ID (Column A filled).
   3. Update `Test Log` on every check/schedule run with `Yes`/`No` and the exact reason in `Remarks / Status` whenever scheduling is not done.
   4. **30-Day Rolling Retention (Full Storage Cleanup — Day 31 drops Day 1):** On every run (when analyzing `Test DUMP 2026` and `Test Log`), keep **only the past 30 days** and automatically delete anything older than 30 days so storage stays clean and space is reused:
      - **`Test Log` rows:** Delete any row whose `Exam Date` (or `Logged Date`) is `> 30` days old.
@@ -127,7 +139,7 @@
    - Upload on **Test Scheduling Bulk** (`https://tools.vedantu.com/tools/classroom-bulk-test-scheduling`) → review **2. Validate Upload (`Confirmation - Review Changes`)** → click **Confirm changes** until `"Changes confirmed successfully!"` appears.
 
 4. **Post-Upload Verification & Write-Back (MANDATORY, automatic — no approval needed):**
-   1. Re-run **Download the test details** (`Classroom ID`, `±1 day`, `Test Linked = Yes`) and confirm for every uploaded test: `Test Linked = Yes`, `Test Cancelled? = No`, and start date/time, grace, result date/time and Test ID equal the expected row.
+   1. Re-run **Download the test details** (`Classroom ID`, `±7 days`, `Test Linked = Show All`), repeat the Section 2 step 7 duplicate check, and confirm for every uploaded test: `Test Linked = Yes`, `Test Cancelled? = No`, and start date/time, grace, result date/time and Test ID equal the expected row.
    2. **Write the final `Listing ID` into Column A (`Listing ID`) of the generated `VLC_Classroom_*` tab** (the row for that test) via `gsheets mutate batch` (`value_input: "RAW"`), and read it back.
    3. **Update `Test Log`**: `Listing ID`, `Scheduled? = Yes`, and `Remarks / Status` = `Scheduled (new listing)` / `Rescheduled on Listing <id>: <what changed>` / `Already scheduled correctly`. If verification fails, `Scheduled? = No` with the exact reason.
    4. **Re-export the local CSV** from the tab (`gsheets readonly export ... --sheet "<tab>"` → `D:\Vedantu work flow\Test  Scheduling\<tab>.csv`) so the local copy also carries the Listing IDs.
@@ -205,7 +217,7 @@ The job must finish from whichever runner / signed-in browser is available. All 
 - **The cloud never uploads.** V-Tools needs a browser signed in with `Continue with Google`; the cloud has none. It leaves column A blank and never sets `Scheduled? = Yes`.
 - **Reuse, never duplicate, the tab:** if a `VLC_Classroom_*` tab already holds the test (same Classroom ID + Test ID), use it. Create a tab only when none does.
 - **Upload lock (laptop runners):** just before touching V-Tools read `D:\Vedantu work flow\Test  Scheduling\logs\scheduling_lock.txt`. If it exists and its time is less than 60 minutes old, another runner is working: stop without uploading. Otherwise write `<runner> | <yyyy-MM-dd HH:mm:ss>` into it and read it back; continue only if it still names you. Delete it when the run ends, also after a failure. Older than 60 minutes = stale, take it over.
-- **Final duplicate check:** right before `Upload`, re-read `Test Log` and search V-Tools (`Test Linked = Show All`, exam date +/-1 day). Upload only rows that still need it under the Section 2 table. If a confirm click shows no success message, search V-Tools before clicking again.
+- **Final duplicate check:** right before `Upload`, re-read `Test Log` and search V-Tools (`Test Linked = Show All`, exam date +/-7 days). Upload only rows that still need it under the Section 2 table, and apply Section 2 step 7 before and after the upload. If a confirm click shows no success message, search V-Tools before clicking again.
 - **`Exam Integrity Rules?`** (new V-Tools setting, first seen 22-Dec-2026): V-Tools stores every ranked test (start time + joining grace time set) as `STANDARD` (anti-cheat on), whether the column is blank or `OFF`. Tried for the 24-Dec listings on the owner's request: the review page said `is OFF, but this is a ranked test ... will be stored as STANDARD`, so it was not confirmed. Leave the column out; the warning is expected and does not block an upload. Never remove the start or grace time to get around it. Only Vedantu's V-Tools team can change this rule.
 - **CSV format:** Do not quote every CSV cell (PowerShell `Export-Csv` / `ConvertTo-Csv` does): V-Tools silently failed to send such a file. Use the `gsheets readonly export` file as it is.
 
