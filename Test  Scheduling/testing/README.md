@@ -25,11 +25,12 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 - A test without a Test ID is left out and named in the report; the other tests of that day still go up. A rule to hold the whole day was asked for and withdrawn the same evening (a test may be postponed at the last moment).
 - Both stop when the plan is older than 2 days or when another uploader is chosen. Neither uses Claude's cloud tasks or Antigravity.
 
-## Listing IDs into the sheet (version 0.12.0, owner, 22-Dec-2026) - built, not switched on yet
+## Listing IDs into the sheet (version 0.12.0, owner, 22-Dec-2026) - switched on 22-Dec-2026, 21:03
 - After the upload the extension searches V-Tools again by Classroom ID. Only a test that is live, linked, not cancelled and equal to the planner is written.
 - The Listing ID goes into column A of the `VLC_Classroom_*` tab (the tab that has the test, or a new one with the layout of the newest tab) and into `Test Log` with `Scheduled? = Yes`. Then the upload plan is rebuilt, so the ID shows there too. Every write is read back. An entry that is already right is left alone.
 - Test schedule also does this for tests that are live in V-Tools but missing from the Test Log.
-- The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address goes into `WRITER` in `background.js`. While that is empty, the panel says that the IDs are not in the sheet yet.
+- The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address is in `chrome-extension/writer.js` (`self.WRITER_URL = '...'`), which stays on the owner's laptop and is not in this repository. Without that file the panel says that the IDs are not in the sheet yet. After a change to the script: Deploy > Manage deployments > pencil > New version, so the address stays the same.
+- **Test sample** also asks the script whether writing works, without writing anything.
 
 ## Approval by Telegram (version 0.11.0)
 - Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.
@@ -63,7 +64,8 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The owner says yes.
 
 ## Results so far
-- 22-Dec-2026, versions 0.11.0 and 0.12.0 on the V-Tools page with Confirm locked, Telegram and the sheet imitated: Approve pressed Confirm once, the new listing (imitated) was found again and its ID handed over for writing; Reject and a refused file went back to the first page. The writing itself ran only on an imitated sheet. Not tried yet: the real bot, writing into the real sheet, a real upload.
+- 22-Dec-2026, 21:03, writing: the published script accepted the 4 live tests of 24 December and left the sheet as it was, refused a test that is not in the plan, and refused a used key. On a temporary copy of the planner sheet it made the new tab for 28 December with the right layout, notes and values, and 4 new Test Log rows (copy deleted afterwards). Not tried yet: the call from the owner's own Chrome (Test sample shows it) and a real upload.
+- 22-Dec-2026, versions 0.11.0 and 0.12.0 on the V-Tools page with Confirm locked, Telegram and the sheet imitated: Approve pressed Confirm once, the new listing (imitated) was found again and its ID handed over for writing; Reject and a refused file went back to the first page. The writing itself ran only on an imitated sheet. Not tried yet: the real bot, a real upload.
 - 22-Dec-2026, version 0.10.0 on the V-Tools page with Confirm locked: Test schedule showed the report and reached the approval with 1 and 2 stand-in rows; No changed nothing; Yes pressed Confirm once (blocked by the lock) and then warned that the tests were not there. It stopped for another uploader, an old plan and a time changed before the approval. The automatic run, with the clock moved to 18:05, started once, waited for approval and did not start again.
 - 22-Dec-2026, first run in the planner sheet: 8 of 8 rows identical to the real upload tabs (exams of 21 and 24 December). Tick-box and daily runs are set.
 - The extension's decisions were right for the 24 December tests when run on the live V-Tools page. 
