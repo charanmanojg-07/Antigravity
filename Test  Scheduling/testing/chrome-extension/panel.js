@@ -182,7 +182,7 @@
     box.replaceChildren(...out, listTable(jobs));
   }
 
-  // Automation (owner, 22-Dec-2026): on the chosen weekdays at the chosen time, when this page is open, it does the same as "Test schedule" for the next 1-4 days, as chosen.
+  // Automation (owner, 22-Dec-2026): on the chosen weekdays at the chosen time, when this page is open, it does the same as "Test schedule" for the next 1-5 days, as chosen.
   const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const auto = async () => (await chrome.storage.local.get('auto')).auto || { on: false, from: 1, to: 6 }, plural = n => n + (n === 1 ? ' day' : ' days');
   const autoText = a => a.on ? `On: ${a.from === a.to ? '' : WEEK[a.from - 1] + ' to '}${WEEK[a.to - 1]}, ${clock(autoAt(a))}, next ${plural(autoDays(a)[1])}` : 'Off';
@@ -190,7 +190,7 @@
     const a = await auto(), say = el('p'), row = el('div', '', 'days');
     const field = (text, x, value) => { const l = el('label', text); x.value = value; l.append(x); row.append(l); return x; };
     const pick = (text, value, names = WEEK) => { const x = el('select'); names.forEach((w, i) => x.append(new Option(w, i + 1))); return field(text, x, value); };
-    const from = pick('From', a.from), to = pick('To', a.to), at = el('input'), days = pick('Exams of the next', autoDays(a)[1], [1, 2, 3, 4].map(plural));
+    const from = pick('From', a.from), to = pick('To', a.to), at = el('input'), days = pick('Exams of the next', autoDays(a)[1], [1, 2, 3, 4, 5].map(plural));
     at.type = 'time';
     field('Time', at, autoAt(a));
     row.insertBefore(at.parentNode, days.parentNode);
@@ -241,6 +241,12 @@
       const old = await oldPlan(), choice = readChoice(await ask('choice'));
       if (old) throw new Error(old + 'press Test schedule again.');
       if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
+      if (!readPlan(await ask('plan')).some(p => inWindow(p, Date.now(), days))) { // no exam: V-Tools is not even asked (owner, 22-Dec-2026)
+        const text = `No examination in the next ${plural(days[1])}. I only read the planner and changed nothing.`;
+        done('ok', 'no exams');
+        box.append(el('p', text, 'ok'));
+        return title + '\n\n' + text;
+      }
       const { jobs: all, todo, csv, bad } = await prepare(days), jobs = all.filter(j => inWindow(j.p, Date.now(), days));
       done('ok', jobs.length + ' test(s) on these days');
       const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
@@ -253,8 +259,8 @@
       if (lost.length) { done = add('Write missing Listing IDs'); wrote = await writeIds(lost); done(wrote.cls, wrote.text); }
       const skipped = other.map(({ p, d }) => `Not uploaded: ${p.title}, ${p.cls}, ${show(p.start)}. ${d.act}. ${d.why}`);
       if (!todo.length) {
-        const text = other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.';
-        box.replaceChildren(...(jobs.length ? keep : [top, steps]), el('p', text, 'ok'));
+        const text = other.length ? 'Nothing else to upload.' : 'Nothing to upload. Every test of these days is already scheduled.';
+        box.replaceChildren(...keep, el('p', text, 'ok'));
         return [title, ...skipped, ...(wrote ? [wrote.text] : []), text].join('\n\n');
       }
       done = add('Make the CSV and compare it with the sheet and V-Tools');

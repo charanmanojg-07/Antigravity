@@ -131,8 +131,8 @@ const autoAt = a => /^([01]\d|2[0-3]):[0-5]\d$/.test(a?.at) ? a.at : '18:00';
 // Minutes since today's chosen time, below 0 before it
 const autoLate = (a, now = Date.now()) => { const t = new Date(now + 198e5), [h, m] = autoAt(a).split(':'); return t.getUTCHours() * 60 + t.getUTCMinutes() - h * 60 - m; };
 const clock = at => { const [h, m] = at.split(':'); return (h % 12 || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); };
-// Exams from today up to 1-4 days ahead, 3 if nothing is chosen
-const autoDays = a => [0, [1, 2, 3, 4].includes(a?.days) ? a.days : 3];
+// Exams from today up to 1-5 days ahead, 3 if nothing is chosen
+const autoDays = a => [0, [1, 2, 3, 4, 5].includes(a?.days) ? a.days : 3];
 function autoDue(a, now = Date.now()) {
   const d = new Date(now + 198e5).getUTCDay(), late = autoLate(a, now);
   return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && late >= 0 && late < 60;

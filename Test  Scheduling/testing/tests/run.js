@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, toUpload, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -79,7 +79,7 @@ t('the automatic run at a chosen time, for the chosen number of days', () => {
   assert.deepEqual(['21/12/2026 23:45:00', '22/12/2026 00:05:00'].map(s => at('23:30', s)), [true, false]);
   assert.equal(at('99:99', '21/12/2026 18:00:00'), true);
   assert.deepEqual([autoAt(null), autoAt({ at: '07:05' }), clock('00:05'), clock('12:00'), clock('18:00')], ['18:00', '07:05', '12:05 AM', '12:00 PM', '6:00 PM']);
-  assert.deepEqual([autoDays(null), autoDays({ days: 2 }), autoDays({ days: 9 })], [[0, 3], [0, 2], [0, 3]]); });
+  assert.deepEqual([autoDays(null), autoDays({ days: 2 }), autoDays({ days: 5 }), autoDays({ days: 9 })], [[0, 3], [0, 2], [0, 5], [0, 3]]); });
 t('the automatic run: chosen weekdays only, 18:00 to 19:00, once a day, never Sunday', () => {
   const a = { on: true, from: 1, to: 2 }, at = (s, x = a) => autoDue(x, ist(s)); // 21-Dec-2026 is a Monday
   assert.deepEqual(['21/12/2026 17:59:59', '21/12/2026 18:00:00', '22/12/2026 18:59:00', '22/12/2026 19:00:00', '23/12/2026 18:10:00'].map(s => at(s)), [false, true, true, false, false]);
@@ -95,6 +95,18 @@ t('Test schedule takes exams from today up to 4 days ahead, and the cross-check 
   assert.deepEqual(crossCheck(csv, [p], {}, now, NEXT4), []);
   assert.match(crossCheck(csv, [p], {}, now)[0], /V-Tools now says/); });
 
+t('four tests, two without a Test ID: tried again every day until all are scheduled, then only the next exam', () => { // owner's example, 22-Dec-2026
+  const ids = [A, D, N, 'c'.repeat(24)], hex = i => String(i + 1).repeat(24), vtools = {};
+  const mk = (classId, i, start, ready) => plan({ classId, start: ist(start), date: start.slice(6, 10) + '-' + start.slice(3, 5) + '-' + start.slice(0, 2), testId: ready ? hex(i) : '', status: ready ? 'Ready' : 'Needs fixing', notes: 'no Test ID', title: 'RT-1' + i });
+  const day = (now, plans) => { const todo = plans.filter(p => toUpload(p, decide(p, vtools[p.classId] || [], plans, ist(now)), ist(now), autoDays({ days: 3 })));
+    todo.forEach(p => (vtools[p.classId] ??= []).push(live({ id: 'id' + p.title, testTitle: p.title, testId: p.testId, testStartTime: p.start, joiningGraceTime: p.start + p.grace * 6e4, resultDateTime: p.result }))); return todo.map(p => p.title); };
+  const first = ready => ids.map((c, i) => mk(c, i, '07/01/2027 09:00:00', ready || i < 2)), next = ids.map((c, i) => mk(c, i + 4, '11/01/2027 09:00:00', true));
+  assert.deepEqual(day('01/01/2027 11:00:00', first(false)), []); // more than 3 days away
+  assert.deepEqual(day('04/01/2027 11:00:00', first(false)), ['RT-10', 'RT-11']);
+  assert.deepEqual(day('05/01/2027 11:00:00', first(false)), []); // still no Test ID: nothing twice
+  assert.deepEqual(day('06/01/2027 11:00:00', first(true)), ['RT-12', 'RT-13']);
+  assert.deepEqual(day('07/01/2027 08:00:00', first(true)), []);
+  assert.deepEqual(day('08/01/2027 11:00:00', [...first(true), ...next]), ['RT-14', 'RT-15', 'RT-16', 'RT-17']); });
 const plan2 = planOf(full(), full({ id: A, title: 'CT-15', test: T2 })), v = { [D]: [live({ ...empty, id: ID })], [A]: [] };
 const csvOf = () => makeCsv(plan2.map(p => ({ p, d: decide(p, v[p.classId], plan2, NOW) })));
 t('CSV: existing Listing ID in column A, blank for a new one', () => { const r = parseCsv(csvOf()); assert.deepEqual([r.length, r[2][0], r[3][0], r[2].length, r[2][9]], [4, ID, '', 15, 'A, "b"; \nC; \nD']); assert.doesNotMatch(csvOf(), /^"/); });
@@ -130,13 +142,13 @@ t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"'
 
 // Listing IDs into the sheet, on an imitated spreadsheet
 function fakeBook(tabs) {
-  const make = (name, v) => { const sh = { name, v, notes: {}, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
+  const make = (name, v) => { const sh = { name, v, notes: {}, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
     copyTo: b => { const c = make('Copy of ' + sh.name, v.map(r => r.slice())); b.list.push(c); return c; },
     getRange: (r, c, h = 1, w = 1) => { const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
       const range = { getDisplayValues: () => { const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
         setValues: x => { assert.equal(x.length, h); assert.equal(x[0].length, w); return each((i, j, row) => { row[c - 1 + j] = x[i][j]; }); }, setValue: x => range.setValues([[x]]),
         clearContent: () => each((i, j, row) => { row[c - 1 + j] = ''; }), clearNote: () => range, setNote: x => { sh.notes[r] = x; return range; }, setNumberFormat: () => range, copyTo: () => range }; return range; } }; return sh; };
-  const book = { list: [], active: null, getSheets: () => book.list, getSheetByName: n => book.list.find(x => x.name === n) || null, setActiveSheet: x => { book.active = x; }, moveActiveSheet: i => { book.list.splice(book.list.indexOf(book.active), 1); book.list.splice(i - 1, 0, book.active); } };
+  const book = { list: [], active: null, deleteSheet: x => { book.list.splice(book.list.indexOf(x), 1); }, getSheets: () => book.list, getSheetByName: n => book.list.find(x => x.name === n) || null, setActiveSheet: x => { book.active = x; }, moveActiveSheet: i => { book.list.splice(book.list.indexOf(book.active), 1); book.list.splice(i - 1, 0, book.active); } };
   for (const [n2, v] of Object.entries(tabs)) book.list.push(make(n2, v));
   return book; }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -165,6 +177,17 @@ t('set-up: sheets that already exist are named and used; one with another layout
   assert.deepEqual(look({ Sheet1: [['x']] }), []);
   assert.deepEqual(look({ 'Upload Plan': [...pad(4), head.slice()], 'Test Log': [logHead.slice()], VLC_Classroom_1: [['h']] }), ['Upload Plan', 'Test Log', 'VLC_Classroom_1']);
   assert.throws(() => look({ 'Test Log': [['Date', 'My notes']] }), /already has a tab Test Log, but it looks different/); });
+t('30-day clean-up: only old Test Log rows and old CSV tabs go, everything else stays', () => {
+  const h = vm.runInContext('LOG_HEAD', ctx), row = (d, n) => ['2026-12-01', d, A, 'Name', n, T1, ID, 'Yes', ''], run = (tabs, day = '2026-12-31') => { const b = fakeBook(tabs); return [vm.runInContext('cleanUp_', ctx)(b, day), b]; };
+  const tabs = () => ({ 'Test DUMP 2026': [['old', '01-Jan-2020']], 'Test Log': [h.slice(), row('30-Nov-2026', 'day 31'), row('01-Dec-2026', 'day 30'), row('30-11-2026', 'unreadable'), row('5-Oct-2026', 'older'), row('02-Jan-2027', 'next')],
+    'VLC_Classroom_30-11-2026_to_30-11-2026_28-11-2026': [['h']], 'VLC_Classroom_28-11-2026_to_01-12-2026_27-11-2026': [['h']], 'VLC_Classroom_30-11-2026_to_30-11-2026_28-11-2026 copy': [['h']], 'My notes 2020': [['x']] });
+  const [text, b] = run(tabs());
+  assert.equal(text, 'Older than 30 days, deleted: 2 Test Log rows, 1 CSV tabs');
+  assert.deepEqual(b.getSheetByName('Test Log').v.slice(1).map(r => r[4]), ['day 30', 'unreadable', 'next']);
+  assert.deepEqual(b.list.map(x => x.name), ['Test DUMP 2026', 'Test Log', 'VLC_Classroom_28-11-2026_to_01-12-2026_27-11-2026', 'VLC_Classroom_30-11-2026_to_30-11-2026_28-11-2026 copy', 'My notes 2020']);
+  assert.equal(b.getSheetByName('Test DUMP 2026').v.length, 1);
+  assert.equal(run(tabs(), '2026-10-20')[0], '');
+  const other = run({ 'Test Log': [['Date', 'Exam Date'], row('5-Oct-2026', 'x')] }); assert.equal(other[0], ''); assert.equal(other[1].list[0].v.length, 2); });
 t('writing the same ID again changes nothing, and a remark is kept', () => {
   const row9 = ['2026-12-22', '28-Dec-2026', A, 'Name', 'Rev-10', T1, ID, 'Yes', 'my remark'], b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1, ID)] }, [row9.slice()]), before = JSON.stringify(b.list.map(x => x.v));
   assert.ok(write(b, sent(P1, ID))[0].ok); assert.equal(JSON.stringify(b.list.map(x => x.v)), before); });

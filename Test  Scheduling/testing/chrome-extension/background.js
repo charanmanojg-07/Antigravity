@@ -60,9 +60,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 chrome.runtime.onInstalled.addListener(async ({ reason }) => { if (reason === 'install' && !await myBook()) openPage(''); });
 
+// A message to the owner: in Telegram, or as a Windows notification when Telegram is not connected or does not answer.
+async function say(text) {
+  const got = await tgSay(text).catch(() => ({ off: true }));
+  if (got.off) await chrome.notifications.create({ type: 'basic', iconUrl: 'icon128.png', title: 'Test Scheduling Planner', message: text.slice(0, 300) });
+  return got;
+}
+
 // Telegram, for the panel on the V-Tools page. The panel never gets the token.
 const TG = {
-  ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => tgSay(m.text),
+  ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => say(m.text),
   state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
   settings: async (m, from) => { await openPage('#telegram', from); return {}; }
 };
@@ -79,5 +86,5 @@ chrome.alarms.onAlarm.addListener(async () => {
   if (told === today || !autoDue(auto) || autoLate(auto) < 10) return;
   await chrome.storage.local.set({ told: today });
   const [h, m] = autoAt(auto).split(':'), end = h === '23' ? 'midnight' : clock(String(Number(h) + 1).padStart(2, '0') + ':' + m);
-  await tgSay(`The ${clock(autoAt(auto))} run has not started. Open or refresh the V-Tools test scheduling page and sign in before ${end}. It then starts by itself.`).catch(() => {});
+  await say(`The ${clock(autoAt(auto))} run has not started. Open or refresh the V-Tools test scheduling page and sign in before ${end}. It then starts by itself.`).catch(() => {});
 });

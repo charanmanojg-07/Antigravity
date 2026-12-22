@@ -7,6 +7,7 @@
  * Source: the sheet TEST Planner Adilabad (2026), tabs "Test DUMP 2026" and "Test Log".
  * Writes: the tab "Upload Plan". And, since 22-Dec-2026 at the owner's request, the Listing IDs the extension found
  * in V-Tools: into column A of the VLC_Classroom_* tab and into "Test Log" (see testingRecord_).
+ * Deletes: only Test Log rows and VLC_Classroom_* tabs whose exam is more than 30 days ago (see cleanUp_).
  * Never uploads, never sends messages.
  *
  * Since version 1.2 it also works with other people's sheets: the extension sends the link of the TEST SHEET (tests are read
@@ -28,6 +29,7 @@ var T = {
   PLAN: 'Upload Plan',
   TZ: 'Asia/Kolkata',
   DAYS: 7,
+  KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
   READ_ID: '',   // another test sheet; empty = the tests are in SHEET_ID too
@@ -94,10 +96,31 @@ function testingBuildPlan() {
     var n = function (s) { return out.filter(function (o) { return o[0] === s; }).length; };
     sh.getRange('C2').setValue('Built ' + Utilities.formatDate(new Date(), T.TZ, 'dd-MMM-yyyy HH:mm') + ' for ' + today + ' to ' + addDays_(today, T.DAYS) +
       ': ' + n('Scheduled') + ' scheduled, ' + n('Ready') + ' ready, ' + n('Needs fixing') + ' need fixing');
-    sh.getRange('C3').setValue(testingCheckRules());
+    var gone = cleanUp_(ss, today);
+    sh.getRange('C3').setValue(testingCheckRules() + (gone ? '. ' + gone : ''));
     Logger.log(sh.getRange('C2').getValue());
     return true;
   } finally { lock.releaseLock(); }
+}
+
+/**
+ * The 30-day rule (owner, 22-Dec-2026; SOP section 3): deletes Test Log rows and VLC_Classroom_* tabs whose exam is more than T.KEEP days ago.
+ * Nothing else is ever deleted: not the test sheet, not a tab with another name, not a row whose date cannot be read.
+ */
+function cleanUp_(ss, today) {
+  var first = addDays_(today, -T.KEEP), rows = 0, tabs = 0, log = ss.getSheetByName(T.LOG);
+  if (log && rowsOf_(log, 1, 9).slice(0, 1).join() === LOG_HEAD.join()) {
+    var v = rowsOf_(log, 2, 9);
+    for (var i = v.length - 1; i >= 0; i--) { // from below, so that the row numbers stay right
+      var day = dayKey_(v[i][1]);
+      if (day && day < first) { log.deleteRow(i + 2); rows++; }
+    }
+  }
+  ss.getSheets().forEach(function (sh) {
+    var m = sh.getName().match(/^VLC_Classroom_\d\d-\d\d-\d{4}_to_(\d\d)-(\d\d)-(\d{4})_\d\d-\d\d-\d{4}$/);
+    if (m && m[3] + '-' + m[2] + '-' + m[1] < first) { ss.deleteSheet(sh); tabs++; }
+  });
+  return rows || tabs ? 'Older than ' + T.KEEP + ' days, deleted: ' + rows + ' Test Log rows, ' + tabs + ' CSV tabs' : '';
 }
 
 /** Rebuilds every row of the real VLC_Classroom_* tabs from the planner and compares them cell by cell. Changes nothing. */
@@ -275,12 +298,18 @@ function stamp_(key, days, mins) {
   return s.slice(8, 10) + '/' + s.slice(5, 7) + '/' + s.slice(0, 4) + ' ' + s.slice(11, 19);
 }
 
+/** "21-Dec-2026" -> "2026-12-21"; '' when it is no such date */
+function dayKey_(s) {
+  var d = String(s).trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/), m = d ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(d[2]) : -1;
+  return m < 0 || m % 3 ? '' : d[3] + '-' + ('0' + (m / 3 + 1)).slice(-2) + '-' + ('0' + d[1]).slice(-2);
+}
+
 /** Listing ID of every Test Log row marked Yes: class | test name | yyyy-MM-dd */
 function logStatus_(ss) {
-  var map = {}, mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+  var map = {};
   tab_(ss, T.LOG).getDataRange().getDisplayValues().slice(1).forEach(function (v) {
-    var d = String(v[1]).trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
-    if (d && v[7].trim() === 'Yes') map[v[2].trim() + '|' + v[4].trim().toLowerCase() + '|' + d[3] + '-' + mon[d[2]] + '-' + ('0' + d[1]).slice(-2)] = v[6].trim().toLowerCase();
+    var day = dayKey_(v[1]);
+    if (day && v[7].trim() === 'Yes') map[v[2].trim() + '|' + v[4].trim().toLowerCase() + '|' + day] = v[6].trim().toLowerCase();
   });
   return map;
 }
