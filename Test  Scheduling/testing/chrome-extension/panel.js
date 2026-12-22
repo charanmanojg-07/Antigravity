@@ -7,7 +7,7 @@
   host.id = 'adb-testing';
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = `<style>
-    :host{position:fixed;right:16px;bottom:16px;z-index:99999;font:14px/1.45 system-ui,sans-serif;color:#1f2933}
+    :host{position:fixed;right:16px;bottom:16px;z-index:99999;font:14px/1.45 system-ui,sans-serif;color:#1f2933} :host(.left){right:auto;left:16px}
     button{font:600 14px system-ui,sans-serif;padding:10px 14px;border:0;border-radius:8px;background:#8a5300;color:#fff;cursor:pointer}
     button:disabled{opacity:.6;cursor:default} button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
     section{box-sizing:border-box;width:min(860px,calc(100vw - 48px));max-height:70vh;overflow:auto;background:#fff;border:2px solid #f4b400;border-radius:10px;padding:14px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -48,7 +48,7 @@
     if (!got || got.error) throw new Error(got ? got.error : 'The extension did not answer. Reload this page.');
     return got.csv;
   };
-  const run = f => async () => { box.className = ''; main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
+  const run = f => async () => { box.className = host.className = ''; main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
   const button = (text, f) => { const b = el('button', text); b.onclick = () => { b.remove(); run(f)(); }; return b; };
 
   // Planner + V-Tools -> what to do -> CSV -> cross-check with a second search
@@ -186,6 +186,7 @@
       done = step('Review page');
       const { bad } = checkReview(rows, [job]), confirm = pageButton('.confirm-changes-container', 'Confirm changes');
       if (bad.length || !confirm) throw new Error('The review page is not as expected: ' + (bad.join('. ') || 'no Confirm changes button'));
+      host.className = 'left'; // off the Confirm changes button
       await point(confirm, 'Confirm changes is ready');
       done('ok', 'Confirm changes is ready');
       done = step('Your approval');
@@ -196,6 +197,7 @@
         box.scrollTop = box.scrollHeight;
       });
       foot.replaceChildren();
+      host.className = '';
       unmark();
       if (!await leaveReview()) throw new Error('Could not leave the review page. Do not confirm. Refresh the page.');
       if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
@@ -203,7 +205,7 @@
       line.className = 'ok';
       line.textContent = `Test finished. ${right} of ${tests.length} older tests match V-Tools. ${answer ? 'In a real upload your Yes presses Confirm changes. This is a test, so I went back instead.' : 'You said No, so I went back.'} Nothing was changed.`;
     } catch (e) {
-      unmark(); foot.remove(); line.remove();
+      unmark(); foot.remove(); line.remove(); host.className = '';
       const now = steps.querySelector('.now'); if (now) now.className = 'stop';
       if (document.querySelector('.confirm-changes-container, .validate-upload-container') && !await leaveReview()) e.message += ' The review page is still open: do not confirm, refresh the page.';
       throw e;
