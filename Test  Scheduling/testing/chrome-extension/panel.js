@@ -14,12 +14,12 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-    .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
+    .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days input{display:block;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} #logo:disabled{opacity:1}
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the tests of the next 4 days. You approve at the end</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>Choose the days. It does all the steps and asks before confirming</small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -71,8 +71,9 @@
     const at = (await ask('built')).match(/Built (\d+)-(\w+)-(\d+) (\d+:\d+)/);
     return at && Date.now() - Date.parse(`${at[1]} ${at[2]} ${at[3]} ${at[4]} GMT+0530`) <= 2 * DAY ? '' : `The plan is old (last filled: ${at ? at[0].slice(6) : 'unknown'}). Tick B2 in the tab TESTING - Upload Plan first, then `;
   }
+  const dmy = k => k.split('-').reverse().join('-');
   const fileName = todo => {
-    const days = todo.map(j => j.p.date).sort(), dmy = k => k.split('-').reverse().join('-');
+    const days = todo.map(j => j.p.date).sort();
     return `TESTING_VLC_Classroom_${dmy(days[0])}_to_${dmy(days.at(-1))}_${dmy(keyOf(Date.now()))}.csv`;
   };
   function listTable(jobs) {
@@ -133,28 +134,43 @@
     box.replaceChildren(...out, listTable(jobs));
   }
 
-  // "Test schedule": one press does every step for the tests of the next 4 days (owner, 22-Dec-2026). It still asks for approval at Confirm changes.
-  async function schedule() {
+  // "Test schedule": asks from which day to which day (the next 4 days at most), then does every step for those exams (owner, 22-Dec-2026).
+  async function chooseDays() {
+    const day = n => keyOf(Date.now() + n * DAY), first = day(NEXT4[0]), last = day(NEXT4[1]), say = el('p', '', 'stop'), start = el('button', 'Start');
+    const field = (text, value) => { const l = el('label', text), i = el('input'); Object.assign(i, { type: 'date', min: first, max: last, value }); l.append(i); return [l, i]; };
+    const [fromLabel, from] = field('From', first), [toLabel, to] = field('To', last), row = el('div', '', 'days');
+    start.onclick = () => {
+      const a = from.value, b = to.value;
+      if (!a || !b || a > b || a < first || b > last) { say.textContent = `Choose days from ${dmy(first)} to ${dmy(last)}, with From not after To.`; return; }
+      run(() => schedule([a, b].map(d => (Date.parse(d) - Date.parse(keyOf(Date.now()))) / DAY), a === b ? dmy(a) : `${dmy(a)} to ${dmy(b)}`))();
+    };
+    row.append(fromLabel, toLabel, start);
+    box.className = 'live';
+    box.replaceChildren(el('p', 'Which exam days shall I schedule?', 'do'), row, say, el('p', 'I check every test, show you a report, and ask before confirming.'));
+  }
+
+  // It still asks for approval at Confirm changes.
+  async function schedule(days, name) {
     const steps = el('ol'), add = text => { const li = el('li', text, 'now'); steps.append(li); return (cls, more) => { li.className = cls; li.textContent = text + ': ' + more; }; };
     box.className = 'live';
-    box.replaceChildren(el('p', 'Scheduling the tests of the next 4 days', 'do'), steps);
+    box.replaceChildren(el('p', `Scheduling the tests of ${name}`, 'do'), steps);
     try {
       let done = add('Read the sheet');
       const old = await oldPlan(), choice = readChoice(await ask('choice'));
       if (old) throw new Error(old + 'press Test schedule again.');
       if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
-      const { jobs: all, todo, csv, bad } = await prepare(NEXT4), jobs = all.filter(j => inWindow(j.p, Date.now(), NEXT4));
-      done('ok', jobs.length + ' test(s) in the next 4 days');
+      const { jobs: all, todo, csv, bad } = await prepare(days), jobs = all.filter(j => inWindow(j.p, Date.now(), days));
+      done('ok', jobs.length + ` test(s), ${name}`);
       const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
       add('Check V-Tools')('ok', `${ready.length} already scheduled, ${todo.length} to upload` + (other.length ? `, ${other.length} need(s) you` : ''));
       const keep = [steps, report(jobs)];
       box.className = '';
       box.replaceChildren(...keep);
-      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of the next 4 days is already scheduled.' : 'There are no tests in the next 4 days.', 'ok'));
+      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.', 'ok'));
       done = add('Make the CSV and compare it with the sheet and V-Tools');
       if (bad.length) throw new Error('Cross-check failed, so nothing was uploaded. ' + bad.join('. '));
       done('ok', `${todo.length} row(s) from this report, all correct`);
-      await review(csv, NEXT4, keep);
+      await review(csv, days, keep);
     } catch (e) { const now = steps.querySelector('.now'); if (now) now.className = 'stop'; throw e; }
   }
 
@@ -296,7 +312,7 @@
   }
 
   root.querySelector('#check').onclick = run(check);
-  root.querySelector('#schedule').onclick = run(schedule);
+  root.querySelector('#schedule').onclick = run(chooseDays);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
   logo.onclick = () => openMenu(menu.hidden);
