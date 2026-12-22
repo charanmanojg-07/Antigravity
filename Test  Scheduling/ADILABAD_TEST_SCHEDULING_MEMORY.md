@@ -187,12 +187,27 @@
   - Failures: a Google access/permission problem goes to the **authentication** Chat space + Telegram topic 6 (fix: open the project, run `previewDigest`, approve access again); any other failure goes to Test Reminders + topic 4.
   - Script Properties (entered by the user in their own Chrome - never in code or git): `TELEGRAM_BOT_TOKEN`, `GCHAT_WEBHOOK_TESTS` (Test Reminders space), `GCHAT_WEBHOOK_AUTH` (authentication space). Names must match exactly. Manual helpers: `previewDigest` (sends nothing), `sendDigestNow`, `testChatWebhook`, `installTriggers`.
   - Because of this, the laptop run no longer sends the digest (sidecar step 6a). Completion cards and `Continue with Google` alerts still come from the laptop run, exactly as in section 5.
-- **Cloud planner (Claude scheduled tasks, read-only):** 10:30 and 18:00 IST, Monday-Saturday (cron `* * 1-6`), using only the work-account connectors (Google Sheets 09a39a5e, Gmail 4114bf03), read the SOP from GitHub + the sheet, work out the upload rows and email the owner only when a test is pending or something is wrong. They never write to the sheet and never open V-Tools.
+- **Cloud planner (Claude scheduled tasks; since 22-Dec-2026 the evening one runs at 17:30 and also builds the sheet tab, see 5e - the rest of this line describes the 10:30 one):** 10:30 IST, Monday-Saturday (cron `* * 1-6`), using only the work-account connectors (Google Sheets 09a39a5e, Gmail 4114bf03), read the SOP from GitHub + the sheet, work out the upload rows and email the owner only when a test is pending or something is wrong. They never write to the sheet and never open V-Tools.
 - **Still laptop/browser only:** the V-Tools upload, Listing ID look-up and `Test Cancelled?` check (needs a browser signed in with `Continue with Google`).
 - **30-day retention:** Telegram bots can only delete messages younger than 48h, so use the group's Auto-delete = 1 month; Google Chat retention is set on the space / by the Workspace admin.
 ## 5d. Standing Rules (owner, 20-Dec-2026)
 - **No Sunday runs.** Nothing scheduled runs on Sunday: the laptop sidecar (cron `0 10,18 * * 1-6`), the cloud planner tasks (`* * 1-6`) and the Apps Script triggers (skip on Sunday in code). Manual runs the owner asks for are fine.
 - **Work account first, personal second.** Opening, looking up, reading, editing, searching or analysing anything in Google Sheets / Drive / Docs / Slides / Gmail - through connectors, cloud tasks or any browser tab (new tabs too) - uses **gadarla.charanmanoj@vedantu.com** first. Use the personal account (charanmanoj.1999@gmail.com) only if the work account cannot open it, and say so. When several Google connectors are connected, check the account address in the tool description first and pick the work one (work: Sheets 09a39a5e, Drive c4a9d6b8, Docs 8a3b9648, Slides d20e6949, Gmail 4114bf03; personal: Sheets 454f6ea7, Drive 755043f4, Docs 69dc5d56, Slides c225ae5e, Gmail b0e5abbe). The laptop `gsheets` CLI is signed in as the work account (`gsheets auth status`). Fall back to the personal account only when the work account fails, and report the fallback.
+## 5e. Runners: Antigravity, Claude desktop and cloud share one job (owner, 22-Dec-2026)
+The job must finish from whichever runner / signed-in browser is available. All run Monday-Saturday (IST).
+
+| Time | Runner | Does | Needs |
+|---|---|---|---|
+| 17:30 | **Cloud** (Claude scheduled task) | Builds the `VLC_Classroom_*` tab for exams 1-2 days ahead, adds missing `Test Log` rows as `No`, emails the plan | Nothing on the laptop |
+| 18:00 | **Antigravity** (sidecar) | Full job: tab if missing, V-Tools upload, verify, write-back, card | Laptop on, Antigravity open, V-Tools signed in |
+| 18:45 | **Claude desktop app** - PLANNED, NOT SET UP YET (needs the owner's approval; until then ask a Claude session to run it) | Same full job for whatever is still pending; if nothing is pending it stops | Laptop on, Claude app open, V-Tools signed in (built-in browser first, Claude in Chrome second) |
+
+- **The cloud never uploads.** V-Tools needs a browser signed in with `Continue with Google`; the cloud has none. It leaves column A blank and never sets `Scheduled? = Yes`.
+- **Reuse, never duplicate, the tab:** if a `VLC_Classroom_*` tab already holds the test (same Classroom ID + Test ID), use it. Create a tab only when none does.
+- **Upload lock (laptop runners):** just before touching V-Tools read `D:\Vedantu work flow\Test  Scheduling\logs\scheduling_lock.txt`. If it exists and its time is less than 60 minutes old, another runner is working: stop without uploading. Otherwise write `<runner> | <yyyy-MM-dd HH:mm:ss>` into it and read it back; continue only if it still names you. Delete it when the run ends, also after a failure. Older than 60 minutes = stale, take it over.
+- **Final duplicate check:** right before `Upload`, re-read `Test Log` and search V-Tools (`Test Linked = Show All`, exam date +/-1 day). Upload only rows that still need it under the Section 2 table. If a confirm click shows no success message, search V-Tools before clicking again.
+- **`Exam Integrity Rules?`** (new V-Tools setting, first seen 22-Dec-2026): left blank, V-Tools stores ranked tests as `STANDARD` (anti-cheat on); earlier tests show `OFF`. Owner decision pending; name the stored value in the run summary.
+
 ## 6. Current Verified Status (18-Dec-2026)
 - **`21-Dec-2026`:**
   - `RT-10` (`6a2021e8a1ac984e08399945`), `RT-10(A)` (`6a2021e8a1ac984e08399946`), and `CT-09` (`6b23dcac8630862bd2f6a430`) — **`Scheduled? = Yes`** (`Test Linked = Yes` verified live in Test Scheduling Bulk browser; Listing IDs restored in `VLC_Classroom_21-12-2026_to_21-12-2026_17-12-2026` and `Test Log`).
