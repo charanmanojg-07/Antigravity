@@ -1,0 +1,27 @@
+# TESTING: test scheduling with Apps Script and a Chrome extension
+
+A trial, started 22-Dec-2026. It does not replace anything yet, and it cannot upload.
+
+| Part | What it does | Laptop needed |
+|---|---|---|
+| `apps-script/Testing_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `TESTING - Upload Plan` of the same sheet | No |
+| `chrome-extension/` | Adds the button **TESTING: check tests** to the V-Tools bulk scheduling page. Compares the plan with the live listings and shows what it would do | Yes, Chrome signed in to Vedantu |
+| `tests/run.js` | 16 checks with tests scheduled in December 2026: `node tests/run.js` | - |
+
+The Apps Script project is called **TESTING - Adilabad Test Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
+
+## What it will not do
+- Upload, confirm or cancel anything in V-Tools. The extension only uses the search behind the page's own Search button.
+- Write to any tab except `TESTING - Upload Plan`.
+- Send Telegram or Google Chat messages.
+- Let AI decide a date, time, Test ID or upload. AI only suggests what an unreadable time could mean, in its own column.
+
+## Set up
+1. Apps Script: run `testingSetup` once and approve Google access. It then runs Mon-Sat around 10:00 and 17:00, and when cell B2 of the tab is ticked.
+2. Extension: open `chrome://extensions` in the Vedantu Chrome profile, switch on Developer mode, choose **Load unpacked** and pick the folder `chrome-extension`.
+3. Optional AI keys: Project Settings > Script Properties: `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`. Run `testingCheckKeys` to see which work. Never put a key in the code or in this repository.
+
+## Before uploads are added
+- Cell C3 of the tab must show 0 different rows against the real upload tabs.
+- For a few test days the extension must agree with what was really scheduled.
+- The owner says yes. The upload then becomes one more choice next to Antigravity and Claude desktop, under the same lock and duplicate check (SOP section 5e).

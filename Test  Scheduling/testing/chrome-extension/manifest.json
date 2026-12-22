@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "TESTING - Adilabad Test Scheduling (read only)",
+  "version": "0.1.0",
+  "description": "Compares the TESTING plan in the test planner sheet with V-Tools and shows what it would do. It never uploads.",
+  "host_permissions": [
+    "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://tools.vedantu.com/*"], "js": ["decide.js", "panel.js"], "run_at": "document_idle" }
+  ]
+}
