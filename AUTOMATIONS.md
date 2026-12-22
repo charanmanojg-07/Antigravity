@@ -2,14 +2,14 @@
 
 Last checked: 22-Dec-2026. Start here, then open the SOP of the automation you need.
 
-**This repository is public.** Never add student or parent details, ticket contents, admission forms, passwords, tokens, keys or webhook links. Detailed notes for tickets and admissions are kept outside this repository.
+**This repository is public.** Never add student or parent details, ticket contents, admission forms, passwords, tokens, keys or webhook links. The ticket and admission folders are cleaned copies: real names, forms and ticket data stay on the laptop.
 
 | Automation | State | Full instructions |
 |---|---|---|
 | Test scheduling | Live | [SOP](Test%20%20Scheduling/ADILABAD_TEST_SCHEDULING_MEMORY.md) |
 | Study hour attendance | Live | [SOP](Study%20Hour%20Attendance/ADILABAD_STUDY_HOUR_ATTENDANCE_SOP.md) |
-| Parent tickets | Manual, with approval | Not in this repository |
-| Admission process | Being built | Not in this repository |
+| Parent tickets | Manual, with approval | [Guide](Ticket%20Assistant/README.md) |
+| Admission process | Being built | [Guide](Admission%20Process/README.md), [call SOP](Admission%20Process/VERIFICATION_CALL_SOP.md) |
 
 ## Rules for all of them
 
