@@ -5,8 +5,8 @@ A trial, started 22-Dec-2026. It does not replace anything yet. Since version 0.
 | Part | What it does | Laptop needed |
 |---|---|---|
 | `apps-script/Testing_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `TESTING - Upload Plan` of the same sheet | No |
-| `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
-| `tests/run.js` | 49 checks with tests scheduled in December 2026: `node tests/run.js` | - |
+| `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
+| `tests/run.js` | 54 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
 The Apps Script project is called **TESTING - Adilabad Test Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
 
@@ -17,13 +17,25 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 4. **Send to the review page.** The button appears only while no other automation is set to upload: `'Automation Control'!B3` must read `Cloud only (no upload)`. The extension only reads that cell, so that a test never goes up twice. On the click it reads B3, the planner and V-Tools again, and stops if anything changed. Then it gives the CSV to the page's own **Upload**. V-Tools changes nothing at this point.
 5. **Approve and confirm.** For new tests, every line on `Confirmation - Review Changes` must be one we expect (class, name, Test ID, start, grace, subjects, syllabus type); otherwise it stops. Then it lists the new tests and every change to an existing listing, and asks **Do you approve this upload?** Only after **Yes, approve and confirm** does it check everything again and press **Confirm changes** once. **No, stop** goes back without a change. The question stays until the owner says the extension works properly (owner, 22-Dec-2026).
 6. **Check again.** Searches V-Tools until every test is live, linked, not cancelled and equal to the planner. Without that it says so and warns not to upload again. Then it shows the Listing IDs, with a button to copy them.
+7. **Write the Listing IDs into the sheet** (0.12.0, see below).
 
 ## Test schedule and Automation (version 0.10.0, owner, 22-Dec-2026)
 - **Test schedule (manual):** one press does all the steps above for exams from today up to 4 days ahead. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
 - **Automation:** the owner chooses from which weekday to which weekday (Monday to Saturday, never Sunday) and presses **Turn on**. It is off until then. On those days, once between 18:00 and 19:00 India time, it does the same as Test schedule for exams up to 3 days ahead, and waits at Confirm changes for the approval. The V-Tools bulk scheduling page must be open and signed in. It leaves the page alone when someone is working on it. The choice is kept in that Chrome (`chrome.storage`).
 - A test without a Test ID is left out and named in the report; the other tests of that day still go up. A rule to hold the whole day was asked for and withdrawn the same evening (a test may be postponed at the last moment).
 - Both stop when the plan is older than 2 days or when another uploader is chosen. Neither uses Claude's cloud tasks or Antigravity.
-- Not built yet: approval by Telegram. The owner wants a new bot only for test scheduling, separate from the attendance bot.
+
+## Listing IDs into the sheet (version 0.12.0, owner, 22-Dec-2026) - built, not switched on yet
+- After the upload the extension searches V-Tools again by Classroom ID. Only a test that is live, linked, not cancelled and equal to the planner is written.
+- The Listing ID goes into column A of the `VLC_Classroom_*` tab (the tab that has the test, or a new one with the layout of the newest tab) and into `Test Log` with `Scheduled? = Yes`. Then the upload plan is rebuilt, so the ID shows there too. Every write is read back. An entry that is already right is left alone.
+- Test schedule also does this for tests that are live in V-Tools but missing from the Test Log.
+- The extension cannot write to the sheet itself. It asks the TESTING Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address goes into `WRITER` in `background.js`. While that is empty, the panel says that the IDs are not in the sheet yet.
+
+## Approval by Telegram (version 0.11.0)
+- Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.
+- Logo > **Telegram**: the owner pastes the token there, presses Save and sends the shown 6-digit code to the bot in a private chat. The token stays in that Chrome. Never put it in chat, code or this repository.
+- At Confirm changes the bot then sends the tests with Approve and Reject buttons. The page shows the same question; the first answer counts, and only the owner's.
+- The laptop must be on, with Chrome and the V-Tools page open.
 
 ## Test sample
 - **Test sample:** works the V-Tools page live, slowly enough to watch, about 2 minutes (owner, 22-Dec-2026). For each real test in the tab `TESTING - Sample` it types the Classroom ID, sets 7 days before and after the exam and presses **Search**, again for every check: check 1 Listing ID, check 2 cancelled, check 3 Test ID linked (search with Test Linked = Yes), check 4 date and times in that result. When no test is found it says so, and that the later checks cannot be done. V-Tools refuses a test whose date has passed, so the upload part takes a test from the plan that is already scheduled and has not started; without one it says "not tested". It sends that test to the real review page and asks **Do you approve this upload?** Yes and No both go back and take the file out; it never confirms. **Stop** ends it at any moment. To try another test, copy its row from a `VLC_Classroom_*` tab into the sample tab.
@@ -35,8 +47,8 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 
 ## What it will not do
 - Upload without the owner's click, or while another uploader is chosen. Never cancel a test. Only `upload.js` presses V-Tools buttons.
-- Write to any tab except `TESTING - Upload Plan`.
-- Fill the `Test Log` or column A, or send Telegram or Google Chat messages. After an upload, ask Claude to do the Listing ID gate and the completion card.
+- Write to any tab except `TESTING - Upload Plan` and, for Listing IDs, the `VLC_Classroom_*` tab and `Test Log`.
+- Send the Google Chat completion card. After an upload, ask Claude to do the Listing ID gate and the card.
 - Let AI decide a date, time, Test ID or upload. AI only suggests what an unreadable time could mean, in its own column.
 
 ## Set up
@@ -51,6 +63,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The owner says yes.
 
 ## Results so far
+- 22-Dec-2026, versions 0.11.0 and 0.12.0 on the V-Tools page with Confirm locked, Telegram and the sheet imitated: Approve pressed Confirm once, the new listing (imitated) was found again and its ID handed over for writing; Reject and a refused file went back to the first page. The writing itself ran only on an imitated sheet. Not tried yet: the real bot, writing into the real sheet, a real upload.
 - 22-Dec-2026, version 0.10.0 on the V-Tools page with Confirm locked: Test schedule showed the report and reached the approval with 1 and 2 stand-in rows; No changed nothing; Yes pressed Confirm once (blocked by the lock) and then warned that the tests were not there. It stopped for another uploader, an old plan and a time changed before the approval. The automatic run, with the clock moved to 18:05, started once, waited for approval and did not start again.
 - 22-Dec-2026, first run in the planner sheet: 8 of 8 rows identical to the real upload tabs (exams of 21 and 24 December). Tick-box and daily runs are set.
 - The extension's decisions were right for the 24 December tests when run on the live V-Tools page. 
