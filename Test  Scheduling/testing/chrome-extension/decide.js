@@ -12,16 +12,16 @@ function parseCsv(text) {
     else if (c !== '\r') cell += c;
   }
   rows.at(-1).push(cell);
-  return rows.filter(r => r[0]);
+  return rows.filter(r => r.some(Boolean));
 }
 
 // Row 5 is the heading. Google quietly returns another tab when the TESTING tab is missing, so check it.
 function readPlan(csv) {
   const rows = parseCsv(csv);
   if (!rows.length || rows[0][0] !== "Status" || rows[0][13] !== "Test Id") throw new Error("The tab TESTING - Upload Plan was not found in the planner sheet.");
-  return rows.slice(1).map(planRow);
+  return rows.slice(1).filter(r => r[0]).map(planRow);
 }
-const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '' });
+const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '', raw: r });
 
 // "24/12/2026 09:00:00" in India time -> milliseconds
 function ist(s) {
@@ -36,26 +36,74 @@ function code(title) {
   return m ? { base: (/REV/.test(m[1]) ? 'REV' : m[1]) + '-' + m[2], adv: !!m[3] } : null;
 }
 
-function decide(p, listings) {
-  if (p.status === 'Needs fixing') return { act: 'Fix the planner first', why: p.notes };
-  const live = listings.filter(l => !l.isTestCancelled && l.entityState !== 'DELETED' && Math.abs(l.testStartTime - p.start) <= 8 * DAY);
-  const same = live.filter(l => l.testId === p.testId);
-  if (same.length > 1) return { act: 'Duplicate: ask you', why: 'Live listings: ' + same.map(l => l.id).join(', ') };
-  if (same.length === 1) {
-    const l = same[0], diff = [];
-    if (l.testStartTime !== p.start) diff.push(`start ${show(l.testStartTime)} should be ${show(p.start)}`);
-    if (l.joiningGraceTime !== p.start + p.grace * 6e4) diff.push(`late joining until ${show(l.joiningGraceTime)} should be ${show(p.start + p.grace * 6e4)}`);
-    if (l.resultDateTime !== p.result) diff.push(`result ${show(l.resultDateTime)} should be ${show(p.result)}`);
-    if (diff.length) return { act: 'Would correct the listing', id: l.id, why: diff.join('; ') };
-    if (p.listingId && p.listingId !== l.id) return { act: 'Check the Test Log', id: l.id, why: 'Test Log has ' + p.listingId };
-    return { act: 'Already scheduled', id: l.id, why: 'Everything matches V-Tools' };
+const keyOf = t => new Date(t + 198e5).toISOString().slice(0, 10); // calendar day in India
+const live_ = l => !l.isTestCancelled;
+
+// SOP section 2, step 6 table and step 7. `seen` = every listing of this test, for showing on screen.
+function decide(p, listings, plan = [], now = Date.now()) {
+  const mine = code(p.title);
+  const others = new Set(plan.filter(x => x.classId === p.classId && x.testId && x.testId !== p.testId).map(x => x.testId)); // belong to another planned test
+  const near = listings.filter(l => l.entityState !== 'DELETED' && !others.has(l.testId) && !(Math.abs(l.testStartTime - p.start) > 8 * DAY));
+  const same = near.filter(l => p.testId && l.testId === p.testId);
+  const alike = near.filter(l => { const c = code(l.testTitle); return !same.includes(l) && mine && c && c.base === mine.base; });
+  const own = alike.filter(l => code(l.testTitle).adv === mine.adv); // RT-11 and RT-11(A) are two tests
+  const seen = same.concat(own), live = seen.filter(live_), gone = seen.filter(l => !live_(l));
+  const out = (act, why, id) => ({ act, why, id, seen });
+  const names = a => a.map(l => `${l.testTitle.trim()} on ${show(l.testStartTime)} (${l.id})`).join('; ');
+
+  if (p.status === 'Needs fixing') return out('Fix the planner first', p.notes);
+  if (live.length > 1) return out('Duplicate: ask you', 'More than one live listing: ' + names(live));
+  if (!live.length) {
+    if (p.status === 'Scheduled') return out('Check: missing in V-Tools', 'Test Log says scheduled, but there is no live listing');
+    if (alike.some(live_)) return out('Similar listing: ask you', names(alike.filter(live_)));
+    if (p.start <= now) return out('Already started: ask you', 'The start time has passed');
+    return out('Would add a new listing', gone.length ? 'The old listing is cancelled, so Listing ID stays blank' : 'No listing found 7 days either side');
   }
-  if (p.status === 'Scheduled') return { act: 'Check: missing in V-Tools', why: 'Test Log says scheduled, but no live listing has this Test ID' };
-  const mine = code(p.title), alike = live.filter(l => { const c = code(l.testTitle); return mine && c && c.base === mine.base; });
-  const own = alike.filter(l => code(l.testTitle).adv === mine.adv), free = own.filter(l => !l.testId); // RT-11 and RT-11(A) are two tests
-  if (own.length === 1 && free.length === 1) return { act: 'Would use the empty listing', id: free[0].id, why: `${free[0].testTitle.trim()} on ${show(free[0].testStartTime)}` };
-  if (alike.length) return { act: 'Similar listing: ask you', why: alike.map(l => `${l.testTitle.trim()} on ${show(l.testStartTime)} (${l.id})`).join('; ') };
-  return { act: 'Would add a new listing', why: 'No live listing found 7 days either side' };
+  const l = live[0], diff = [];
+  if (l.testId && l.testId !== p.testId && keyOf(l.testStartTime) !== keyOf(p.start)) return out('Similar listing: ask you', 'Another Test ID on another day: ' + names([l]));
+  if (l.testId && l.testId !== p.testId) diff.push(`Test ID ${l.testId} should be ${p.testId}`);
+  if (l.testStartTime !== p.start) diff.push(`start ${show(l.testStartTime)} should be ${show(p.start)}`);
+  if (l.joiningGraceTime !== p.start + p.grace * 6e4) diff.push(`late joining until ${show(l.joiningGraceTime)} should be ${show(p.start + p.grace * 6e4)}`);
+  if (l.resultDateTime !== p.result) diff.push(`result ${show(l.resultDateTime)} should be ${show(p.result)}`);
+  if (l.testId && !diff.length) return p.listingId && p.listingId !== l.id ? out('Check the Test Log', 'Test Log has ' + p.listingId, l.id) : out('Already scheduled', 'Everything matches V-Tools', l.id);
+  if (Math.min(l.testStartTime, p.start) <= now) return out('Already started: ask you', diff.join('; '), l.id);
+  return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist };
+// Only exams 1 or 2 days ahead go into the CSV (owner's rule).
+const inWindow = (p, now = Date.now()) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= 1 && d <= 2; };
+const toUpload = (p, d, now) => /^Would/.test(d.act) && inWindow(p, now);
+
+const CSV_HEAD = [
+  ['Listing ID', 'Classroom Ids*', 'Test Title*', 'Test Type*', 'Test Start Date Time', 'Joining Grace Time(mins)*', 'Result Date Time', 'Subjects*', 'Syllabus Type*', 'Syllabus', 'Test Id', 'Test Cancelled?', 'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?'],
+  ['Leave this empty for a new listing that needs to be added', 'Valid classroomID or comma separated classroomIDs.', 'Let us follow a good naming scheme here', 'REGULAR/BENCHMARK-TYPE/MOCK/MISC', '\u0001format: dd/mm/yy HH24:MM', 'e.g. 10', '\u0001format: dd/mm/yy HH24:MM', 'comma separated list of valid subject names', 'FULL/OPEN', 'For Open Syllabus type, below entry is mandatory', 'valid TestID', 'Y/N', 'No of days Subjective test will be available to attempt', '', 'Y/N']];
+
+// jobs = [{ p, d }]. Column A gets the live listing's ID, or stays blank. Cells are quoted only when needed: V-Tools ignores fully quoted files.
+function makeCsv(jobs) {
+  const cell = c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
+  return CSV_HEAD.concat(jobs.map(({ p, d }) => [d.id || ''].concat(p.raw.slice(4, 18)))).map(r => r.map(cell).join(',')).join('\n') + '\n';
+}
+
+// Reads the finished CSV back and compares each row with the plan and with a fresh V-Tools search. Returns the problems found.
+function crossCheck(csv, plan, byClass, now = Date.now()) {
+  const rows = parseCsv(csv), bad = [], ids = new Set(), tests = new Set();
+  if (JSON.stringify(rows.slice(0, 2)) !== JSON.stringify(CSV_HEAD)) bad.push('The heading rows are wrong');
+  rows.slice(2).forEach((r, i) => {
+    const say = m => bad.push(`Row ${i + 3} (${r[2]}): ${m}`);
+    const p = plan.find(x => x.classId === r[1] && x.testId === r[10] && x.raw[7] === r[4]);
+    if (r.length !== 15) return say('wrong number of columns');
+    if (!p) return say('does not match the planner');
+    if (JSON.stringify(r.slice(1)) !== JSON.stringify(p.raw.slice(4, 18))) say('a value differs from the planner');
+    if (!/^[0-9a-f]{24}$/.test(r[10])) say('no valid Test ID');
+    if (r[11]) say('Test Cancelled? must be blank');
+    const all = byClass[p.classId] || [], d = decide(p, all, plan, now), key = r[1] + r[10] + r[4];
+    if (!toUpload(p, d, now)) say('V-Tools now says: ' + d.act);
+    else if (r[0] !== (d.id || '')) say('Listing ID should be ' + (d.id || 'blank'));
+    if (r[0] && !all.some(l => l.id === r[0] && live_(l))) say('Listing ID is not a live listing of this class');
+    if (r[0] && ids.has(r[0]) || tests.has(key)) say('is in the file twice');
+    ids.add(r[0]); tests.add(key);
+  });
+  return bad;
+}
+
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv };

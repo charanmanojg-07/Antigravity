@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -39,5 +39,35 @@ t('two live copies stop', () => assert.equal(decide(plan(), [live(), live({ id: 
 t('log says scheduled but V-Tools has nothing', () => assert.equal(decide(plan({ status: 'Scheduled' }), []).act, 'Check: missing in V-Tools'));
 t('test names are matched across spellings', () => { assert.equal(code('Eklavya-JEE-2027-Revision Test-09-MAIN').base, code('Eklavya-JEE-Rev-9').base); assert.equal(code('13-CT-09-NEET').base, 'CT-9'); assert.ok(code('11JEE RT-10 Advance TS').adv && code('RT-10(A)').adv && !code('RT-10').adv); });
 t('wrong tab is refused', () => assert.throws(() => readPlan('"Test Name","x"\n"a","b"')));
+// SOP section 2 table, the CSV and the cross-check, seen from 2 January 2027 (two days before the exam)
+const NOW = ist('02/01/2027 10:00:00'), T1 = 'a'.repeat(24), T2 = 'b'.repeat(24), ID = 'c'.repeat(24);
+const full = (o = {}) => { const v = { status: 'Ready', cls: 'Class', list: '', id: D, title: 'RT-11', start: '04/01/2027 09:00:00', result: '07/01/2027 20:00:00', test: T1, ...o };
+  const q = c => '"' + String(c).replace(/"/g, '""') + '"', day = v.start.slice(0, 10).split('/').reverse().join('-');
+  return [v.status, day, v.cls, v.list, v.id, v.title, 'REGULAR', v.start, '180', v.result, 'Chemistry,Mathematics,Physics', 'OPEN', 'A, "b"; \nC; \nD', v.test, '', '', '', 'N', '', ''].map(q).join(','); };
+const head = ['Status', ...Array(12).fill('x'), 'Test Id'].join(',');
+const planOf = (...r) => readPlan([head, ...r].join('\n'));
+const act = (l, o) => { const p = planOf(full(o)); return decide(p[0], l, p, NOW); };
+t('SOP: cancelled listing -> new one, Listing ID blank', () => { const d = act([live({ id: ID, isTestCancelled: true })]); assert.equal(d.act, 'Would add a new listing'); assert.equal(d.id, undefined); assert.match(d.why, /cancelled/); assert.equal(d.seen.length, 1); });
+t('SOP: live but wrong Test ID on the same day -> same listing', () => { const d = act([live({ id: ID, testId: T2 })]); assert.equal(d.act, 'Would correct the listing'); assert.equal(d.id, ID); assert.match(d.why, /Test ID/); });
+t('wrong Test ID on another day -> ask', () => assert.match(act([live({ testId: T2, testStartTime: ist('30/12/2026 09:00:00') })]).act, /ask you/));
+t('SOP: cancelled one plus live one -> use the live one', () => assert.equal(act([live({ id: 'old', isTestCancelled: true }), live({ ...empty, id: ID })]).id, ID));
+t('linked listing plus a leftover empty one -> duplicate', () => assert.equal(act([live(), live({ ...empty, id: 'x2' })]).act, 'Duplicate: ask you'));
+t('the same test name planned on two dates is not a duplicate', () => { const p = planOf(full(), full({ test: T2, start: '08/01/2027 09:00:00', result: '11/01/2027 20:00:00' }));
+  assert.equal(decide(p[0], [live(), live({ id: 'x2', testId: T2, testStartTime: ist('08/01/2027 09:00:00') })], p, NOW).act, 'Already scheduled'); });
+t('a started exam is never changed', () => assert.equal(decide(planOf(full())[0], [live({ resultDateTime: 1 })], [], ist('04/01/2027 09:30:00')).act, 'Already started: ask you'));
+t('only exams 1-2 days ahead go into the CSV', () => { const [p] = planOf(full()); const at = d => inWindow(p, ist(d + ' 10:00:00')); assert.deepEqual([at('01/01/2027'), at('02/01/2027'), at('03/01/2027'), at('04/01/2027')], [false, true, true, false]); });
+
+const plan2 = planOf(full(), full({ id: A, title: 'CT-15', test: T2 })), v = { [D]: [live({ ...empty, id: ID })], [A]: [] };
+const csvOf = () => makeCsv(plan2.map(p => ({ p, d: decide(p, v[p.classId], plan2, NOW) })));
+t('CSV: existing Listing ID in column A, blank for a new one', () => { const r = parseCsv(csvOf()); assert.deepEqual([r.length, r[2][0], r[3][0], r[2].length, r[2][9]], [4, ID, '', 15, 'A, "b"; \nC; \nD']); assert.doesNotMatch(csvOf(), /^"/); });
+t('cross-check passes a good file', () => assert.deepEqual(crossCheck(csvOf(), plan2, v, NOW), []));
+const caught = (name, csv, found = v, re = /./) => t('cross-check catches ' + name, () => { const b = crossCheck(csv, plan2, found, NOW); assert.ok(b.length); assert.match(b.join(), re); });
+caught('a missing Listing ID', csvOf().replace('\n' + ID, '\n'), v, /Listing ID should be/);
+caught('a wrong Listing ID', csvOf().replace(ID, 'd'.repeat(24)), v, /not a live listing/);
+caught('a changed time', csvOf().replace('07/01/2027 20:00:00', '08/01/2027 20:00:00'), v, /differs/);
+caught('a wrong Test ID', csvOf().replace(T1, 'soon'), v, /does not match/);
+caught('a listing cancelled in the meantime', csvOf(), { ...v, [D]: [live({ ...empty, id: ID, isTestCancelled: true })] }, /should be blank/);
+caught('a test somebody else scheduled in the meantime', csvOf(), { ...v, [A]: [live({ testId: T2, testTitle: 'CT-15' })] }, /Already scheduled/);
+caught('a row that is in twice', csvOf() + csvOf().split('\n').slice(2).join('\n'), v, /twice/);
 t('no code that can upload', () => { for (const f of ['panel.js', 'background.js', 'decide.js']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../chrome-extension', f), 'utf8'), /bulkUpload|\.click\(|confirmChanges/i); });
 console.log(n + ' tests passed');

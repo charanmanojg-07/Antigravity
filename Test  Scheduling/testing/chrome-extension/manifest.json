@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TESTING - Adilabad Test Scheduling (read only)",
-  "version": "0.1.0",
-  "description": "Compares the TESTING plan in the test planner sheet with V-Tools and shows what it would do. It never uploads.",
+  "version": "0.2.0",
+  "description": "Checks V-Tools for every planned test, makes the CSV with the right Listing IDs and cross-checks it. It never uploads.",
   "host_permissions": [
     "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/*"
   ],
