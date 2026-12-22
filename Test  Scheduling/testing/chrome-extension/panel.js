@@ -138,6 +138,7 @@
 
   // "Test (sample)": the same steps as a real run, on the pretend tests of the tab TESTING - Sample. Nothing is sent to V-Tools.
   async function practice() {
+    box.replaceChildren(el('p', 'Reading the samples...'));
     const list = readSample(await ask('sample')), plan = list.map(s => s.p), held = {};
     list.forEach(s => (held[s.p.classId] ??= []).push(...s.listings));
     const jobs = list.map(s => ({ ...s, d: decide(s.p, held[s.p.classId], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d));

@@ -33,7 +33,7 @@ Last checked: 22-Dec-2026. Start here, then open the SOP of the automation you n
 - One live listing per test: check 7 days either side before uploading.
 - **To cancel a session:** upload the same Listing ID, Classroom ID and Test ID with `Y` under `Test Cancelled?`.
 - Not proven yet: a full upload by Antigravity with nobody at the laptop.
-- **Trial (22-Dec-2026):** an Apps Script and a Chrome extension that prepare and check tests without Antigravity or the cloud. It is kept apart from `Automation Control`. The extension uploads only on the owner's clicks; no real upload yet: [testing](Test%20%20Scheduling/testing/README.md).
+- **Trial (22-Dec-2026):** an Apps Script and a Chrome extension that prepare and check tests without Antigravity or the cloud. It is kept apart from `Automation Control`. The extension uploads only on the owner's click and has a sample test and a system check; no real upload yet: [testing](Test%20%20Scheduling/testing/README.md).
 
 ## Study hour attendance
 
