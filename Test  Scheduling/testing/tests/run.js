@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, toUpload, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, clock, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -88,6 +88,11 @@ t('the automatic run: chosen weekdays only, 18:00 to 19:00, once a day, never Su
   assert.equal(at('21/12/2026 18:10:00', { ...a, on: false }), false);
   assert.equal(at('21/12/2026 18:10:00', null), false); });
 t('only exams 1-2 days ahead go into the CSV', () => { const [p] = planOf(full()); const at = d => inWindow(p, ist(d + ' 10:00:00')); assert.deepEqual([at('01/01/2027'), at('02/01/2027'), at('03/01/2027'), at('04/01/2027')], [false, true, true, false]); });
+t('Test schedule: the chosen dates, today to 10 days ahead, as far as the plan goes', () => {
+  const now = ist('30/12/2026 23:30:00'), at = (a, b) => chosenDays(a, b, now);
+  assert.deepEqual([at('2026-12-30', '2026-12-30'), at('2026-12-30', '2027-01-09'), at('2027-01-02', '2027-01-04')], [[0, 0], [0, 10], [3, 5]]);
+  assert.match(at('2026-12-29', '2026-12-30'), /today or later/); assert.match(at('2027-01-04', '2027-01-02'), /not be before/); assert.match(at('2026-12-30', '2027-01-10'), /at most 10 days/); assert.match(at('', '2027-01-02'), /both dates/);
+  assert.equal(vm.runInContext('T.DAYS', ctx), FAR); });
 t('Test schedule takes exams from today up to 4 days ahead, and the cross-check agrees', () => {
   const [p] = planOf(full()), at = d => inWindow(p, ist(d + ' 07:00:00'), NEXT4);
   assert.deepEqual([at('30/12/2026'), at('31/12/2026'), at('03/01/2027'), at('04/01/2027'), at('05/01/2027')], [false, true, true, true, false]);

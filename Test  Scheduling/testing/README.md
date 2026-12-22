@@ -4,7 +4,7 @@ Started 22-Dec-2026 as a trial called TESTING; made official under this name the
 
 | Part | What it does | Laptop needed |
 |---|---|---|
-| `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `Upload Plan` of the same sheet | No |
+| `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 10 days, writes them to the tab `Upload Plan` of the same sheet | No |
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
 | `tests/run.js` | 54 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
@@ -20,7 +20,7 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 7. **Write the Listing IDs into the sheet** (0.12.0, see below).
 
 ## Test schedule and Automation (version 0.10.0, owner, 22-Dec-2026)
-- **Test schedule (manual):** one press does all the steps above for exams from today up to 4 days ahead. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
+- **Test schedule (manual):** before Start the owner chooses how many days (1 to 10, normally 4) or a From and a To date, at most 10 days from today (since 1.6.0). Then it does all the steps above for the exams of those dates. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
 - **Automation:** the owner chooses from which weekday to which weekday (Monday to Saturday, never Sunday), the **time** (India time, 6 PM if nothing is chosen) and **how many days ahead** (1 to 5, normally 3; since 1.5.0) and presses **Turn on**. It is off until then. On those days, once within an hour from that time, it fills the Upload Plan again and does the same as Test schedule for those exams, and waits at Confirm changes for the approval. The V-Tools bulk scheduling page must be open and signed in. It leaves the page alone when someone is working on it. The choice is kept in that Chrome (`chrome.storage`).
 - No exam in those days: it only reads the planner, changes nothing and says so in Telegram. Without Telegram the message comes as a Windows notification (1.5.0).
 - A test that could not go up (for example no Test ID yet) is tried again at every run until it is scheduled. A scheduled test is never uploaded again.

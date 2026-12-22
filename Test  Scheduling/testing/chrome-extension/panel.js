@@ -20,7 +20,7 @@
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>Test Scheduling Planner</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="setup">Sheets and centre<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>Test Scheduling Planner</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the days you choose. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="setup">Sheets and centre<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -64,17 +64,36 @@
   const backButton = () => { const b = el('button', 'Back', 'plain back'); b.onclick = () => { box.replaceChildren(); box.className = host.className = ''; openMenu(true); root.querySelector('#check').focus(); }; return b; };
   const addBack = () => { box.querySelector('.back')?.remove(); if (box.children.length) box.prepend(backButton()); };
   // Nothing runs from the menu directly: first what it does, with Start and Back (owner, 22-Dec-2026).
-  const startPage = (title, text, f) => () => {
+  // setup makes extra fields: { row, value }. value() gives what f gets, or a sentence that says what is wrong.
+  const startPage = (title, text, f, setup) => async () => {
     if (cutOff()) return;
+    const extra = setup && await setup(), wrong = el('p', '', 'stop');
     const start = el('button', 'Start'), foot = el('p');
-    start.onclick = run(f);
+    start.onclick = () => { const v = extra?.value(); if (typeof v === 'string') wrong.textContent = v; else run(() => f(v))(); };
     foot.append(start, ' ', backButton());
     openMenu(false);
     host.className = '';
     box.className = 'live';
-    box.replaceChildren(el('p', title, 'do'), el('p', text), foot);
+    box.replaceChildren(el('p', title, 'do'), el('p', text), ...(extra ? [extra.row, wrong] : []), foot);
     start.focus();
   };
+  // Before "Test schedule": how many days, or the exact dates (owner, 22-Dec-2026). Each one follows the other. The number of days is remembered.
+  async function daysAndDates() {
+    const { span } = await chrome.storage.local.get('span'), row = el('div', '', 'days'), key = n => keyOf(Date.now() + n * DAY);
+    const field = (text, x) => { const l = el('label', text); l.append(x); row.append(l); return x; };
+    const many = field('How many days', el('select')), from = field('From', el('input')), to = field('To', el('input'));
+    for (let n = 1; n <= FAR; n++) many.append(new Option(n === 1 ? '1 day' : n + ' days', n));
+    many.append(new Option('Only this date', 0));
+    for (const x of [from, to]) { x.type = 'date'; x.min = key(0); x.max = key(FAR); }
+    const count = () => { many.value = from.value && to.value ? ahead(to.value) - ahead(from.value) : ''; };
+    const move = () => { if (from.value) { to.value = key(Math.min(ahead(from.value) + Number(many.value), FAR)); count(); } };
+    many.value = span ?? NEXT4[1];
+    from.value = key(0);
+    move();
+    many.onchange = move;
+    from.onchange = to.onchange = count;
+    return { row, value: () => { const days = chosenDays(from.value, to.value); if (typeof days !== 'string') chrome.storage.local.set({ span: days[1] - days[0] }); return days; } };
+  }
   const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
   const tell = tg; // other messages to the extension, with the same error handling
   // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
@@ -163,7 +182,7 @@
     box.replaceChildren(el('p', 'Step 1: checking V-Tools for every planned test...'));
     await ask('fresh');
     const { plan, jobs, todo, csv, bad } = await prepare();
-    if (!plan.length) return box.replaceChildren(el('p', 'No tests in the upload plan for the next 7 days.'));
+    if (!plan.length) return box.replaceChildren(el('p', `No tests in the upload plan for the next ${FAR} days.`));
     const out = [el('p', `Step 1 done: ${plan.length} tests checked in V-Tools.`, 'ok')];
     const old = await oldPlan();
     if (old) out.push(el('p', old + 'check again.', 'stop'));
@@ -229,7 +248,7 @@
   }
   setInterval(() => tick().catch(() => {}), 30000);
 
-  // "Test schedule": one press does every step for the exams of the next 4 days (owner, 22-Dec-2026). The automatic run uses it too.
+  // "Test schedule": one press does every step for the exams of the chosen dates (owner, 22-Dec-2026). The automatic run uses it too.
   // It still asks for approval at Confirm changes.
   async function schedule(days, title) {
     const top = el('p', title, 'do');
@@ -243,7 +262,7 @@
       if (old) throw new Error(old + 'press Test schedule again.');
       if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
       if (!readPlan(await ask('plan')).some(p => inWindow(p, Date.now(), days))) { // no exam: V-Tools is not even asked (owner, 22-Dec-2026)
-        const text = `No examination in the next ${plural(days[1])}. I only read the planner and changed nothing.`;
+        const text = `No examination ${/^Auto/.test(title) ? 'in the next ' + plural(days[1]) : 'on these dates'}. I only read the planner and changed nothing.`;
         done('ok', 'no exams');
         box.append(el('p', text, 'ok'));
         return title + '\n\n' + text;
@@ -425,7 +444,7 @@
   }
 
   root.querySelector('#check').onclick = startPage('Test scheduling', 'Checks the planned tests in V-Tools and makes the CSV for exams 1-2 days ahead. It uploads only after your approval.', check);
-  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Does every step for the exams of the next 4 days: check, CSV and upload. It asks you before anything is confirmed.', () => schedule(NEXT4, 'Exams of the next 4 days'));
+  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Choose for which exams it does every step: check, CSV and upload. It asks you before anything is confirmed.', days => schedule(days, 'Exams from ' + days.map(n => dmy(keyOf(Date.now() + n * DAY))).join(' to ')), daysAndDates);
   root.querySelector('#auto').onclick = run(automation);
   root.querySelector('#practice').onclick = startPage('Test sample', 'Shows every step live on this page with real tests. Nothing is confirmed.', practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };

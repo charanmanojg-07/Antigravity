@@ -70,8 +70,15 @@ function decide(p, listings, plan = [], now = Date.now()) {
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
 }
 
-// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead, the automatic run as chosen (autoDays).
-const SOON = [1, 2], NEXT4 = [0, 4];
+// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" the dates chosen before Start (chosenDays), at most 10 days ahead, the automatic run as chosen (autoDays).
+const SOON = [1, 2], NEXT4 = [0, 4], FAR = 10; // FAR = how many days the Upload Plan covers (DAYS in the Apps Script)
+const ahead = (key, now = Date.now()) => Math.round((Date.parse(key) - Date.parse(keyOf(now))) / DAY); // days from today, for 'yyyy-MM-dd'
+// The dates chosen before Start -> [first, last] in days from today, or a sentence that says what is wrong
+function chosenDays(from, to, now = Date.now()) {
+  if (!from || !to) return 'Please choose both dates.';
+  const days = [ahead(from, now), ahead(to, now)];
+  return days[0] < 0 ? 'From must be today or later.' : days[1] < days[0] ? 'To must not be before From.' : days[1] > FAR ? `To can be at most ${FAR} days from today.` : days;
+}
 const inWindow = (p, now = Date.now(), days = SOON) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= days[0] && d <= days[1]; };
 const toUpload = (p, d, now, days) => /^Would/.test(d.act) && inWindow(p, now, days);
 
@@ -146,4 +153,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, clock, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

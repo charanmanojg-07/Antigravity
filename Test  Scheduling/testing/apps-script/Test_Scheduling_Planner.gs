@@ -28,7 +28,7 @@ var T = {
   LOG: 'Test Log',
   PLAN: 'Upload Plan',
   TZ: 'Asia/Kolkata',
-  DAYS: 7,
+  DAYS: 10,      // the extension offers the same number (FAR in decide.js)
   KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
