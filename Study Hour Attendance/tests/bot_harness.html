@@ -119,6 +119,14 @@ var SpreadsheetApp = { flush: function() {}, openById: function() { return {
   }
 }; } };
 
+var MAILS = [];     // every email {to, subject, body}
+var MAIL_FAIL = null; // error text MailApp throws
+var Session = { getEffectiveUser: function() { return { getEmail: function() { return 'owner@example.com'; } }; } };
+var MailApp = { sendEmail: function(to, subject, body) {
+  if (MAIL_FAIL) throw new Error(MAIL_FAIL);
+  MAILS.push({ to: to, subject: subject, body: body });
+} };
+
 var TG = [];        // every Telegram API call {method, payload}
 var NEXT_MSG = 100;
 var GROQ_TEXT = '';
@@ -206,7 +214,7 @@ function resetAll() {
       GRID.push([n++, 'Kadapa', '11', 'Aarav Kumar', 'K-A', 'Yes', 'A', '', '']);
     }
   });
-  WRITES = []; TG = []; CACHE = {}; TRIGGERS = [];
+  WRITES = []; TG = []; CACHE = {}; TRIGGERS = []; MAILS = []; MAIL_FAIL = null;
   CONTROL = { value: 'Cloud only (no upload)', missing: false };
   FAKE_DOW = '1'; // run every test on a Monday unless it says otherwise
   GROQ_FAIL = null; GEMINI_CODES = []; GEMINI_CALLS = 0; LAST_BLOB_NAME = '';
@@ -605,7 +613,7 @@ test('Schedule: 18:45 / 19:30 IST are converted to the right instants', function
   check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'HH:mm') === '18:45', '18:45 wrong');
   check(Utilities.formatDate(istTimeToday_('19:30'), TZ, 'HH:mm') === '19:30', '19:30 wrong');
   check(Utilities.formatDate(istTimeToday_('18:45'), TZ, 'yyyy-MM-dd') === Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), 'not today');
-  check(eq(getScheduleTimes_(), { reminder: '18:45', finish: '19:30' }), 'defaults ' + JSON.stringify(getScheduleTimes_()));
+  check(eq(getScheduleTimes_(), { email: '18:30', reminder: '18:45', finish: '19:30' }), 'defaults ' + JSON.stringify(getScheduleTimes_()));
   check(validHhmm_('7:05') === '07:05' && validHhmm_('24:00') === null && validHhmm_('abc') === null, 'HH:mm validation');
 });
 
@@ -615,6 +623,7 @@ test('Schedule: install replaces old reminder triggers, adds daily planner, book
   var later = hhmm(now.getTime() + 20 * 60000);
   var earlier = hhmm(now.getTime() - 20 * 60000);
   if (later < earlier) return; // test run within 20 min of midnight IST — skip
+  PROPS.EMAIL_TIME = later;
   PROPS.REMINDER_TIME = later;
   PROPS.FINISH_TIME = earlier;
   oldTrigger('sendDailyReminder');      // the old 7-8pm day timer
@@ -622,7 +631,7 @@ test('Schedule: install replaces old reminder triggers, adds daily planner, book
   oldTrigger('doSomethingElse');        // unrelated trigger must survive
   var booked = installAttendanceSchedule();
   var fns = TRIGGERS.map(function(t) { return t.spec.fn + (t.spec.old ? '(old)' : ''); }).sort();
-  check(eq(fns, ['doSomethingElse(old)', 'planTodayReminders', 'sendDailyReminder']), 'triggers now: ' + fns.join(', '));
+  check(eq(fns, ['doSomethingElse(old)', 'planTodayReminders', 'sendDailyReminder', 'sendStatusEmail']), 'triggers now: ' + fns.join(', '));
   var planner = TRIGGERS.filter(function(t) { return t.spec.fn === 'planTodayReminders'; })[0];
   check(planner && planner.spec.everyDays === 1 && planner.spec.atHour === 1 && planner.spec.tz === 'Asia/Kolkata', 'planner not daily 1am IST');
   var rem = TRIGGERS.filter(function(t) { return t.spec.fn === 'sendDailyReminder'; })[0];
@@ -919,6 +928,38 @@ test('Monday to Saturday: reminders still go out (Saturday checked)', function(c
   TG = [];
   sendFinishReminder();
   check(TG.length === 1 && /not finished/.test(TG[0].payload.text), 'Saturday finish reminder missing');
+});
+
+// ---------------------------------------------------------------- 6:30 PM email sent by the bot itself
+test('Email: one mail to the owner with counts only, no names, no Telegram message, no sheet write', function(check) {
+  GRID[1][7] = 'P'; GRID[2][7] = 'P'; GRID[3][7] = 'A'; GRID[4][7] = 'NSH';
+  sendStatusEmail();
+  check(MAILS.length === 1 && MAILS[0].to === 'owner@example.com', 'mails: ' + JSON.stringify(MAILS));
+  var m = MAILS[0] || { subject: '', body: '' };
+  check(m.subject === 'Adilabad study hour - ' + TODAY + ' 6:30 PM check', 'subject: ' + m.subject);
+  check(/Adilabad students: 20\n/.test(m.body), 'total: ' + m.body);
+  check(/Present \(P\): 2\n/.test(m.body) && /Absent \(A\): 1\n/.test(m.body) && /Other marks: 1\n/.test(m.body) && /Blank: 16\n/.test(m.body), 'counts: ' + m.body);
+  check(/Blank with Availability "Yes": 8\n/.test(m.body), 'yes blanks: ' + m.body);
+  check(/column H/.test(m.body) && /docs\.google\.com/.test(m.body), 'column or link missing: ' + m.body);
+  check(!ADI.some(function(s) { return m.body.indexOf(s[0]) !== -1; }), 'a student name is in the mail');
+  check(TG.length === 0 && WRITES.length === 0, 'sent Telegram or wrote the sheet');
+});
+
+test('Email: sheet problem is mailed, mail problem is told in Telegram', function(check) {
+  GRID[0][7] = 'nothing';
+  sendStatusEmail();
+  check(MAILS.length === 1 && /Could not find today/.test(MAILS[0].body), 'sheet problem not mailed: ' + JSON.stringify(MAILS));
+  GRID[0][7] = TODAY;
+  MAIL_FAIL = 'quota <over>';
+  sendStatusEmail();
+  check(sends().length === 1 && /email could not be sent/.test(lastText()) && /quota &lt;over&gt;/.test(lastText()), 'mail problem not told: ' + JSON.stringify(TG));
+});
+
+test('Email: nothing is sent or booked on Sunday', function(check) {
+  FAKE_DOW = '7';
+  sendStatusEmail();
+  check(MAILS.length === 0 && TG.length === 0, 'sent on Sunday');
+  check(/Sunday/.test(planTodayReminders().sendStatusEmail), 'planner booked the Sunday email');
 });
 
 // ---------------------------------------------------------------- "✅ Done" button (Google sign-in topic 6)

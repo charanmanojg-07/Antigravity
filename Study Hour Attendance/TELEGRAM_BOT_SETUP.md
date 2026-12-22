@@ -45,14 +45,15 @@ Now **only you** can preview or update attendance!
 
 **Optional — use it inside a group topic too:** add the bot to a group with Topics as an admin, open the topic you want, send `/id` there, and add Script Properties `GROUP_CHAT_ID` (the group's ID, starts with `-100`) and `GROUP_TOPIC_ID` (the topic number it shows). The bot then reads only your own messages in that one topic, replies there, ignores every other topic and member, and sends the daily reminders there. Your private chat keeps working with the same list.
 
-## Step 6 — Install the Schedule: 6:45 PM + 7:30 PM IST, Monday to Saturday (1 min)
+## Step 6 — Install the Schedule: 6:30, 6:45 and 7:30 PM IST, Monday to Saturday (1 min)
 1. In the Apps Script editor, pick **`installAttendanceSchedule`** in the function dropdown and click **Run**.
-2. Approve the Google permission popup (it needs access to manage this script's triggers).
+2. Approve the Google permission popup (it needs access to manage this script's triggers and to send you email). Use a normal Chrome window.
 3. The Execution log shows what was booked for today. From now on:
+   - **6:30 PM** — `sendStatusEmail`: emails you today's counts, no names.
    - **6:45 PM** — `sendDailyReminder`: "send today's Present names".
    - **7:30 PM** — `sendFinishReminder`: if anyone still has no mark, sends the counts and a **Finish day** button. It never marks anyone absent by itself.
-   - A daily `planTodayReminders` trigger (1–2 AM) books those two exact times Monday to Saturday (nothing on Sunday). *(Apps Script's own day timers only offer 1-hour windows.)*
-4. Different times? Add Script Properties `REMINDER_TIME` / `FINISH_TIME` (e.g. `18:45`) and run `installAttendanceSchedule` again.
+   - A daily `planTodayReminders` trigger (1–2 AM) books those exact times Monday to Saturday (nothing on Sunday). *(Apps Script's own day timers only offer 1-hour windows.)*
+4. Different times? Add Script Properties `EMAIL_TIME` / `REMINDER_TIME` / `FINISH_TIME` (e.g. `18:45`) and run `installAttendanceSchedule` again.
 
 ## Updating the Bot Code (keep the same Web App URL)
 1. Open the Apps Script project → replace all of `Code.gs` with the new [Telegram_Attendance_Bot.gs](Telegram_Attendance_Bot.gs) → **Save**.

@@ -15,6 +15,7 @@
  *     SPREADSHEET_ID      (optional) Defaults to Daily Absentee Remarks_APTS Sheet
  *     SHEET_NAME          (optional) Defaults to "Study Hour attendance"
  *     CENTER_FILTER       (optional) Defaults to "Adilabad"
+ *     EMAIL_TIME, REMINDER_TIME, FINISH_TIME  (optional) HH:mm IST, default 18:30, 18:45, 19:30
  *     GROUP_CHAT_ID       (optional) Telegram group (with Topics) the bot also works in
  *     GROUP_TOPIC_ID      (optional) The one topic (message_thread_id) it listens to there.
  *                         Only ALLOWED_CHAT_ID's own messages in that topic are read;
@@ -44,6 +45,7 @@ var TIMEZONE = 'Asia/Kolkata';
 var MAX_TOGGLE_BUTTONS = 60;
 var AUTO_MATCH_MIN = 0.7;    // below this a name is never added by itself: closest students shown as buttons
 var MAX_CHOICES_SHOWN = 6;  // unclear names shown as tap-to-choose at once (Telegram allows 100 buttons)
+var DEFAULT_EMAIL_TIME = '18:30';    // IST — counts email to the owner
 var DEFAULT_REMINDER_TIME = '18:45'; // IST — "send today's names" reminder
 var DEFAULT_FINISH_TIME = '19:30';   // IST — "Finish day" reminder
 
@@ -2101,6 +2103,46 @@ function keyHint_(key) {
 }
 
 /**
+ * Daily counts email at EMAIL_TIME (default 6:30 PM IST) to the Google account
+ * that owns this script. Counts only, never names; it never writes to the sheet.
+ * Replaces the Claude cloud task that used to send it.
+ */
+function sendStatusEmail() {
+  if (isSundayIst_()) return;
+  var cfg = getConfig_();
+  var todayLabel = Utilities.formatDate(new Date(), TIMEZONE, 'dd-MMM');
+  var sheetUrl = 'https://docs.google.com/spreadsheets/d/' + cfg.spreadsheetId + '/edit?gid=' + SHEET_GID + '#gid=' + SHEET_GID;
+  try {
+    var info = loadCenterRoster_(cfg);
+    var body;
+    if (info.error) {
+      body = 'The attendance check could not read today\'s counts.\n' + info.error + '\n';
+    } else {
+      var n = { p: 0, a: 0, blank: 0, yesBlank: 0, other: 0 };
+      info.roster.forEach(function(r) {
+        if (r.currentVal === 'P') n.p++;
+        else if (r.currentVal === 'A') n.a++;
+        else if (r.currentVal) n.other++;
+        else { n.blank++; if (r.isYes) n.yesBlank++; }
+      });
+      body = cfg.center + ' study hour attendance, ' + info.dateLabel + ' (column ' + colToLetter_(info.colIndex) + ')\n\n' +
+        cfg.center + ' students: ' + info.roster.length + '\n' +
+        'Present (P): ' + n.p + '\n' +
+        'Absent (A): ' + n.a + '\n' +
+        'Other marks: ' + n.other + '\n' +
+        'Blank: ' + n.blank + '\n' +
+        'Blank with Availability "Yes": ' + n.yesBlank + '\n';
+    }
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(),
+      cfg.center + ' study hour - ' + todayLabel + ' 6:30 PM check',
+      body + '\nSheet: ' + sheetUrl + '\n\nSent by the Adilabad Attendance Bot. The Telegram reminders follow at 6:45 PM and 7:30 PM.');
+  } catch (err) {
+    sendTelegramMessage_(cfg.token, homeChatId_(cfg),
+      '⚠️ The attendance email could not be sent today.\n' + escapeHtml_(String(err && err.message || err)));
+  }
+}
+
+/**
  * Daily "send today's names" reminder. Scheduled at REMINDER_TIME (default
  * 6:45 PM IST) by installAttendanceSchedule() / planTodayReminders().
  */
@@ -2157,15 +2199,16 @@ function sendFinishReminder() {
 // Exact-time daily schedule (Apps Script day timers only offer 1-hour windows)
 // ---------------------------------------------------------------------------
 
-var SCHEDULED_FUNCTIONS_ = ['sendDailyReminder', 'sendFinishReminder'];
+var SCHEDULED_FUNCTIONS_ = ['sendStatusEmail', 'sendDailyReminder', 'sendFinishReminder'];
 
 /**
  * RUN THIS ONCE from the Apps Script editor (and approve the permission popup).
  * Replaces any old reminder triggers with:
  *   - planTodayReminders every day at 1am–2am IST, which books
+ *   - sendStatusEmail at EMAIL_TIME (default 18:30 IST),
  *   - sendDailyReminder at REMINDER_TIME (default 18:45 IST) and
  *   - sendFinishReminder at FINISH_TIME (default 19:30 IST).
- * Change the times with Script Properties REMINDER_TIME / FINISH_TIME ("HH:mm"),
+ * Change the times with Script Properties EMAIL_TIME / REMINDER_TIME / FINISH_TIME ("HH:mm"),
  * then run this again.
  */
 function installAttendanceSchedule() {
@@ -2181,7 +2224,7 @@ function installAttendanceSchedule() {
   return booked;
 }
 
-/** Runs daily (~1am IST): books today's two one-time reminder triggers at exact times. */
+/** Runs daily (~1am IST): books today's one-time triggers at exact times. */
 /** Study hour runs Monday to Saturday: no reminders on Sunday (India time). */
 function isSundayIst_(d) {
   return Utilities.formatDate(d || new Date(), TIMEZONE, 'u') === '7';
@@ -2191,10 +2234,10 @@ function planTodayReminders() {
   var times = getScheduleTimes_();
   removeTriggersFor_(SCHEDULED_FUNCTIONS_);
   if (isSundayIst_()) {
-    return { sendDailyReminder: 'skipped (Sunday)', sendFinishReminder: 'skipped (Sunday)' };
+    return { sendStatusEmail: 'skipped (Sunday)', sendDailyReminder: 'skipped (Sunday)', sendFinishReminder: 'skipped (Sunday)' };
   }
   var booked = {};
-  [['sendDailyReminder', times.reminder], ['sendFinishReminder', times.finish]].forEach(function(p) {
+  [['sendStatusEmail', times.email], ['sendDailyReminder', times.reminder], ['sendFinishReminder', times.finish]].forEach(function(p) {
     var when = istTimeToday_(p[1]);
     if (when.getTime() > new Date().getTime() + 60 * 1000) {
       ScriptApp.newTrigger(p[0]).timeBased().at(when).create();
@@ -2209,6 +2252,7 @@ function planTodayReminders() {
 function getScheduleTimes_() {
   var props = PropertiesService.getScriptProperties();
   return {
+    email: validHhmm_(props.getProperty('EMAIL_TIME')) || DEFAULT_EMAIL_TIME,
     reminder: validHhmm_(props.getProperty('REMINDER_TIME')) || DEFAULT_REMINDER_TIME,
     finish: validHhmm_(props.getProperty('FINISH_TIME')) || DEFAULT_FINISH_TIME
   };

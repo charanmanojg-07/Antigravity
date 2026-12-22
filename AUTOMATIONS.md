@@ -39,7 +39,8 @@ Last checked: 22-Dec-2026. Start here, then open the SOP of the automation you n
 
 - The Telegram bot (Apps Script, Version 21) takes names by text, voice note or photo and marks `P` after approval. `A` is written only by **Finish day**, after a second confirmation.
 - Reminders: 18:45 for names and 19:30 to finish.
-- At 18:30 a cloud check emails the day's counts. It is read-only and contains no names.
+- At 18:30 the bot emails the day's counts, without names.
+- All of this runs from Google Apps Script. It does not need Antigravity, the Claude cloud or the laptop (since 22-Dec-2026).
 
 ## Parent tickets
 
