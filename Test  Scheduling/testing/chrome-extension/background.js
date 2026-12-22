@@ -34,5 +34,5 @@ chrome.alarms.onAlarm.addListener(async () => {
   const { auto, told } = await chrome.storage.local.get(['auto', 'told']), today = keyOf(Date.now());
   if (told === today || !autoDue(auto) || new Date(Date.now() + 198e5).getUTCMinutes() < 10) return;
   await chrome.storage.local.set({ told: today });
-  await tgSay('The 6 PM run has not started. Open the V-Tools test scheduling page and sign in before 7 PM. It then starts by itself.').catch(() => {});
+  await tgSay('The 6 PM run has not started. Open or refresh the V-Tools test scheduling page and sign in before 7 PM. It then starts by itself.').catch(() => {});
 });

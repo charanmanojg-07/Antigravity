@@ -183,7 +183,7 @@
       const tell = text => tg({ tg: 'say', text }).catch(() => {});
       run(async () => {
         try { const quiet = await schedule(NEXT3, `Automatic run of ${dmy(keyOf(Date.now()))}: exams of the next 3 days`); if (quiet) await tell(quiet); }
-        catch (e) { if (!e.told) await tell('The 6 PM run stopped. ' + e.message); throw e; }
+        catch (e) { if (!e.told) await tell("6 PM run. " + e.message); throw e; }
       })();
     });
   }
@@ -226,7 +226,7 @@
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
       const now = await prepare(days);
-      if (now.bad.length || now.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Refresh the page and check again.');
+      if (now.bad.length || now.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Nothing was confirmed. Please check again.');
       return now;
     };
     box.replaceChildren(...keep, el('p', 'Step 4: sending the file to the review page...'));
@@ -242,11 +242,13 @@
       box.replaceChildren(el('p', 'Stopped. Nothing was changed in V-Tools.' + (left ? '' : ' Refresh the page to leave the review page.'), 'stop'));
       return asked.end('Rejected. Nothing was changed in V-Tools.\n\n' + list);
     }
+    let checked = false;
     try {
       box.replaceChildren(el('p', 'Checking once more, then confirming...'));
       await again();
+      checked = true;
       await asked.end(await finish(todo, await pressConfirm(), keep));
-    } catch (e) { e.told = true; await asked.end(`Stopped. ${e.message}\n\n${list}`); throw e; }
+    } catch (e) { e.told = true; if (!checked) await leaveReview(); await asked.end(`${e.message}\n\n${list}`); throw e; }
   }
 
   async function finish(todo, said, keep) {
