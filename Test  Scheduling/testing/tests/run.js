@@ -150,7 +150,7 @@ t('the web app wants its one-time key', () => {
   ctx.ContentService = { MimeType: {}, createTextOutput: x => ({ setMimeType: () => JSON.parse(x) }) }; ctx.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
   const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []); ctx.SpreadsheetApp.openById = () => b; ctx.testingBuildPlan = () => {};
   const post = key => ctx.doPost({ postData: { contents: JSON.stringify({ key, tests: [sent(P1, ID)] }) } });
-  assert.match(post('k1').error, /not valid/); assert.equal(ctx.doGet().key, 'k1'); assert.equal(post('k1').tests[0].ok, true); assert.match(post('k1').error, /not valid/); });
+  assert.match(post('k1').error, /not valid/); ctx.doGet(); assert.deepEqual(JSON.parse(JSON.stringify(ctx.doPost({ postData: { contents: '{"key":"k1","tests":[]}' } }))), { tests: [] }); assert.equal(ctx.doGet().key, 'k1'); assert.equal(post('k1').tests[0].ok, true); assert.match(post('k1').error, /not valid/); });
 
 // Telegram, imitated: nothing is sent
 const TOKEN = '1234567890:' + 'x'.repeat(35), store = {}, calls = []; let updates = [], hook = '';

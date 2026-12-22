@@ -1,5 +1,5 @@
 /**
- * Adilabad Test Scheduling Planner (called "TESTING - Adilabad Test Planner" until 22-Dec-2026)
+ * Test Scheduling Planner (called "TESTING - Adilabad Test Planner" until 22-Dec-2026)
  *
  * The parts of test scheduling that need no browser. Separate from
  * "Adilabad Test Automation" and from the sheet's own "VLC CSV Generator"; it changes neither.
@@ -261,6 +261,7 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents), cache = CacheService.getScriptCache(), k = 'key:' + body.key;
     if (cache.get(k) !== '1') return json_({ error: 'The key is not valid any more. Please try again.' });
     cache.remove(k);
+    if (!body.tests.length) return json_({ tests: [] }); // the extension only asks if writing works
     var lock = LockService.getScriptLock(), out;
     if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
     try { out = testingRecord_(SpreadsheetApp.openById(T.SHEET_ID), body.tests); } finally { lock.releaseLock(); }

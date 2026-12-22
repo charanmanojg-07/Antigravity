@@ -309,6 +309,10 @@
       await point(null, 'Putting the tests into the CSV');
       makeCsv(tests.map(p => ({ p, d: {} })));
       done('ok', 'ready, not uploaded yet');
+      done = step('Writing Listing IDs to the sheet');
+      await point(null, 'Asking the sheet if writing works. Nothing is written.');
+      const write = await chrome.runtime.sendMessage({ record: [] }).catch(() => null);
+      done(write?.tests ? 'ok' : 'stop', write?.tests ? 'works' : write?.off ? 'not switched on' : write?.error || 'no answer');
       const count = { scheduled: 0, 'not scheduled yet': 0, 'need a look': 0 };
       for (const p of tests) {
         done = step(p.title);

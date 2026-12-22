@@ -17,7 +17,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 // Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log through the Test Scheduling Planner Apps Script (only the owner's account can open it).
-const WRITER = ''; // web app address; empty = not switched on yet
+// Its address is in writer.js, which stays on this laptop and out of the public repository. Without that file, writing is off.
+try { importScripts('writer.js'); } catch {}
+const WRITER = self.WRITER_URL || '';
 async function record({ record: tests }) {
   if (!WRITER) return { off: true };
   try {

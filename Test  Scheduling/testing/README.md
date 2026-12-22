@@ -8,7 +8,7 @@ Started 22-Dec-2026 as a trial called TESTING; made official under this name the
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
 | `tests/run.js` | 54 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
-The Apps Script project is called **Adilabad Test Scheduling Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
+The Apps Script project is called **Test Scheduling Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
 
 ## What Test scheduling does, in the owner's order (22-Dec-2026)
 1. **Check V-Tools first.** Searches every planned class, 8 days either side, linked and not linked. Shows each Listing ID with linked Yes/No and cancelled Yes/No, and decides with the table in SOP section 2.
