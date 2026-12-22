@@ -246,7 +246,7 @@ The cloud runs continuously (Mon-Sat, no end date). The **owner chooses who uplo
 ## 6. Current Verified Status (22-Dec-2026)
 - **State on `22-Dec-2026` (evening):**
   - **Do not upload 24-Dec again:** the owner deleted the 24-Dec upload tab and the 24-Dec `Test Log` rows on 22-Dec evening for a test of the extension. The 4 tests are still live in V-Tools, checked 22-Dec about 19:35.
-  - The `Automation Control` tab was missing from the planner at that time. While it is missing, nobody uploads (5e). Do not create it again without the owner's yes.
+  - The `Automation Control` tab was deleted for a short time that evening and rebuilt at the owner's request as a **hidden** tab (View > Hidden sheets), same gid 500600700, B3 = `Cloud only (no upload)`. Runners read it as before.
   - `24-Dec-2026`: all 4 tests are live in V-Tools (`6b2a7085a6c85076eeeb63b9`, `ba`, `bb`, `bc`), Linked, not cancelled. No live duplicates found 18-Dec to 31-Jan in the six main classes.
   - `28-Dec-2026`: needs a valid test link in `Test DUMP 2026` before Saturday 26-Dec 17:30: Dhristi NEET RT-11, Manthan RT-11, EAPCET-Part Test-10 (Sankalp JEE A and B), Eklavya-NEET Revision Test-07.
   - Schedules: cloud on, Antigravity on (switched on again 22-Dec 18:38 at the owner's request), Claude desktop off. B3 is `Cloud only (no upload)`, so nobody uploads until the owner chooses.
