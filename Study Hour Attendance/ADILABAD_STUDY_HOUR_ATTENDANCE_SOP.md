@@ -1,4 +1,4 @@
-# Adilabad Study Hour Attendance — Standard Operating Procedure (SOP)
+﻿# Adilabad Study Hour Attendance — Standard Operating Procedure (SOP)
 
 **Last Updated:** 2026-12-19
 
@@ -122,7 +122,7 @@ Always perform reads/writes via the **`gsheets` CLI** (`readonly` / `mutate`) in
   - **Mark a named student absent:** "name absent", "Mark name as absent", "name A" or `absent: name` (typed or spoken, anywhere in the sentence) previews the change for students who are `P` or blank and waits for **Yes**. **Mark present:** "name present", "Mark name as present" or just the name (A/blank → P after **Mark N Present**). **Centre brief:** "centre", "mark up centre", "summary" or `/status` → P / A / blank counts plus a **🏁 Mark N blanks Absent** button (asks once more). **`remove: name`** drops a name from the waiting list without writing.
   - Refuses to write if two columns carry today's date.
   - `getWebhookInfo` may still show an old `last_error` "Wrong response from the webhook: 302 Found" (Apps Script web apps answer POSTs with a redirect). Checked 20-Dec-2026: last such error 19-Dec 17:49 IST, `pending_update_count` 0, so nothing was stuck; any retried update is dropped by the `update_id` check.
-  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id` (in the group `/status@John07071999_bot` also works; `/id` there also shows the topic number). Questions such as "how many are blank?" or "…marked A or blank, check" get the `/status` counts (never a write).
+  - Commands: `/list`, `/status`, `/finish`, `/help`, `/id` (in the group `/status@John07071999_bot` also works; `/id` there also shows the topic number). Questions such as "how many are blank?" or "…marked A or blank, check" get the `/status` counts (never a write). `/uploader` (Version 21, only in the Google Authentication topic or private chat) shows the Test Scheduling "who uploads" buttons; it writes `'Automation Control'!B3` of the test planner, never the attendance sheet.
   - Voice notes go to Groq as `.ogg`. Telegram names them `.oga`, which made Groq reject every voice note with HTTP 400 (fixed 19-Dec-2026, Version 9). Gemini is retried once on 429/500/503, then the next key in `GEMINI_API_KEYS` is tried; errors show the service's own reason and never a key.
 - **Offline tests:** `tests/bot_harness.html` (fake sheet + fake Telegram, made-up names). Build with `tests/build_harness.ps1`, then open `tests/.built/harness.html` in a browser.
 - **GitHub:** `Study Hour Attendance/` folder in `https://github.com/charanmanojg-07/Antigravity` (local folder: `D:\Vedantu work flow\Antigravity\Study Hour Attendance`). Merged in from the old `student-attendance-automation` repo on 19-Dec-2026 with full history; that repo is retired. The skill lives at `.agents/skills/adilabad-study-hour-attendance/SKILL.md` in the Antigravity repo.
