@@ -25,3 +25,7 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 - Cell C3 of the tab must show 0 different rows against the real upload tabs.
 - For a few test days the extension must agree with what was really scheduled.
 - The owner says yes. The upload then becomes one more choice next to Antigravity and Claude desktop, under the same lock and duplicate check (SOP section 5e).
+
+## Results so far
+- 22-Dec-2026, first run in the planner sheet: 8 of 8 rows identical to the real upload tabs (exams of 21 and 24 December). Tick-box and daily runs are set.
+- The extension's decisions were right for the 24 December tests when run on the live V-Tools page. It has not been loaded in Chrome yet.

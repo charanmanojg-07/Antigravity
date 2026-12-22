@@ -71,9 +71,13 @@ function testingBuildPlan() {
       if (done && HEX.test(done)) { r.csv[0] = done; status = 'Scheduled'; }
       return [status, r.key, r.cls].concat(r.csv, [r.fix.concat(r.notes).join('; '), r.timeBad ? suggestTime_(r.timeRaw) : '']);
     });
+    out.sort(function (a, b) { return a[1] + a[2] + a[7] < b[1] + b[2] + b[7] ? -1 : 1; });
     var last = sh.getLastRow();
     if (last >= T.FIRST_ROW) sh.getRange(T.FIRST_ROW, 1, last - T.FIRST_ROW + 1, HEAD.length).clearContent();
-    if (out.length) sh.getRange(T.FIRST_ROW, 1, out.length, HEAD.length).setNumberFormat('@').setValues(out);
+    if (out.length) {
+      sh.getRange(T.FIRST_ROW, 1, out.length, HEAD.length).setNumberFormat('@').setValues(out);
+      sh.setRowHeightsForced(T.FIRST_ROW, out.length, 24); // long syllabus text would make the rows huge
+    }
     var n = function (s) { return out.filter(function (o) { return o[0] === s; }).length; };
     sh.getRange('C2').setValue('Built ' + Utilities.formatDate(new Date(), T.TZ, 'dd-MMM-yyyy HH:mm') + ' for ' + today + ' to ' + addDays_(today, T.DAYS) +
       ': ' + n('Scheduled') + ' scheduled, ' + n('Ready') + ' ready, ' + n('Needs fixing') + ' need fixing');
