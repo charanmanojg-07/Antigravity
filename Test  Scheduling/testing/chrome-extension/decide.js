@@ -106,4 +106,30 @@ function crossCheck(csv, plan, byClass, now = Date.now()) {
   return bad;
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv };
+// V-Tools' own "Review Changes" page against what we sent. rows = [{ cls, title, lines }].
+// bad = stop. look = an existing listing is changed: V-Tools' wording for that is not proven yet, so a person reads it.
+function checkReview(rows, jobs) {
+  const bad = [], look = [];
+  if (rows.length !== jobs.length) bad.push(`V-Tools shows ${rows.length} rows, we sent ${jobs.length}`);
+  jobs.forEach(({ p, d }, i) => {
+    const r = rows[i];
+    if (!r) return;
+    if (r.cls !== p.classId || r.title !== p.title) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
+    const lines = r.lines.filter(x => !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)); // normal for every ranked test
+    if (d.id) return look.push(`${p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
+    const start = new Date(p.start + 198e5).toISOString().slice(0, 19).replace('T', ' ');
+    const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, `Subjects added are: ${p.raw[10]}`, `Syllabus type added is: ${p.raw[11]}`];
+    must.filter(m => !lines.includes(m)).forEach(m => bad.push(`${p.title}: V-Tools does not show "${m}"`));
+    lines.filter(x => !must.includes(x) && !/^Test .+ is added$/.test(x) && !/^syllabus is added/i.test(x)).forEach(x => bad.push(`${p.title}: unexpected "${x}"`));
+  });
+  return { bad, look };
+}
+
+const CHOICE = 'Chrome extension (TESTING)';
+// 'Automation Control'!A1:B3. Google quietly returns another tab when this one is missing, so the question in A3 must be there.
+function readChoice(csv) {
+  const row = parseCsv(csv).find(r => /^Who uploads/i.test(r[0]));
+  return row ? row[1].trim() : '';
+}
+
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, CHOICE };

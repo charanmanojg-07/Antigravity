@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "TESTING - Adilabad Test Scheduling (read only)",
-  "version": "0.2.0",
-  "description": "Checks V-Tools for every planned test, makes the CSV with the right Listing IDs and cross-checks it. It never uploads.",
+  "name": "TESTING - Adilabad Test Scheduling (owner clicks to upload)",
+  "version": "0.3.0",
+  "description": "Checks V-Tools for every planned test, makes and cross-checks the CSV, and uploads it only when chosen in Automation Control and clicked by the owner.",
   "host_permissions": [
     "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/*"
   ],
   "background": { "service_worker": "background.js" },
   "content_scripts": [
-    { "matches": ["https://tools.vedantu.com/*"], "js": ["decide.js", "panel.js"], "run_at": "document_idle" }
+    { "matches": ["https://tools.vedantu.com/*"], "js": ["decide.js", "upload.js", "panel.js"], "run_at": "document_idle" }
   ]
 }

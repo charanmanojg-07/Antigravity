@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -69,5 +69,18 @@ caught('a wrong Test ID', csvOf().replace(T1, 'soon'), v, /does not match/);
 caught('a listing cancelled in the meantime', csvOf(), { ...v, [D]: [live({ ...empty, id: ID, isTestCancelled: true })] }, /should be blank/);
 caught('a test somebody else scheduled in the meantime', csvOf(), { ...v, [A]: [live({ testId: T2, testTitle: 'CT-15' })] }, /Already scheduled/);
 caught('a row that is in twice', csvOf() + csvOf().split('\n').slice(2).join('\n'), v, /twice/);
-t('no code that can upload', () => { for (const f of ['panel.js', 'background.js', 'decide.js']) assert.doesNotMatch(fs.readFileSync(path.join(__dirname, '../chrome-extension', f), 'utf8'), /bulkUpload|\.click\(|confirmChanges/i); });
+// The review page, with V-Tools' real wording from 22-Dec-2026
+const p3 = planOf(full({ title: 'CT-15', id: A, test: T2 }))[0], job = [{ p: p3, d: {} }];
+const warn = 'Warning: Exam Integrity Rules? is empty, but this is a ranked test (start time and joining grace time set), so it will be stored as STANDARD';
+const lines = [`Test ${T2} is added`, 'Test Some V-Tools Name is added', 'Test Start Time added is: 2027-01-04 09:00:00', 'Joining grace time added is: 180', 'Subjects added are: Chemistry,Mathematics,Physics', 'Syllabus type added is: OPEN', warn];
+const rev = (o = {}) => checkReview([{ cls: A, title: 'CT-15', lines, ...o }], job);
+t('review page: exactly our new test passes', () => assert.deepEqual(rev(), { bad: [], look: [] }));
+t('review page: wrong time stops', () => assert.ok(rev({ lines: lines.map(x => x.replace('09:00:00', '14:00:00')) }).bad.length));
+t('review page: missing Test ID stops', () => assert.ok(rev({ lines: lines.slice(1) }).bad.length));
+t('review page: any unknown line stops', () => assert.match(rev({ lines: lines.concat('Test is cancelled') }).bad.join(), /unexpected/));
+t('review page: another class or an extra row stops', () => { assert.ok(rev({ cls: D }).bad.length); assert.ok(checkReview([{ cls: A, title: 'CT-15', lines }, { cls: A, title: 'x', lines }], job).bad.length); });
+t('review page: a changed existing listing is left to the owner', () => { const r = checkReview([{ cls: A, title: 'CT-15', lines: ['syllabus is added /syllabus is changed'] }], [{ p: p3, d: { id: ID } }]); assert.equal(r.bad.length, 0); assert.match(r.look[0], /Listing c+/); });
+t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); });
+t("only upload.js presses V-Tools buttons: Upload once, Confirm once", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
+  for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 2); });
 console.log(n + ' tests passed');
