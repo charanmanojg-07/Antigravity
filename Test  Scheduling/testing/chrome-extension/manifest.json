@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "Test Scheduling Planner",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Checks V-Tools for every planned test, makes and cross-checks the CSV, and uploads it only when the owner clicks.",
+  "icons": { "128": "icon128.png" },
   "permissions": ["storage", "alarms"],
   "host_permissions": [
-    "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/*",
+    "https://docs.google.com/spreadsheets/*",
     "https://api.telegram.org/*",
     "https://script.google.com/*",
     "https://script.googleusercontent.com/*"

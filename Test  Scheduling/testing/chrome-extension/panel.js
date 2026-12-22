@@ -19,7 +19,7 @@
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>Test Scheduling Planner</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>Test Scheduling Planner</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="setup">Sheets and centre<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -58,6 +58,7 @@
   };
   const run = f => async () => { box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
   const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
+  const tell = tg; // other messages to the extension, with the same error handling
   // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
   async function askOwner(place, text, yesText) {
     const note = el('small', 'Sending to Telegram...'), b = (t, v, cls) => { const x = el('button', t, cls); x.onclick = () => settle(v); return x; };
@@ -100,7 +101,7 @@
     ['Exam', 'Class', 'Test', 'In V-Tools now', 'Result'].forEach(h => head.append(el('th', h)));
     for (const { p, d } of jobs) {
       const tr = table.insertRow(), now = el('td'), res = el('td');
-      [p.date, p.cls.replace(/-WD-Adilabad-\(\d+-\d+\)/, ''), p.title].forEach(t => tr.append(el('td', t)));
+      [p.date, p.cls.replace(/-WD-[A-Za-z .]+-\(\d+-\d+\)/, ''), p.title].forEach(t => tr.append(el('td', t)));
       for (const l of d.seen) now.append(el('small', `Listing ${l.id}: linked ${yes(l.testId)}, cancelled ${yes(l.isTestCancelled)}, ${show(l.testStartTime)}`));
       if (!d.seen.length) now.append(el('small', 'No listing'));
       const later = /^Would/.test(d.act) && !inWindow(p) ? ' Goes into the CSV 1-2 days before the exam.' : '';
@@ -113,9 +114,9 @@
   // Puts Listing IDs that V-Tools shows as live, linked and right into the sheet. Says in one line what happened; never stops the run.
   async function writeIds(jobs) {
     const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id })) }).catch(() => null);
-    if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Tell Claude, so they go into the Test Log.' };
+    if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Please copy them into the Test Log.' };
     const bad = got?.tests ? got.tests.filter(t => !t.ok) : null;
-    if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'No answer.') + ' Tell Claude.' };
+    if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'No answer.') + ' Please copy them into the Test Log yourself.' };
     return { cls: 'ok', text: `${jobs.length} Listing ID(s) written to the Test Log and to column A of ${[...new Set(got.tests.map(t => t.tab))].join(', ')}.` };
   }
 
@@ -127,7 +128,7 @@
       const live = d.seen.filter(l => !l.isTestCancelled), gone = d.seen.filter(l => l.isTestCancelled), tr = table.insertRow();
       const cell = (text, cls, ...small) => { const td = el('td'); td.append(el('div', text, cls), ...small.map(t => el('small', t))); tr.append(td); };
       const each = f => live.map(f).join('; ') || nothing, same = l => l.testStartTime === p.start && l.joiningGraceTime === p.start + p.grace * 6e4 && l.resultDateTime === p.result;
-      cell(p.title, '', p.cls.replace(/-WD-Adilabad-\(\d+-\d+\)/, ''), show(p.start));
+      cell(p.title, '', p.cls.replace(/-WD-[A-Za-z .]+-\(\d+-\d+\)/, ''), show(p.start));
       cell(each(l => l.id).replace(nothing, 'None'));
       cell(live.length ? 'No' : gone.length ? 'Yes' : nothing, '', ...gone.map(l => `Old listing ${l.id} is cancelled, not used`));
       cell(each(l => l.testId === p.testId ? 'Yes, ours' : l.testId ? 'Yes, another one' : 'No'));
@@ -142,6 +143,7 @@
 
   async function check() {
     box.replaceChildren(el('p', 'Step 1: checking V-Tools for every planned test...'));
+    await ask('fresh');
     const { plan, jobs, todo, csv, bad } = await prepare();
     if (!plan.length) return box.replaceChildren(el('p', 'No tests in the upload plan for the next 7 days.'));
     const out = [el('p', `Step 1 done: ${plan.length} tests checked in V-Tools.`, 'ok')];
@@ -207,6 +209,7 @@
     box.replaceChildren(top, steps);
     try {
       let done = add('Read the sheet');
+      await ask('fresh');
       const old = await oldPlan(), choice = readChoice(await ask('choice'));
       if (old) throw new Error(old + 'press Test schedule again.');
       if (choice !== NOBODY) throw new Error(`Stopped, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`);
@@ -278,7 +281,7 @@
     const ids = el('button', 'Copy the Listing IDs');
     ids.onclick = async () => { await navigator.clipboard.writeText(jobs.map(({ p, d }) => [p.date, p.classId, p.cls, p.title, p.testId, d.id].join('\t')).join('\n')); ids.textContent = 'Copied'; };
     box.replaceChildren(...keep, el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below.`
-      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), ...(wrote ? [el('p', wrote.text, wrote.cls)] : []), listTable(jobs), ...(good ? [ids] : []));
+      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Look at the test in V-Tools first.', good ? 'ok' : 'stop'), ...(wrote ? [el('p', wrote.text, wrote.cls)] : []), listTable(jobs), ...(good ? [ids] : []));
     return (good ? `Done. ${jobs.length} test(s) scheduled and checked.\n\n` : 'Please look at V-Tools: not every test is right yet. Do not upload again.\n\n') + names + (wrote ? '\n\n' + wrote.text : '');
   }
   // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab Sample Tests and are real, most of them over.
@@ -302,6 +305,7 @@
     try {
       let done = step('Read the sheet');
       await point(null, 'Reading the tab Sample Tests');
+      await ask('fresh');
       const tests = readPlan(await ask('sample'), 'Sample Tests');
       if (!tests.length) throw new Error('There are no tests in the tab Sample Tests.');
       done('ok', tests.length + ' tests');
@@ -372,7 +376,7 @@
       host.className = '';
       unmark();
       if (!await leaveReview()) throw new Error('Could not leave the review page. Do not confirm. Refresh the page.');
-      if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
+      if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Please look at it in V-Tools.`);
       await asked.end(`TEST finished. You answered ${answer ? 'Approve' : 'Reject'}. Nothing was changed in V-Tools.`);
       done('ok', answer ? 'Yes' : 'No');
       line.className = 'ok';
@@ -390,7 +394,8 @@
   root.querySelector('#auto').onclick = run(automation);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
-  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
+  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { centre } = await tell('where'); root.querySelector('#setup small').textContent = centre ? 'Centre: ' + centre : 'Not set up yet. Start here'; const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
+  root.querySelector('#setup').onclick = run(() => tell('setup page'));
   root.querySelector('#telegram').onclick = run(() => tg({ tg: 'settings' }));
   root.addEventListener('keydown', e => { if (e.key === 'Escape') { openMenu(false); logo.focus(); } });
   document.body.append(host);

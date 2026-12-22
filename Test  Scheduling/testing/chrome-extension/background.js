@@ -1,43 +1,69 @@
 importScripts('decide.js', 'telegram.js');
+// writer.js holds the address of the Apps Script web app (WRITER_URL) and, on the owner's laptop only, the owner's own sheet (MINE). It is not in the public repository.
+try { importScripts('writer.js'); } catch {}
+const WRITER = self.WRITER_URL || '';
 
-// Reads the planner sheet with the owner's own Google sign-in. This part only reads.
-const read = (tab, range) => 'https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/gviz/tq?tqx=out:csv&headers=0&sheet=' +
-  encodeURIComponent(tab) + '&range=' + range;
-const PLACES = { plan: read('Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('Upload Plan', 'C2:C3'), sample: read('Sample Tests', 'A4:T20') };
+// The sheets and the centre from the Set up page: { read, tab, centre, work, control }. Without a set-up: the owner's own sheet, or nothing.
+const myBook = async () => (await chrome.storage.local.get('book')).book || self.MINE || null;
 
+// Reads the work sheet with the person's own Google sign-in. This part only reads.
+const PLACES = { plan: ['Upload Plan', 'A5:T500'], choice: ['Automation Control', 'A1:B3'], built: ['Upload Plan', 'C2:C3'], sample: ['Sample Tests', 'A4:T20'] };
+async function read(what) {
+  const book = await myBook(), [tab, range] = PLACES[what];
+  if (!book) throw new Error('Not set up yet. Click the logo, then Sheets and centre.');
+  if (what === 'choice' && !book.control) return '"Who uploads","' + NOBODY + '"'; // a work sheet without the tab Automation Control has no other automation
+  const r = await fetch(`https://docs.google.com/spreadsheets/d/${book.work}/gviz/tq?tqx=out:csv&headers=0&sheet=${encodeURIComponent(tab)}&range=${range}`, { credentials: 'include', cache: 'no-store' }).catch(() => null);
+  if (!r || !r.ok || !/csv/.test(r.headers.get('content-type') || '')) throw new Error('Cannot read the work sheet. Open it in this Chrome with your Vedantu account, then try again.');
+  return r.text();
+}
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!PLACES[msg]) return;
-  fetch(PLACES[msg], { credentials: 'include', cache: 'no-store' })
-    .then(async r => {
-      if (!r.ok || !/csv/.test(r.headers.get('content-type') || '')) throw new Error('sheet');
-      reply({ csv: await r.text() });
-    })
-    .catch(() => reply({ error: 'Cannot read the planner sheet. Open it in this Chrome with your Vedantu account, then try again.' }));
+  if (!Object.hasOwn(PLACES, msg)) return;
+  read(msg).then(csv => reply({ csv }), e => reply({ error: e.message }));
   return true; // the reply comes later
 });
 
-// Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log through the Test Scheduling Planner Apps Script (only the owner's account can open it).
-// Its address is in writer.js, which stays on this laptop and out of the public repository. Without that file, writing is off.
-try { importScripts('writer.js'); } catch {}
-const WRITER = self.WRITER_URL || '';
-async function record({ record: tests }) {
-  if (!WRITER) return { off: true };
-  try {
-    const { key } = await (await fetch(WRITER, { credentials: 'include', cache: 'no-store' })).json();
-    return await (await fetch(WRITER, { method: 'POST', credentials: 'include', body: JSON.stringify({ key, tests }) })).json();
-  } catch { return { error: 'The sheet could not be reached. Sign in to Google with your Vedantu account in this Chrome.' }; }
+// Asks the Apps Script web app. It runs with the person's own Google account. A first call gets a one-time key.
+async function sheet(body) {
+  if (!WRITER) return { off: true, error: 'This copy has no connection to Google Sheets.' };
+  const json = async (...x) => { const r = await fetch(WRITER, ...x); return JSON.parse(await r.text()); };
+  let key;
+  try { ({ key } = await json({ credentials: 'include', cache: 'no-store' })); } catch { return { allow: true, error: 'Google is not connected yet. Press Allow Google, then try again.' }; }
+  try { return await json({ method: 'POST', credentials: 'include', body: JSON.stringify({ key, ...body }) }); } catch { return { error: 'The sheet did not answer. Please try again.' }; }
 }
+// The owner's own script knows its sheet, so MINE is not sent.
+const saved = async () => (await chrome.storage.local.get('book')).book;
+
+// Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!Array.isArray(msg?.record)) return;
-  record(msg).then(reply);
+  saved().then(book => sheet({ book, tests: msg.record })).then(reply);
   return true;
 });
+// Fills the Upload Plan again from the test sheet. The owner's own sheet does that by itself at 10:00 and 17:00.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg !== 'fresh') return;
+  saved().then(book => book ? sheet({ do: 'build', book }) : {}).then(got => reply(got.error ? { error: got.error } : { csv: '' }));
+  return true;
+});
+// The Set up page: connect a test sheet, get the work sheet ready. Only from the extension's own page.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!['connect', 'setup'].includes(msg?.do) || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
+  sheet({ do: msg.do, book: msg.book }).then(reply);
+  return true;
+});
+const openPage = part => chrome.tabs.create({ url: chrome.runtime.getURL('options.html') + part });
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (msg === 'where') { myBook().then(b => reply({ centre: b?.centre || '' })); return true; }
+  if (msg === 'setup page') { openPage('').then(() => reply({}), e => reply({ error: e.message })); return true; }
+  if (msg === 'allow') { chrome.tabs.create({ url: WRITER + '?page=1' }).then(() => reply({}), e => reply({ error: e.message })); return true; }
+});
+chrome.runtime.onInstalled.addListener(async ({ reason }) => { if (reason === 'install' && !await myBook()) openPage(''); });
 
 // Telegram, for the panel on the V-Tools page. The panel never gets the token.
 const TG = {
   ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => tgSay(m.text),
   state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
-  settings: async () => { await chrome.runtime.openOptionsPage(); return {}; }
+  settings: async () => { await openPage('#telegram'); return {}; }
 };
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !Object.hasOwn(TG, msg.tg)) return;

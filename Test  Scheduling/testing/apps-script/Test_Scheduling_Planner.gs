@@ -9,6 +9,9 @@
  * in V-Tools: into column A of the VLC_Classroom_* tab and into "Test Log" (see testingRecord_).
  * Never uploads, never sends messages.
  *
+ * Since version 1.2 it also works with other people's sheets: the extension sends the link of the TEST SHEET (tests are read
+ * there, never written) and of the WORK SHEET (Upload Plan, Test Log, Sample Tests, CSV tabs) and the centre. See useBook_.
+ *
  * All dates, times and Test IDs come from fixed rules (SOP sections 4 and 7). AI is optional: it only
  * suggests what an unreadable time cell could mean, in its own column. It never changes a row.
  *
@@ -25,10 +28,17 @@ var T = {
   PLAN: 'Upload Plan',
   TZ: 'Asia/Kolkata',
   DAYS: 7,
-  FIRST_ROW: 6
+  FIRST_ROW: 6,
+  SAMPLE: 'Sample Tests',
+  READ_ID: '',   // another test sheet; empty = the tests are in SHEET_ID too
+  CENTRE: '',    // empty = every centre in the sheet
+  BOOK: false    // true = the sheets came from the extension's set-up page
 };
-// Test DUMP 2026, 0-based columns
-var C = { CLASS: 2, CLASS_ID: 3, CURR: 4, NAME: 7, DATE: 10, TIME: 12, DAY: 13, PHY: 16, CHEM: 17, MATH: 18, BOT: 19, ZOO: 20, LINK: 27 };
+// Columns of the test sheet, found by their heading, in any column and in any of the first 20 rows (the sheet differs every year): [name in this file, heading for messages, accepted headings]. The first 8 must be there.
+var COLUMNS = [['CENTRE', 'Center Name', 'centername|centrename|center|centre|centernames|centrenames|centers|centres|nameofcenter|nameofcentre|nameofthecenter|nameofthecentre|branchname|branch'], ['CLASS', 'Classroom Name', 'classroomname'], ['CLASS_ID', 'Classroom ID', 'classroomid'],
+  ['CURR', 'Curriculum', 'curriculum'], ['NAME', 'Test Name', 'testname'], ['DATE', 'Test Date', 'testdate'], ['TIME', 'Time', 'time|testtime'], ['LINK', 'Test Link', 'testlink'],
+  ['DAY', 'Day', 'day'], ['PHY', 'Physics', 'physics'], ['CHEM', 'Chemistry', 'chemistry'], ['MATH', 'Math', 'math|maths|mathematics'], ['BOT', 'Botany/Biology', 'botanybiology|botany|biology'], ['ZOO', 'Zoology', 'zoology']];
+var C = {};
 var HEAD = ['Status', 'Exam Date', 'Class', 'Listing ID', 'Classroom Ids*', 'Test Title*', 'Test Type*', 'Test Start Date Time',
   'Joining Grace Time(mins)*', 'Result Date Time', 'Subjects*', 'Syllabus Type*', 'Syllabus', 'Test Id', 'Test Cancelled?',
   'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?', 'Notes', 'AI suggestion (check it yourself)'];
@@ -58,13 +68,14 @@ function testingOnEdit(e) {
   try { testingBuildPlan(); } finally { e.range.setValue(false); }
 }
 
+/** false = another run is still busy. */
 function testingBuildPlan() {
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(30000)) return;
+  var lock = LockService.getUserLock();
+  if (!lock.tryLock(30000)) return false;
   try {
-    var ss = SpreadsheetApp.openById(T.SHEET_ID), sh = planTab_(ss);
+    var ss = open_(T.SHEET_ID, 'work sheet'), sh = planTab_(ss);
     var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
-    var rows = buildRows_(ss, today, addDays_(today, T.DAYS));
+    var rows = buildRows_(readBook_(ss), today, addDays_(today, T.DAYS));
     var log = logStatus_(ss);
     var out = rows.map(function (r) {
       var done = log[r.classId + '|' + r.name.toLowerCase() + '|' + r.key];
@@ -84,17 +95,18 @@ function testingBuildPlan() {
       ': ' + n('Scheduled') + ' scheduled, ' + n('Ready') + ' ready, ' + n('Needs fixing') + ' need fixing');
     sh.getRange('C3').setValue(testingCheckRules());
     Logger.log(sh.getRange('C2').getValue());
+    return true;
   } finally { lock.releaseLock(); }
 }
 
 /** Rebuilds every row of the real VLC_Classroom_* tabs from the planner and compares them cell by cell. Changes nothing. */
 function testingCheckRules() {
-  var ss = SpreadsheetApp.openById(T.SHEET_ID), same = 0, bad = [];
+  var ss = open_(T.SHEET_ID, 'work sheet'), from = readBook_(ss), same = 0, bad = [];
   ss.getSheets().forEach(function (sh) {
     var m = sh.getName().match(/^VLC_Classroom_(\d\d)-(\d\d)-(\d{4})_to_(\d\d)-(\d\d)-(\d{4})_/);
     if (!m || sh.getLastRow() < 3) return;
     var mine = {};
-    buildRows_(ss, m[3] + '-' + m[2] + '-' + m[1], m[6] + '-' + m[5] + '-' + m[4]).forEach(function (r) { mine[r.classId + '|' + r.csv[10]] = r.csv; });
+    buildRows_(from, m[3] + '-' + m[2] + '-' + m[1], m[6] + '-' + m[5] + '-' + m[4]).forEach(function (r) { mine[r.classId + '|' + r.csv[10]] = r.csv; });
     sh.getRange(3, 1, sh.getLastRow() - 2, 15).getDisplayValues().forEach(function (v) {
       if (!v[1]) return;
       var r = mine[v[1].trim() + '|' + v[10].trim()];
@@ -109,13 +121,89 @@ function testingCheckRules() {
   return text;
 }
 
+/* ---------------------------------------------------------------- whose sheets */
+
+/** b = { read, tab, centre, work } from the extension's set-up page. Without it: the owner's own planner sheet, as above. */
+function useBook_(b) {
+  if (!b) return;
+  var id = /^[\w-]{20,100}$/;
+  if (!id.test(b.read) || !id.test(b.work) || !b.tab || !b.centre) throw new Error('The set-up is not complete. Open Set up in the extension.');
+  T.BOOK = true; T.READ_ID = b.read; T.SHEET_ID = b.work; T.DUMP = String(b.tab); T.CENTRE = String(b.centre);
+}
+
+function open_(id, what) {
+  try { return SpreadsheetApp.openById(id); } catch (e) {
+    throw new Error('The ' + what + ' cannot be opened. Check the link, and that your Google account may open it. If it is an Excel file (.xlsx), open it in Google Sheets first and choose File > Save as Google Sheets.');
+  }
+}
+function readBook_(ss) { return T.READ_ID && T.READ_ID !== T.SHEET_ID ? open_(T.READ_ID, 'test sheet') : ss; }
+function tab_(ss, name) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) throw new Error('The tab ' + name + ' was not found in ' + ss.getName() + '.' + (T.BOOK ? ' Open Set up in the extension and save again.' : ''));
+  return sh;
+}
+
+function columns_(head) {
+  var c = {}, names = head.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); });
+  COLUMNS.forEach(function (x) { x[2].split('|').forEach(function (n) { if (c[x[0]] === undefined && names.indexOf(n) >= 0) c[x[0]] = names.indexOf(n); }); });
+  return c;
+}
+function missing_(c) { return COLUMNS.slice(0, 8).filter(function (x) { return c[x[0]] === undefined; }).map(function (x) { return x[1]; }); }
+/** The row with the headings: the one of the first 20 with the fewest missing. { row (0-based), c, gone } */
+function heading_(rows) {
+  var best = null;
+  rows.slice(0, 20).forEach(function (r, i) { var c = columns_(r), gone = missing_(c); if (!best || gone.length < best.gone.length) best = { row: i, c: c, gone: gone }; });
+  return best;
+}
+function letter_(i) { return (i > 25 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26); }
+function same_(a, b) { return squash_(a).toLowerCase() === squash_(b).toLowerCase(); }
+
+/** Which tabs of this sheet hold tests, newest first, and the centres in each. Changes nothing. */
+function connect_(b) {
+  var ss = open_(b.read, 'test sheet'), tabs = [], near = null;
+  ss.getSheets().forEach(function (sh) {
+    var last = sh.getLastRow();
+    if (last < 2 || sh.isSheetHidden()) return;
+    var h = heading_(sh.getRange(1, 1, Math.min(last, 20), sh.getLastColumn()).getDisplayValues()), c = h.c, gone = h.gone, top = h.row + 2, n = last - top + 1, latest = 0, centres = [];
+    if (n < 1) return;
+    if (gone.length) { if (!near || gone.length < near.gone.length) near = { tab: sh.getName(), gone: gone }; return; }
+    sh.getRange(top, c.DATE + 1, n, 1).getValues().forEach(function (v) { if (v[0] instanceof Date && +v[0] > latest) latest = +v[0]; });
+    sh.getRange(top, c.CENTRE + 1, n, 1).getDisplayValues().forEach(function (v) {
+      var name = squash_(v[0]), had = centres.filter(function (x) { return same_(x.name, name); })[0];
+      if (had) had.tests++; else if (name) centres.push({ name: name, tests: 1 });
+    });
+    centres.sort(function (x, y) { return x.name < y.name ? -1 : 1; });
+    if (centres.length) tabs.push({ tab: sh.getName(), latest: latest, column: letter_(c.CENTRE), row: h.row + 1, centres: centres });
+  });
+  if (!tabs.length) throw new Error('No tab with tests was found in ' + ss.getName() + '.' + (near ? ' The tab ' + near.tab + ' has no column ' + near.gone.join(', ') + '. The headings must be in the first 20 rows.' : ''));
+  tabs.sort(function (x, y) { return y.latest - x.latest; });
+  return { title: ss.getName(), tabs: tabs };
+}
+
+/** Saves nothing here: it only gets the work sheet ready and builds the first plan. Without a work sheet it makes a new one. */
+function setup_(b) {
+  var from = open_(b.read, 'test sheet'), v = tab_(from, b.tab).getDataRange().getValues(), h = heading_(v), c = h.c;
+  var mine = v.slice(h.row + 1).filter(function (r) { return same_(r[c.CENTRE], b.centre) && String(r[c.NAME]).trim(); });
+  if (h.gone.length || !mine.length) throw new Error('No tests of ' + b.centre + ' were found in the tab ' + b.tab + '. Connect the test sheet again.');
+  var fresh = !b.work, ss = fresh ? SpreadsheetApp.create('Test Scheduling Planner - ' + b.centre) : open_(b.work, 'work sheet'), first = ss.getSheets()[0];
+  useBook_({ read: b.read, tab: b.tab, centre: b.centre, work: ss.getId() });
+  planTab_(ss); logTab_(ss); sampleTab_(ss, from);
+  if (fresh) ss.deleteSheet(first);
+  if (!testingBuildPlan()) throw new Error('The sheet is busy. Please save again.');
+  return { work: T.SHEET_ID, title: ss.getName(), control: !!ss.getSheetByName('Automation Control'), built: String(ss.getSheetByName(T.PLAN).getRange('C2').getValue()),
+    undated: mine.filter(function (r) { return !(r[c.DATE] instanceof Date); }).length };
+}
+
 /* ---------------------------------------------------------------- the rules */
 
 function buildRows_(ss, from, to) {
-  var range = ss.getSheetByName(T.DUMP).getDataRange(), v = range.getValues(), shown = range.getDisplayValues(), rows = [];
-  for (var i = 1; i < v.length; i++) {
+  var range = tab_(ss, T.DUMP).getDataRange(), v = range.getValues(), shown = range.getDisplayValues(), rows = [];
+  var h = heading_(shown);
+  C = h.c;
+  if (h.gone.length) throw new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
+  for (var i = h.row + 1; i < v.length; i++) {
     var name = String(v[i][C.NAME]).trim(), d = v[i][C.DATE];
-    if (!name || !(d instanceof Date)) continue;
+    if (!name || !(d instanceof Date) || (T.CENTRE && !same_(v[i][C.CENTRE], T.CENTRE))) continue;
     var key = Utilities.formatDate(d, T.TZ, 'yyyy-MM-dd');
     if (key < from || key > to) continue;
     rows.push(oneRow_(v[i], name, key, String(shown[i][C.TIME]).trim(), i + 1));
@@ -137,15 +225,15 @@ function oneRow_(row, name, key, timeRaw, sheetRow) {
   var m = timeRaw.split(' - ')[0].trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   r.timeBad = !m;
   r.mins = m ? (Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]) : 540;
-  if (r.timeBad) r.fix.push('time in M' + sheetRow + ' cannot be read, 09:00 assumed');
+  if (r.timeBad) r.fix.push('time in ' + letter_(C.TIME) + sheetRow + ' cannot be read, 09:00 assumed');
   if (/eklavya/i.test(name) && /neet/i.test(curr) && r.mins >= 720 && r.mins < 1020) { r.mins = 540; r.notes.push('Rule D: moved to 09:00'); }
   if (r.mins === 1080) { r.mins = 1140; r.notes.push('Rule B: moved to 19:00'); }
   r.special = /^(UT|QT|HY|PF)(-| |$)/i.test(name);
   r.sunday = /^sun/i.test(String(row[C.DAY]).trim()) || new Date(key + 'T00:00:00Z').getUTCDay() === 0;
   if (r.sunday) r.fix.push('exam is on a Sunday');
   r.testId = testId_(row[C.LINK]);
-  if (!HEX.test(r.testId)) r.fix.push('no valid test link in AB' + sheetRow); // Rule C
-  if (!HEX.test(r.classId)) r.fix.push('no valid Classroom ID in D' + sheetRow);
+  if (!HEX.test(r.testId)) r.fix.push('no valid test link in ' + letter_(C.LINK) + sheetRow); // Rule C
+  if (!HEX.test(r.classId)) r.fix.push('no valid Classroom ID in ' + letter_(C.CLASS_ID) + sheetRow);
   var bio = [clean_(row[C.BOT]), clean_(row[C.ZOO])].filter(String).join(',');
   var parts = /neet/i.test(curr)
     ? [['Chemistry', clean_(row[C.CHEM])], ['Physics', clean_(row[C.PHY])], ['Biology', bio]]
@@ -175,7 +263,7 @@ function stamp_(key, days, mins) {
 /** Listing ID of every Test Log row marked Yes: class | test name | yyyy-MM-dd */
 function logStatus_(ss) {
   var map = {}, mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
-  ss.getSheetByName(T.LOG).getDataRange().getDisplayValues().slice(1).forEach(function (v) {
+  tab_(ss, T.LOG).getDataRange().getDisplayValues().slice(1).forEach(function (v) {
     var d = String(v[1]).trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
     if (d && v[7].trim() === 'Yes') map[v[2].trim() + '|' + v[4].trim().toLowerCase() + '|' + d[3] + '-' + mon[d[2]] + '-' + ('0' + d[1]).slice(-2)] = v[6].trim().toLowerCase();
   });
@@ -189,14 +277,37 @@ function planTab_(ss) {
   if (sh) return sh;
   sh = ss.insertSheet(T.PLAN, ss.getNumSheets());
   sh.setTabColor('#f4b400');
-  sh.getRange('A1').setValue('Test Scheduling Planner - upload plan. Source: Test DUMP 2026 and Test Log.').setFontWeight('bold').setFontSize(13);
-  sh.getRange('A2').setValue('Tick to rebuild now');
-  sh.getRange('B2').insertCheckboxes();
+  sh.getRange('A1').setValue('Test Scheduling Planner - upload plan. Source: ' + T.DUMP + ' and Test Log.').setFontWeight('bold').setFontSize(13);
+  sh.getRange('A2').setValue(T.BOOK ? 'Last filled' : 'Tick to rebuild now'); // with BOOK the extension rebuilds it at every start
+  if (!T.BOOK) sh.getRange('B2').insertCheckboxes();
   sh.getRange('A3').setValue('Rule check');
   sh.getRange(T.FIRST_ROW - 1, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setBackground('#fff2cc');
   sh.setFrozenRows(T.FIRST_ROW - 1);
   sh.setColumnWidth(1, 130).setColumnWidth(2, 95).setColumnWidth(3, 250).setColumnWidth(8, 150).setColumnWidth(10, 150).setColumnWidth(13, 260).setColumnWidth(19, 320);
   return sh;
+}
+
+function logTab_(ss) {
+  if (ss.getSheetByName(T.LOG)) return;
+  var sh = ss.insertSheet(T.LOG, ss.getNumSheets());
+  sh.getRange(1, 1, 1, 9).setValues([['Logged Date', 'Exam Date', 'Classroom ID', 'Classroom Name', 'Test Name', 'Test ID', 'Listing ID', 'Scheduled?', 'Remarks / Status']])
+    .setFontWeight('bold').setBackground('#1e7e34').setFontColor('#ffffff');
+  sh.setFrozenRows(1);
+  [90, 90, 180, 230, 215, 180, 185, 85, 600].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+}
+
+/** The last tests of this centre that are over, for the button Test sample. A tab that somebody made by hand is left alone. */
+function sampleTab_(ss, from) {
+  var sh = ss.getSheetByName(T.SAMPLE), mark = 'SAMPLE ONLY - made by Set up. For the button Test sample in V-Tools. Nothing in this tab is ever uploaded.';
+  if (sh && String(sh.getRange('A1').getValue()) !== mark) return;
+  if (!sh) sh = ss.insertSheet(T.SAMPLE, ss.getNumSheets());
+  var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
+  var rows = buildRows_(from, addDays_(today, -30), addDays_(today, -1)).filter(function (r) { return !r.fix.length; });
+  rows = rows.sort(function (a, b) { return a.key < b.key ? 1 : -1; }).slice(0, 4).map(function (r) { return ['Ready', r.key, r.cls].concat(r.csv, [r.notes.join('; '), '']); });
+  sh.getRange('A1').setValue(mark).setFontWeight('bold');
+  sh.getRange(4, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setBackground('#f4b400');
+  sh.getRange(5, 1, 4, HEAD.length).clearContent();
+  if (rows.length) { sh.getRange(5, 1, rows.length, HEAD.length).setNumberFormat('@').setValues(rows); sh.setRowHeightsForced(5, rows.length, 24); }
 }
 
 /* ---------------------------------------------------------------- optional AI */
@@ -245,26 +356,32 @@ function providers_() {
 }
 
 /* ---------------------------------------------------------------- Listing IDs from the extension */
-// Web app: Execute as me, access ONLY MYSELF. The extension calls it after it has seen each test live, linked, not cancelled and
+// Two web apps use this file. The owner's own: Execute as me, access ONLY MYSELF. The shared one is a separate project: Execute as the
+// USER ACCESSING it, so it can open only what that person can open, and the owner's sheets and keys stay out of it. The extension calls it after it has seen each test live, linked, not cancelled and
 // with the right times in V-Tools. The one-time key from doGet keeps other websites from sending anything here.
 
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
 
-function doGet() {
+function doGet(e) {
+  if (e && e.parameter && e.parameter.page) return ContentService.createTextOutput('Google is connected. Close this tab and go back to the Set up page.');
   var key = Utilities.getUuid();
-  CacheService.getScriptCache().put('key:' + key, '1', 300);
+  CacheService.getUserCache().put('key:' + key, '1', 300);
   return json_({ key: key });
 }
 
 function doPost(e) {
   try {
-    var body = JSON.parse(e.postData.contents), cache = CacheService.getScriptCache(), k = 'key:' + body.key;
+    var body = JSON.parse(e.postData.contents), cache = CacheService.getUserCache(), k = 'key:' + body.key;
     if (cache.get(k) !== '1') return json_({ error: 'The key is not valid any more. Please try again.' });
     cache.remove(k);
+    if (body.do === 'connect') return json_(connect_(body.book));
+    if (body.do === 'setup') return json_(setup_(body.book));
+    useBook_(body.book);
+    if (body.do === 'build') return json_(testingBuildPlan() ? { ok: true } : { error: 'The sheet is busy. Please try again.' });
     if (!body.tests.length) return json_({ tests: [] }); // the extension only asks if writing works
-    var lock = LockService.getScriptLock(), out;
+    var lock = LockService.getUserLock(), out;
     if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
-    try { out = testingRecord_(SpreadsheetApp.openById(T.SHEET_ID), body.tests); } finally { lock.releaseLock(); }
+    try { out = testingRecord_(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
     testingBuildPlan();
     return json_({ tests: out });
   } catch (err) { return json_({ error: String(err.message || err) }); }
@@ -311,8 +428,8 @@ function newUpload_(ss, fresh, now) {
   var dmy = function (k) { return k.split('-').reverse().join('-'); }, days = fresh.map(function (x) { return x.p[1]; }).sort();
   var name = 'VLC_Classroom_' + dmy(days[0]) + '_to_' + dmy(days[days.length - 1]) + '_' + Utilities.formatDate(now, T.TZ, 'dd-MM-yyyy');
   var old = ss.getSheets().filter(function (x) { return /^VLC_Classroom_/.test(x.getName()); })[0], sh = ss.getSheetByName(name);
+  if (!sh && !old) sh = firstUpload_(ss, name);
   if (!sh) {
-    if (!old) throw new Error('There is no VLC_Classroom tab to copy the layout from.');
     sh = old.copyTo(ss).setName(name);
     var had = sh.getLastRow() - 2;
     if (had > 0) sh.getRange(3, 1, had, 15).clearContent().clearNote();
@@ -329,14 +446,27 @@ function newUpload_(ss, fresh, now) {
   });
 }
 
+/** The very first CSV tab of a new work sheet, with the headings of the V-Tools template. */
+function firstUpload_(ss, name) {
+  var sh = ss.insertSheet(name, 0), date = 'format: dd/mm/yy HH24:MM';
+  sh.getRange(1, 1, 1, 15).setValues([HEAD.slice(3, 18)]).setFontWeight('bold').setBackground('#00b050').setFontColor('#ffffff');
+  sh.getRange(2, 1, 1, 15).setValues([['Leave this empty for a new listing that needs to be added', 'Valid classroomID or comma separated classroomIDs.', 'Let us follow a good naming scheme here',
+    'REGULAR/BENCHMARK-TYPE/MOCK/MISC', date, 'e.g. 10', date, 'comma separated list of valid subject names', 'FULL/OPEN', 'For Open Syllabus type, below entry is mandatory', 'valid TestID', 'Y/N',
+    'No of days Subjective test will be available to attempt', '', 'Y/N']]).setFontStyle('italic').setFontSize(9).setBackground('#e2efda').setWrap(true);
+  sh.getRange(3, 1, 1, 15).setBackground('#f0fff4');
+  sh.setFrozenRows(2);
+  [220, 220, 220, 220, 160, 165, 160, 220, 95, 320, 175, 100, 220, 60, 120].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  return sh;
+}
+
 function logDay_(key) { return Utilities.formatDate(new Date(key + 'T12:00:00+05:30'), T.TZ, 'dd-MMM-yyyy'); }
 function logRow_(ss, t, p) {
-  var day = logDay_(p[1]), all = rowsOf_(ss.getSheetByName(T.LOG), 2, 9).map(function (v, i) { return { row: i + 2, v: v }; });
+  var day = logDay_(p[1]), all = rowsOf_(tab_(ss, T.LOG), 2, 9).map(function (v, i) { return { row: i + 2, v: v }; });
   all = all.filter(function (x) { return x.v[2] === t.classId && ('0' + x.v[1]).slice(-11) === day; });
   return all.filter(function (x) { return x.v[5].toLowerCase() === t.testId; })[0] || all.filter(function (x) { return x.v[4].toLowerCase() === p[5].toLowerCase(); })[0];
 }
 function logId_(ss, t, p, stamp, now) {
-  var sh = ss.getSheetByName(T.LOG), had = logRow_(ss, t, p);
+  var sh = tab_(ss, T.LOG), had = logRow_(ss, t, p);
   if (had && had.v[6] === t.id && had.v[7] === 'Yes' && had.v[5] === t.testId) return; // already right: leave the remark alone
   var note = 'Scheduled; found in V-Tools by the Test Scheduling Planner ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
     (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');

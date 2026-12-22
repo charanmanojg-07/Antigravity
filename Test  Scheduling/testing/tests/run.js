@@ -8,7 +8,8 @@ const A = '68ad51fb417c7b3f191ea457', D = '68ad51fbc4ea38216bf7ebe9', N = '68ad5
 const row = (cls, curr, name, date, time, link, o = {}) => {
   const r = Array(28).fill(''); r[2] = 'Class'; r[3] = cls; r[4] = curr; r[7] = name; r[12] = time; r[27] = link;
   r[10] = vm.runInContext(`new Date('${date}T00:00:00+05:30')`, ctx); r[13] = o.day || 'Mon'; r[16] = 'P'; r[17] = 'C'; r[18] = 'M'; r[19] = 'B'; r[20] = o.zoo === undefined ? 'Z' : o.zoo; return r; };
-const build = rows => { const v = [Array(28).fill('')].concat(rows);
+const HEADS = 'Zone,Center Name,Classroom Name,Classroom ID,Curriculum,Grade Curriculum,Batch Type,Test Name,Test Pattern,Test Type,Test Date,Month,Time,Day,Test Category,Max Marks,Physics,Chemistry,Math,Botany/Biology,Zoology,English,SST,Subject,Standard Test Name,Test Mode,Set,Test Link'.split(',');
+const build = rows => { const v = [HEADS].concat(rows);
   ctx.ss = { getSheetByName: () => ({ getDataRange: () => ({ getValues: () => v, getDisplayValues: () => v }) }) };
   return vm.runInContext("buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); };
 const L = 'https://www.vedantu.com/test/';
@@ -24,6 +25,19 @@ t('Eklavya NEET afternoon moves to 09:00 (21-Dec)', () => { const r = build([row
 t('UT: 30 minutes and +5 days, over the month end', () => is(build([row(A, 'JEE', 'UT-05', '2026-12-28', '9:00 AM - 10:00 AM', L + '6b2619cf908e3972b69ea0f3')])[0], '28/12/2026 09:00:00', '30', '02/01/2027 20:00:00'));
 t('missing link, unreadable time and Sunday all need fixing', () => { const r = build([row(A, 'JEE', 'RT-1', '2026-12-28', 'morning', 'soon'), row(A, 'JEE', 'RT-2', '2026-12-27', '9:00 AM', L + '6b2619cf908e3972b69ea0f3')]);
   assert.equal(r[0].fix.length, 2); assert.equal(r[0].csv[10], ''); assert.match(r[1].fix.join(), /Sunday/); });
+t('the centre column is found by its heading, in another column and another row, and only that centre is taken', () => {
+  const mixed = [2, 27, 10, 1, 12, 3, 4, 7, 13, 16, 17, 18, 19, 20], mix = r => mixed.map(i => r[i]);
+  const one = (centre, name) => { const r = row(A, 'JEE', name, '2026-12-28', '9:00 AM', 'soon'); r[1] = centre; return mix(r); };
+  const v = [['Test planner 2027'], [], mix(HEADS).map(h => h === 'Center Name' ? 'CENTRE NAME ' : h), one('Adilabad', 'RT-1'), one(' adilabad ', 'RT-2'), one('Warangal', 'RT-3')].map(r => mixed.map((_, i) => r[i] ?? ''));
+  const sh = { getName: () => 'Tests 2027', isSheetHidden: () => false, getLastRow: () => v.length, getLastColumn: () => 14, getDataRange: () => ({ getValues: () => v, getDisplayValues: () => v }),
+    getRange: (r, c, h, w) => { const x = () => v.slice(r - 1, r - 1 + h).map(q => q.slice(c - 1, c - 1 + w)); return { getValues: x, getDisplayValues: x }; } };
+  ctx.SpreadsheetApp = { openById: () => ({ getName: () => 'My tests', getSheets: () => [sh] }) };
+  const got = JSON.parse(JSON.stringify(vm.runInContext("connect_({ read: 'x' })", ctx)));
+  assert.deepEqual([got.tabs[0].tab, got.tabs[0].column, got.tabs[0].row, got.tabs[0].centres], ['Tests 2027', 'D', 3, [{ name: 'Adilabad', tests: 2 }, { name: 'Warangal', tests: 1 }]]);
+  ctx.ss = { getSheetByName: () => sh };
+  const names = centre => { ctx.centre = centre; const r = vm.runInContext("T.CENTRE = centre; buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); vm.runInContext("T.CENTRE = ''", ctx); return r; };
+  assert.equal(names('Adilabad').map(r => r.name).join(), 'RT-1,RT-2'); const w = names('Warangal'); assert.equal(w[0].name, 'RT-3'); assert.match(w[0].fix.join(), /AB|link in B6/); assert.equal(names('').length, 3);
+  v[2][3] = 'Zone'; assert.throws(() => vm.runInContext("connect_({ read: 'x' })", ctx), /has no column Center Name/); });
 t('no dangling comma when Zoology is none', () => assert.equal(build([row(N, 'NEET', 'RT-3', '2026-12-28', '9:00 AM', L + 'a'.repeat(24), { zoo: 'None' })])[0].csv[9], 'C; \nP; \nB'));
 
 const plan = o => ({ status: 'Ready', classId: D, title: 'RT-11', start: ist('04/01/2027 09:00:00'), grace: 180, result: ist('07/01/2027 20:00:00'), testId: 'a'.repeat(24), listingId: '', notes: '', ...o });
@@ -146,9 +160,9 @@ t('anything that is not in the plan or is no Listing ID is refused and nothing i
   for (const bad of [{ ...sent(P1, ID), testId: T2 }, sent(P1, 'hello'), { ...sent(P1, ID), start: '28/12/2026 10:00:00' }, sent(P1, '=1+1')]) assert.equal(write(b, bad)[0].ok, false);
   assert.equal(JSON.stringify(b.list.map(x => x.v)), before); });
 t('the web app wants its one-time key', () => {
-  const kept = {}; ctx.CacheService = { getScriptCache: () => ({ get: k => kept[k] || null, put: (k, v) => { kept[k] = v; }, remove: k => { delete kept[k]; } }) }; ctx.Utilities.getUuid = () => 'k1';
-  ctx.ContentService = { MimeType: {}, createTextOutput: x => ({ setMimeType: () => JSON.parse(x) }) }; ctx.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
-  const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []); ctx.SpreadsheetApp.openById = () => b; ctx.testingBuildPlan = () => {};
+  const kept = {}; ctx.CacheService = { getUserCache: () => ({ get: k => kept[k] || null, put: (k, v) => { kept[k] = v; }, remove: k => { delete kept[k]; } }) }; ctx.Utilities.getUuid = () => 'k1';
+  ctx.ContentService = { MimeType: {}, createTextOutput: x => ({ setMimeType: () => JSON.parse(x) }) }; ctx.LockService = { getUserLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []); ctx.SpreadsheetApp.openById = () => b; ctx.testingBuildPlan = () => true;
   const post = key => ctx.doPost({ postData: { contents: JSON.stringify({ key, tests: [sent(P1, ID)] }) } });
   assert.match(post('k1').error, /not valid/); ctx.doGet(); assert.deepEqual(JSON.parse(JSON.stringify(ctx.doPost({ postData: { contents: '{"key":"k1","tests":[]}' } }))), { tests: [] }); assert.equal(ctx.doGet().key, 'k1'); assert.equal(post('k1').tests[0].ok, true); assert.match(post('k1').error, /not valid/); });
 
