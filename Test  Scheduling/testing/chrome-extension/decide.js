@@ -70,8 +70,8 @@ function decide(p, listings, plan = [], now = Date.now()) {
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
 }
 
-// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead, the automatic run up to 3.
-const SOON = [1, 2], NEXT4 = [0, 4], NEXT3 = [0, 3];
+// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" from today up to 4 days ahead, the automatic run as chosen (autoDays).
+const SOON = [1, 2], NEXT4 = [0, 4];
 const inWindow = (p, now = Date.now(), days = SOON) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= days[0] && d <= days[1]; };
 const toUpload = (p, d, now, days) => /^Would/.test(d.act) && inWindow(p, now, days);
 
@@ -126,10 +126,16 @@ function checkReview(rows, jobs) {
   return { bad, look };
 }
 
-// Automatic run: once a day between 18:00 and 19:00 India time, on the chosen weekdays (1 = Monday to 6 = Saturday, never Sunday).
+// Automatic run: { on, from, to, at, days, last }. Once a day within an hour from the chosen India time ('HH:MM', 18:00 if none), on the chosen weekdays (1 = Monday to 6 = Saturday, never Sunday).
+const autoAt = a => /^([01]\d|2[0-3]):[0-5]\d$/.test(a?.at) ? a.at : '18:00';
+// Minutes since today's chosen time, below 0 before it
+const autoLate = (a, now = Date.now()) => { const t = new Date(now + 198e5), [h, m] = autoAt(a).split(':'); return t.getUTCHours() * 60 + t.getUTCMinutes() - h * 60 - m; };
+const clock = at => { const [h, m] = at.split(':'); return (h % 12 || 12) + ':' + m + (h < 12 ? ' AM' : ' PM'); };
+// Exams from today up to 1-4 days ahead, 3 if nothing is chosen
+const autoDays = a => [0, [1, 2, 3, 4].includes(a?.days) ? a.days : 3];
 function autoDue(a, now = Date.now()) {
-  const t = new Date(now + 198e5), d = t.getUTCDay();
-  return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && t.getUTCHours() === 18;
+  const d = new Date(now + 198e5).getUTCDay(), late = autoLate(a, now);
+  return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && late >= 0 && late < 60;
 }
 
 // The planner has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
@@ -140,4 +146,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, NEXT3, autoDue, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

@@ -39,10 +39,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   saved().then(book => sheet({ book, tests: msg.record })).then(reply);
   return true;
 });
-// Fills the Upload Plan again from the test sheet. The owner's own sheet does that by itself at 10:00 and 17:00.
+// Fills the Upload Plan again from the test sheet, so that a run at any time works with today's sheet. The owner's own sheet is also filled at 10:00 and 17:00, so there a failed refresh is no reason to stop.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg !== 'fresh') return;
-  saved().then(book => book ? sheet({ do: 'build', book }) : {}).then(got => reply(got.error ? { error: got.error } : { csv: '' }));
+  saved().then(async book => { const got = book || self.MINE ? await sheet({ do: 'build', book }) : {}; reply(book && got.error ? { error: got.error } : { csv: '' }); });
   return true;
 });
 // The Set up page: connect a test sheet, get the work sheet ready. Only from the extension's own page.
@@ -72,11 +72,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 
-// From 18:10: the automatic run is due but no V-Tools page has started it, so tell the owner once.
+// 10 minutes after the chosen time: the automatic run is due but no V-Tools page has started it, so tell the owner once.
 chrome.alarms.create('late', { periodInMinutes: 5 });
 chrome.alarms.onAlarm.addListener(async () => {
   const { auto, told } = await chrome.storage.local.get(['auto', 'told']), today = keyOf(Date.now());
-  if (told === today || !autoDue(auto) || new Date(Date.now() + 198e5).getUTCMinutes() < 10) return;
+  if (told === today || !autoDue(auto) || autoLate(auto) < 10) return;
   await chrome.storage.local.set({ told: today });
-  await tgSay('The 6 PM run has not started. Open or refresh the V-Tools test scheduling page and sign in before 7 PM. It then starts by itself.').catch(() => {});
+  const [h, m] = autoAt(auto).split(':'), end = h === '23' ? 'midnight' : clock(String(Number(h) + 1).padStart(2, '0') + ':' + m);
+  await tgSay(`The ${clock(autoAt(auto))} run has not started. Open or refresh the V-Tools test scheduling page and sign in before ${end}. It then starts by itself.`).catch(() => {});
 });

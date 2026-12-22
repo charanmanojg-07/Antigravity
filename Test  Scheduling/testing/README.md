@@ -21,7 +21,7 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 
 ## Test schedule and Automation (version 0.10.0, owner, 22-Dec-2026)
 - **Test schedule (manual):** one press does all the steps above for exams from today up to 4 days ahead. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
-- **Automation:** the owner chooses from which weekday to which weekday (Monday to Saturday, never Sunday) and presses **Turn on**. It is off until then. On those days, once between 18:00 and 19:00 India time, it does the same as Test schedule for exams up to 3 days ahead, and waits at Confirm changes for the approval. The V-Tools bulk scheduling page must be open and signed in. It leaves the page alone when someone is working on it. The choice is kept in that Chrome (`chrome.storage`).
+- **Automation:** the owner chooses from which weekday to which weekday (Monday to Saturday, never Sunday), the **time** (India time, 6 PM if nothing is chosen) and **how many days ahead** (1 to 4, normally 3; since 1.4.0) and presses **Turn on**. It is off until then. On those days, once within an hour from that time, it fills the Upload Plan again and does the same as Test schedule for those exams, and waits at Confirm changes for the approval. The V-Tools bulk scheduling page must be open and signed in. It leaves the page alone when someone is working on it. The choice is kept in that Chrome (`chrome.storage`).
 - A test without a Test ID is left out and named in the report; the other tests of that day still go up. A rule to hold the whole day was asked for and withdrawn the same evening (a test may be postponed at the last moment).
 - Both stop when the plan is older than 2 days or when another uploader is chosen. Neither uses Claude's cloud tasks or Antigravity.
 
@@ -33,7 +33,7 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 - **Test sample** also asks the script whether writing works, without writing anything.
 
 ## Start and Back (version 1.3.0, owner, 22-Dec-2026)
-Test scheduling, Test schedule and Test sample first show what they do, with **Start** and **Back**. Nothing runs before Start. Every result and the Automation page have **Back** to the menu; the page Sheets and centre / Telegram has **Back to V-Tools**. Only the automatic run at 6 PM starts without a press.
+Test scheduling, Test schedule and Test sample first show what they do, with **Start** and **Back**. Nothing runs before Start. Every result and the Automation page have **Back** to the menu; the page Sheets and centre / Telegram has **Back to V-Tools**. Only the automatic run starts without a press, at the time chosen under Automation. A time that has already passed today starts on the next chosen day.
 
 ## Sheets and centre, for anybody (version 1.2.0, owner, 22-Dec-2026)
 Logo > **Sheets and centre** opens the set-up page. A new installation opens it by itself.

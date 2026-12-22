@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, NEXT4, autoDue, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, NEXT4, autoDue, autoAt, autoDays, clock, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -73,6 +73,13 @@ t('a test without a Test ID is left out, the other tests of that day still go up
   const p = planOf(full(), full({ title: 'RT-12', test: '', id: 'e'.repeat(24), status: 'Needs fixing' })), d = p.map(x => decide(x, [], p, NOW));
   assert.deepEqual(d.map(x => x.act), ['Would add a new listing', 'Fix the planner first']);
   assert.deepEqual(crossCheck(makeCsv([{ p: p[0], d: d[0] }]), p, {}, NOW), []); });
+t('the automatic run at a chosen time, for the chosen number of days', () => {
+  const at = (time, s) => autoDue({ on: true, from: 1, to: 6, at: time }, ist(s));
+  assert.deepEqual(['21/12/2026 09:29:59', '21/12/2026 09:30:00', '21/12/2026 10:29:59', '21/12/2026 10:30:00', '21/12/2026 18:00:00'].map(s => at('09:30', s)), [false, true, true, false, false]);
+  assert.deepEqual(['21/12/2026 23:45:00', '22/12/2026 00:05:00'].map(s => at('23:30', s)), [true, false]);
+  assert.equal(at('99:99', '21/12/2026 18:00:00'), true);
+  assert.deepEqual([autoAt(null), autoAt({ at: '07:05' }), clock('00:05'), clock('12:00'), clock('18:00')], ['18:00', '07:05', '12:05 AM', '12:00 PM', '6:00 PM']);
+  assert.deepEqual([autoDays(null), autoDays({ days: 2 }), autoDays({ days: 9 })], [[0, 3], [0, 2], [0, 3]]); });
 t('the automatic run: chosen weekdays only, 18:00 to 19:00, once a day, never Sunday', () => {
   const a = { on: true, from: 1, to: 2 }, at = (s, x = a) => autoDue(x, ist(s)); // 21-Dec-2026 is a Monday
   assert.deepEqual(['21/12/2026 17:59:59', '21/12/2026 18:00:00', '22/12/2026 18:59:00', '22/12/2026 19:00:00', '23/12/2026 18:10:00'].map(s => at(s)), [false, true, true, false, false]);
