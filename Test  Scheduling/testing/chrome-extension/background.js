@@ -1,7 +1,7 @@
 // Reads the planner sheet with the owner's own Google sign-in. Reading is all it does.
 const read = (tab, range) => 'https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/gviz/tq?tqx=out:csv&headers=0&sheet=' +
   encodeURIComponent(tab) + '&range=' + range;
-const PLACES = { plan: read('TESTING - Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('TESTING - Upload Plan', 'C2:C3') };
+const PLACES = { plan: read('TESTING - Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('TESTING - Upload Plan', 'C2:C3'), sample: read('TESTING - Sample', 'A4:L12') };
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!PLACES[msg]) return;

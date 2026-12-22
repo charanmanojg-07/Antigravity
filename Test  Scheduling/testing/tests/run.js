@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY, selfTest, readSample } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -83,6 +83,12 @@ t('review page: a changed existing listing is left to the owner', () => { const 
 t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); assert.equal(NOBODY, 'Cloud only (no upload)'); });
 t("only upload.js presses V-Tools buttons: Upload, Confirm and Back, once each", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
   for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 3);
-  assert.equal(src("panel.js").match(/pressConfirm/g).length, 1); assert.doesNotMatch(src("panel.js").split("async function systems()")[1], /pressConfirm|finish\(|review\(/); });
+  assert.equal(src("panel.js").match(/pressConfirm/g).length, 1); assert.doesNotMatch(src("panel.js").split("async function practice()")[1], /pressConfirm|finish\(|review\(/); });
 t("system test: the rules pass on any day", () => { for (let d = 0; d < 40; d++) assert.deepEqual(selfTest(Date.parse("2026-12-10T23:50:00+05:30") + d * 864e5).map(x => x[1]), ["", "", ""]); });
+const sampleCsv = (o = {}) => [['Sample', 'Class', 'Classroom ID', 'Test Title', 'Start', 'Result', 'Test ID', 'Listing ID', 'Linked Test ID', 'Cancelled?', 'Start in V-Tools', 'What should happen'],
+  ['x', 'c', A, 'RT-91', '23/12/2026 09:00:00', '26/12/2026 20:00:00', T2, ID, T2, o.gone || 'No', '23/12/2026 ' + (o.at || '09:00:00'), '']].map(r => r.join(',')).join('\n');
+t('sample: always tomorrow, also from an old date and over the year end', () => { for (const day of ['2026-12-22', '2026-12-31', '2027-02-27']) { const now = Date.parse(day + 'T21:00:00+05:30'), [s] = readSample(sampleCsv(), now);
+  assert.equal(s.p.date, new Date(now + 198e5 + 864e5).toISOString().slice(0, 10)); assert.match(s.p.raw[7], / 09:00:00$/); assert.equal(s.p.result - s.p.start, 3 * 864e5 + 11 * 36e5); assert.equal(decide(s.p, s.listings, [s.p], now).act, 'Already scheduled'); } });
+t('sample: cancelled or wrong time changes the answer', () => { const f = o => { const [s] = readSample(sampleCsv(o)); return decide(s.p, s.listings, [s.p]); };
+  assert.equal(f({ gone: 'Yes' }).id, undefined); assert.match(f({ gone: 'Yes' }).act, /new listing/); assert.equal(f({ at: '14:00:00' }).id, ID); });
 console.log(n + ' tests passed');

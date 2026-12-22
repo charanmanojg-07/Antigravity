@@ -1,5 +1,5 @@
 // The TESTING panel on the V-Tools bulk scheduling page: check V-Tools, make the CSV, cross-check it, then upload.
-// It uploads only after two clicks by the owner, and never while another automation is set to upload.
+// One click by the owner uploads and confirms (owner, 22-Dec-2026). Never while another automation is set to upload, and it stops on anything unexpected.
 (() => {
   if (window.top !== window || !location.pathname.includes('classroom-bulk-test-scheduling') || document.getElementById('adb-testing')) return;
 
@@ -14,7 +14,7 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-  </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="systems">Test all systems</button>`;
+  </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="practice">Test (sample)</button> <button id="systems">Check all systems</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
 
@@ -89,7 +89,7 @@
         const a = el('a', 'Download the checked CSV'), p = el('p', 'Step 3 done: every row matches the planner and V-Tools. ', 'ok');
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = fileName(todo); p.append(a); out.push(p);
         const choice = readChoice(await ask('choice'));
-        out.push(choice === NOBODY ? button(`Step 4: send ${todo.length} row(s) to the V-Tools review page`, () => review(csv))
+        out.push(choice === NOBODY ? button(`Upload and confirm ${todo.length} test(s)`, () => review(csv))
           : el('p', `Step 4, upload: off, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`, 'stop'));
       }
     }
@@ -109,8 +109,9 @@
     if (bad.length) return box.replaceChildren(el('p', 'Stopped, nothing was changed. The review page is not as expected: ' + bad.join('. ') + '. Refresh the page to leave it.', 'stop'));
     if (look.length) return box.replaceChildren(el('p', 'Nothing is changed yet. These existing listings will be changed. Read them and compare with the review page:', 'do'), ...look.map(l => el('p', l)),
       el('p', 'If they are right, press "Confirm changes" on the V-Tools page yourself. If not, refresh the page. Then press "TESTING: check tests" again.'));
-    box.replaceChildren(el('p', `Step 4 done: the review page shows exactly our ${todo.length} new test(s). Nothing is changed yet.`, 'ok'), ...todo.map(j => el('p', `${j.p.title}, ${j.p.cls}, ${show(j.p.start)}`)),
-      button(`Step 5: confirm ${todo.length} test(s) in V-Tools`, async () => { await again(); await finish(todo, await pressConfirm()); }));
+    box.replaceChildren(el('p', `Step 5: the review page shows exactly our ${todo.length} new test(s). Confirming...`));
+    await again();
+    await finish(todo, await pressConfirm());
   }
 
   async function finish(todo, said) {
@@ -123,9 +124,43 @@
       await new Promise(r => setTimeout(r, 3000));
     }
     const good = jobs.every(j => j.d.act === 'Already scheduled');
-    box.replaceChildren(el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. Tell Claude, so the Listing IDs go into the Test Log.`
-      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs));
+    const ids = el('button', 'Copy the Listing IDs');
+    ids.onclick = async () => { await navigator.clipboard.writeText(jobs.map(({ p, d }) => [p.date, p.classId, p.cls, p.title, p.testId, d.id].join('\t')).join('\n')); ids.textContent = 'Copied'; };
+    box.replaceChildren(el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
+      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs), ...(good ? [ids] : []));
   }
+  function grid(heads, rows) {
+    const table = el('table'), top = table.insertRow();
+    heads.forEach(h => top.append(el('th', h)));
+    rows.forEach(r => { const tr = table.insertRow(); r.forEach(c => tr.append(el('td', ...[].concat(c)))); });
+    return table;
+  }
+
+  // "Test (sample)": the same steps as a real run, on the pretend tests of the tab TESTING - Sample. Nothing is sent to V-Tools.
+  async function practice() {
+    const list = readSample(await ask('sample')), plan = list.map(s => s.p), held = {};
+    list.forEach(s => (held[s.p.classId] ??= []).push(...s.listings));
+    const jobs = list.map(s => ({ ...s, d: decide(s.p, held[s.p.classId], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d));
+    if (!todo.length) throw new Error('No sample needs an upload. Change a yellow cell in the tab TESTING - Sample.');
+    const csv = makeCsv(todo), bad = crossCheck(csv, plan, held), clock = t => show(t).slice(6);
+    const a = el('a', 'Download the sample CSV'), dl = el('p', `3. The CSV. ${todo.length} of ${jobs.length} samples need an upload. A blank Listing ID means a new test. `, 'ok');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = 'SAMPLE_do_not_upload.csv'; dl.append(a);
+    const p0 = plan[0], out = [
+      el('p', 'PRACTICE with sample tests. Nothing here goes to V-Tools or to students.', 'do'),
+      el('p', `1. The planner. Read ${jobs.length} samples from the tab TESTING - Sample and set them for tomorrow, ${p0.date.split('-').reverse().join('-')}, ${clock(p0.start)} to ${clock(p0.start + p0.grace * 6e4)}.`, 'ok'),
+      el('p', '2. The V-Tools check. Looked at Classroom ID, Listing ID and Cancelled for each sample.', 'ok'),
+      grid(['Sample', 'Classroom ID', 'Listing ID', 'Cancelled?', 'What the extension does'], jobs.map(j => [j.name, j.p.classId, j.listings.map(l => l.id).join(', ') || 'none', j.listings.length ? yes(j.listings[0].isTestCancelled) : '-', [j.d.act + '. ' + j.d.why, /^Already sch/.test(j.d.act) ? 'ok' : /^Would/.test(j.d.act) ? 'do' : 'stop']])),
+      dl, grid(CSV_HEAD[0].slice(0, 12), parseCsv(csv).slice(2).map(r => r.slice(0, 12).map(c => c || 'blank')))];
+    if (bad.length) return box.replaceChildren(...out, el('p', '4. The cross-check found a mistake, so it stops here: ' + bad.join('. '), 'stop'));
+    out.push(el('p', '4. The cross-check. Every row matches the planner and V-Tools.', 'ok'), el('p', `5. The review page. V-Tools shows the ${todo.length} changes and waits at Confirm changes. Should I upload?`, 'do'));
+    const ask2 = el('p'), end = (...x) => { ask2.replaceChildren(...x); x[0].scrollIntoView({ block: 'nearest' }); };
+    const yesB = el('button', 'Yes, upload'), noB = el('button', 'No, stop');
+    noB.onclick = () => end(el('span', 'Stopped. In a real run nothing would change in V-Tools.', 'stop'));
+    yesB.onclick = () => end(el('span', `6. Confirmed, for practice only: nothing was uploaded. 7. In a real run I now search V-Tools again and take the Listing IDs:`, 'ok'),
+      grid(['Test', 'Classroom ID', 'Listing ID'], todo.map(j => [j.p.title, j.p.classId, j.d.id ? j.d.id + ' (kept)' : 'a new ID from V-Tools'])));
+    ask2.append(yesB, ' ', noB); box.replaceChildren(...out, ask2);
+  }
+
   // Tries every part and says which one works. It goes as far as the V-Tools review page and never confirms.
   async function systems() {
     const table = el('table'), head = table.insertRow(), count = { Working: 0, Problem: 0, 'Not tested': 0 };
@@ -177,6 +212,7 @@
   }
 
   root.querySelector('#check').onclick = run(check);
+  root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#systems').onclick = run(systems);
   document.body.append(host);
 })();
