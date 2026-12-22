@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice } = require('../chrome-extension/decide.js');
+const { decide, code, readPlan, ist, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Testing_Planner.gs'), 'utf8'), ctx);
 
@@ -80,7 +80,7 @@ t('review page: missing Test ID stops', () => assert.ok(rev({ lines: lines.slice
 t('review page: any unknown line stops', () => assert.match(rev({ lines: lines.concat('Test is cancelled') }).bad.join(), /unexpected/));
 t('review page: another class or an extra row stops', () => { assert.ok(rev({ cls: D }).bad.length); assert.ok(checkReview([{ cls: A, title: 'CT-15', lines }, { cls: A, title: 'x', lines }], job).bad.length); });
 t('review page: a changed existing listing is left to the owner', () => { const r = checkReview([{ cls: A, title: 'CT-15', lines: ['syllabus is added /syllabus is changed'] }], [{ p: p3, d: { id: ID } }]); assert.equal(r.bad.length, 0); assert.match(r.look[0], /Listing c+/); });
-t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); });
+t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); assert.equal(NOBODY, 'Cloud only (no upload)'); });
 t("only upload.js presses V-Tools buttons: Upload once, Confirm once", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
   for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 2); });
 console.log(n + ' tests passed');

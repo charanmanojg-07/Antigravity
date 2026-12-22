@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "TESTING - Adilabad Test Scheduling (owner clicks to upload)",
-  "version": "0.3.0",
-  "description": "Checks V-Tools for every planned test, makes and cross-checks the CSV, and uploads it only when chosen in Automation Control and clicked by the owner.",
+  "version": "0.3.1",
+  "description": "Checks V-Tools for every planned test, makes and cross-checks the CSV, and uploads it only when the owner clicks.",
   "host_permissions": [
     "https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/*"
   ],

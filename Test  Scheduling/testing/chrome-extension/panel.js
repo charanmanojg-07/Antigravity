@@ -1,5 +1,5 @@
 // The TESTING panel on the V-Tools bulk scheduling page: check V-Tools, make the CSV, cross-check it, then upload.
-// It uploads only when Automation Control says so, and only after two clicks by the owner.
+// It uploads only after two clicks by the owner, and never while another automation is set to upload.
 (() => {
   if (window.top !== window || !location.pathname.includes('classroom-bulk-test-scheduling') || document.getElementById('adb-testing')) return;
 
@@ -89,8 +89,8 @@
         const a = el('a', 'Download the checked CSV'), p = el('p', 'Step 3 done: every row matches the planner and V-Tools. ', 'ok');
         a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = fileName(todo); p.append(a); out.push(p);
         const choice = readChoice(await ask('choice'));
-        out.push(choice === CHOICE ? button(`Step 4: send ${todo.length} row(s) to the V-Tools review page`, () => review(csv))
-          : el('p', `Step 4, upload: off. Automation Control says "${choice || 'nothing'}". Choose "${CHOICE}" there to upload from here.`));
+        out.push(choice === NOBODY ? button(`Step 4: send ${todo.length} row(s) to the V-Tools review page`, () => review(csv))
+          : el('p', `Step 4, upload: off, so that no test goes up twice. ${choice ? `"${choice}" is set to upload the tests` : 'I could not read which automation uploads the tests'}.`, 'stop'));
       }
     }
     box.replaceChildren(...out, listTable(jobs));
@@ -99,7 +99,7 @@
   // Everything is checked again just before sending and just before confirming.
   async function review(before) {
     const again = async () => {
-      if (readChoice(await ask('choice')) !== CHOICE) throw new Error('Stopped: Automation Control no longer allows this extension to upload.');
+      if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
       const now = await prepare();
       if (now.bad.length || now.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Refresh the page and check again.');
       return now;

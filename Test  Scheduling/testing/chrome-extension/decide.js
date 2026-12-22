@@ -125,11 +125,12 @@ function checkReview(rows, jobs) {
   return { bad, look };
 }
 
-const CHOICE = 'Chrome extension (TESTING)';
+// The testing has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
+const NOBODY = 'Cloud only (no upload)';
 // 'Automation Control'!A1:B3. Google quietly returns another tab when this one is missing, so the question in A3 must be there.
 function readChoice(csv) {
   const row = parseCsv(csv).find(r => /^Who uploads/i.test(r[0]));
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, CHOICE };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

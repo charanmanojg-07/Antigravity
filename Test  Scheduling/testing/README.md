@@ -1,6 +1,6 @@
 # TESTING: test scheduling with Apps Script and a Chrome extension
 
-A trial, started 22-Dec-2026. It does not replace anything yet. Since version 0.3.0 the extension can upload, but only when the owner chooses it and clicks twice. No real upload has been made with it yet.
+A trial, started 22-Dec-2026. It does not replace anything yet. Since version 0.3.0 the extension can upload, but only when the owner clicks twice. It works from its own tab `TESTING - Upload Plan` and has no entry in `Automation Control`, which belongs to the cloud, Antigravity and Claude desktop (owner, 22-Dec-2026). No real upload has been made with it yet.
 
 | Part | What it does | Laptop needed |
 |---|---|---|
@@ -14,7 +14,7 @@ The Apps Script project is called **TESTING - Adilabad Test Planner**. It is sep
 1. **Check V-Tools first.** Searches every planned class, 8 days either side, linked and not linked. Shows each Listing ID with linked Yes/No and cancelled Yes/No, and decides with the table in SOP section 2.
 2. **Make the CSV.** Only exams 1-2 days ahead that still need it. A live listing (cancelled = No) puts its Listing ID in column A with the corrected values. A cancelled or missing listing leaves column A blank. Tests already right are left out.
 3. **Cross-check.** Reads the finished CSV back, searches V-Tools again and compares every row. The download link appears only when nothing differs.
-4. **Send to the review page.** The button appears only when `'Automation Control'!B3` is `Chrome extension (TESTING)`. First it reads B3, the planner and V-Tools again, and stops if anything changed. Then it gives the CSV to the page's own **Upload**. V-Tools changes nothing at this point.
+4. **Send to the review page.** The button appears only while no other automation is set to upload: `'Automation Control'!B3` must read `Cloud only (no upload)`. The extension only reads that cell, so that a test never goes up twice. On the click it reads B3, the planner and V-Tools again, and stops if anything changed. Then it gives the CSV to the page's own **Upload**. V-Tools changes nothing at this point.
 5. **Confirm.** For new tests, every line on `Confirmation - Review Changes` must be one we expect (class, name, Test ID, start, grace, subjects, syllabus type). Only then a confirm button appears. It checks everything again and presses **Confirm changes** once. If an existing listing would change, the extension does not confirm: it lists the changes and the owner presses the V-Tools button, because the wording for that case has not been seen for every change yet.
 6. **Check again.** Searches V-Tools until every test is live, linked, not cancelled and equal to the planner. Without that it says so and warns not to upload again.
 
@@ -42,5 +42,5 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 ## Results so far
 - 22-Dec-2026, first run in the planner sheet: 8 of 8 rows identical to the real upload tabs (exams of 21 and 24 December). Tick-box and daily runs are set.
 - The extension's decisions were right for the 24 December tests when run on the live V-Tools page. 
-- Version 0.3.0 (upload) was rehearsed on the V-Tools page with a stand-in test and all upload requests blocked, so nothing reached V-Tools. Tried: another uploader chosen, an unexpected line on the review page, the choice changed before confirming, V-Tools changed before confirming, and a normal run. It stopped each time it should and pressed Confirm once. V-Tools' answers to the upload were imitated from its real wording of 22-Dec-2026.
+- Version 0.3.0 (upload) was rehearsed on the V-Tools page with a stand-in test and all upload requests blocked, so nothing reached V-Tools. Version 0.3.1 took the testing out of `Automation Control`. Tried: another uploader chosen, an unexpected line on the review page, the choice changed before confirming, V-Tools changed before confirming, and a normal run. It stopped each time it should and pressed Confirm once. V-Tools' answers to the upload were imitated from its real wording of 22-Dec-2026.
 - Version 0.2.0 (check, CSV, cross-check) ran on the live V-Tools page with real and stand-in rows. Its CSV is byte for byte the same as the file V-Tools accepted on 22-Dec-2026.
