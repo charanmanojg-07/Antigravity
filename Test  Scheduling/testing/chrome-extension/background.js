@@ -1,6 +1,6 @@
 importScripts('decide.js', 'telegram.js');
 
-// Reads the planner sheet with the owner's own Google sign-in. It only reads the sheet.
+// Reads the planner sheet with the owner's own Google sign-in. This part only reads.
 const read = (tab, range) => 'https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/gviz/tq?tqx=out:csv&headers=0&sheet=' +
   encodeURIComponent(tab) + '&range=' + range;
 const PLACES = { plan: read('TESTING - Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('TESTING - Upload Plan', 'C2:C3'), sample: read('TESTING - Sample', 'A4:T20') };
@@ -14,6 +14,21 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     })
     .catch(() => reply({ error: 'Cannot read the planner sheet. Open it in this Chrome with your Vedantu account, then try again.' }));
   return true; // the reply comes later
+});
+
+// Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log through the TESTING Apps Script (only the owner's account can open it).
+const WRITER = ''; // web app address; empty = not switched on yet
+async function record({ record: tests }) {
+  if (!WRITER) return { off: true };
+  try {
+    const { key } = await (await fetch(WRITER, { credentials: 'include', cache: 'no-store' })).json();
+    return await (await fetch(WRITER, { method: 'POST', credentials: 'include', body: JSON.stringify({ key, tests }) })).json();
+  } catch { return { error: 'The sheet could not be reached. Sign in to Google with your Vedantu account in this Chrome.' }; }
+}
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!Array.isArray(msg?.record)) return;
+  record(msg).then(reply);
+  return true;
 });
 
 // Telegram, for the panel on the V-Tools page. The panel never gets the token.

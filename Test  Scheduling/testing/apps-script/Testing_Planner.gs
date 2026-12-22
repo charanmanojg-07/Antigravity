@@ -4,9 +4,10 @@
  * Trial replacement for the parts of test scheduling that need no browser. Separate from
  * "Adilabad Test Automation" and from the sheet's own "VLC CSV Generator"; it changes neither.
  *
- * Source: the sheet TEST Planner Adilabad (2026), tabs "Test DUMP 2026" and "Test Log" (read only).
- * Writes: ONLY the tab "TESTING - Upload Plan" of the same sheet.
- * Never uploads, never sends messages, never fills Test Log.
+ * Source: the sheet TEST Planner Adilabad (2026), tabs "Test DUMP 2026" and "Test Log".
+ * Writes: the tab "TESTING - Upload Plan". And, since 22-Dec-2026 at the owner's request, the Listing IDs the extension found
+ * in V-Tools: into column A of the VLC_Classroom_* tab and into "Test Log" (see testingRecord_).
+ * Never uploads, never sends messages.
  *
  * All dates, times and Test IDs come from fixed rules (SOP sections 4 and 7). AI is optional: it only
  * suggests what an unreadable time cell could mean, in its own column. It never changes a row.
@@ -241,4 +242,105 @@ function providers_() {
     { name: 'NVIDIA', key: n, ask: chat('https://integrate.api.nvidia.com/v1/chat/completions', 'qwen/qwen4-35b-a3b', n) },
     { name: 'OpenRouter', key: o, ask: chat('https://openrouter.ai/api/v1/chat/completions', 'z-ai/glm-5.3:free', o) }
   ];
+}
+
+/* ---------------------------------------------------------------- Listing IDs from the extension */
+// Web app: Execute as me, access ONLY MYSELF. The extension calls it after it has seen each test live, linked, not cancelled and
+// with the right times in V-Tools. The one-time key from doGet keeps other websites from sending anything here.
+
+function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function doGet() {
+  var key = Utilities.getUuid();
+  CacheService.getScriptCache().put('key:' + key, '1', 300);
+  return json_({ key: key });
+}
+
+function doPost(e) {
+  try {
+    var body = JSON.parse(e.postData.contents), cache = CacheService.getScriptCache(), k = 'key:' + body.key;
+    if (cache.get(k) !== '1') return json_({ error: 'The key is not valid any more. Please try again.' });
+    cache.remove(k);
+    var lock = LockService.getScriptLock(), out;
+    if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
+    try { out = testingRecord_(SpreadsheetApp.openById(T.SHEET_ID), body.tests); } finally { lock.releaseLock(); }
+    testingBuildPlan();
+    return json_({ tests: out });
+  } catch (err) { return json_({ error: String(err.message || err) }); }
+}
+
+/** tests = [{ classId, testId, start, id }]. Only tests of the upload plan are accepted. Returns [{ title, ok, tab, why }]. */
+function testingRecord_(ss, tests) {
+  var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date();
+  var stamp = Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm'), fresh = [];
+  var out = tests.map(function (t) {
+    var p = plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0];
+    if (!p || !HEX.test(t.id) || !HEX.test(t.testId)) return { title: String(t.testId), ok: false, why: 'not in the upload plan' };
+    var at = findUpload_(ss, t);
+    if (at) at.sheet.getRange(at.row, 1).setNumberFormat('@').setValue(t.id); else fresh.push({ t: t, p: p });
+    logId_(ss, t, p, stamp, now);
+    return { title: p[5], t: t, p: p };
+  });
+  if (fresh.length) newUpload_(ss, fresh, now);
+  SpreadsheetApp.flush();
+  return out.map(function (o) { // read back
+    if (!o.t) return o;
+    var at = findUpload_(ss, o.t), row = logRow_(ss, o.t, o.p), ok = !!at && at.id === o.t.id && !!row && row.v[6] === o.t.id && row.v[7] === 'Yes';
+    return { title: o.title, ok: ok, tab: at ? at.sheet.getName() : '', why: ok ? '' : 'could not be read back' };
+  });
+}
+
+function rowsOf_(sh, first, cols) {
+  var n = sh.getLastRow() - first + 1;
+  return n < 1 ? [] : sh.getRange(first, 1, n, cols).getDisplayValues().map(function (r) { return r.map(function (c) { return c.trim(); }); });
+}
+
+/** The row of this test in a VLC_Classroom_* tab: same Classroom ID, Test ID and start time. */
+function findUpload_(ss, t) {
+  var hit = null;
+  ss.getSheets().forEach(function (sh) {
+    if (hit || !/^VLC_Classroom_/.test(sh.getName())) return;
+    rowsOf_(sh, 3, 15).forEach(function (r, i) { if (!hit && r[1] === t.classId && r[10] === t.testId && r[4] === t.start) hit = { sheet: sh, row: i + 3, id: r[0] }; });
+  });
+  return hit;
+}
+
+/** No tab has these tests yet: make one from the newest VLC_Classroom_* tab, so it looks the same (SOP section 4). */
+function newUpload_(ss, fresh, now) {
+  var dmy = function (k) { return k.split('-').reverse().join('-'); }, days = fresh.map(function (x) { return x.p[1]; }).sort();
+  var name = 'VLC_Classroom_' + dmy(days[0]) + '_to_' + dmy(days[days.length - 1]) + '_' + Utilities.formatDate(now, T.TZ, 'dd-MM-yyyy');
+  var old = ss.getSheets().filter(function (x) { return /^VLC_Classroom_/.test(x.getName()); })[0], sh = ss.getSheetByName(name);
+  if (!sh) {
+    if (!old) throw new Error('There is no VLC_Classroom tab to copy the layout from.');
+    sh = old.copyTo(ss).setName(name);
+    var had = sh.getLastRow() - 2;
+    if (had > 0) sh.getRange(3, 1, had, 15).clearContent().clearNote();
+    ss.setActiveSheet(sh);
+    ss.moveActiveSheet(old.getIndex());
+  }
+  fresh.forEach(function (x) {
+    var row = Math.max(sh.getLastRow() + 1, 3), to = sh.getRange(row, 1, 1, 15), v = x.p.slice(3, 18);
+    if (row > 4) sh.getRange(row % 2 ? 3 : 4, 1, 1, 15).copyTo(to, { formatOnly: true });
+    v[0] = x.t.id;
+    to.setNumberFormat('@').setValues([v]);
+    sh.getRange(row, 6).setNumberFormat('0').setValue(Number(v[5]));
+    sh.getRange(row, 2).setNote(x.p[2]);
+  });
+}
+
+function logDay_(key) { return Utilities.formatDate(new Date(key + 'T12:00:00+05:30'), T.TZ, 'dd-MMM-yyyy'); }
+function logRow_(ss, t, p) {
+  var day = logDay_(p[1]), all = rowsOf_(ss.getSheetByName(T.LOG), 2, 9).map(function (v, i) { return { row: i + 2, v: v }; });
+  all = all.filter(function (x) { return x.v[2] === t.classId && ('0' + x.v[1]).slice(-11) === day; });
+  return all.filter(function (x) { return x.v[5].toLowerCase() === t.testId; })[0] || all.filter(function (x) { return x.v[4].toLowerCase() === p[5].toLowerCase(); })[0];
+}
+function logId_(ss, t, p, stamp, now) {
+  var sh = ss.getSheetByName(T.LOG), had = logRow_(ss, t, p);
+  if (had && had.v[6] === t.id && had.v[7] === 'Yes' && had.v[5] === t.testId) return; // already right: leave the remark alone
+  var note = 'Scheduled; found in V-Tools by the TESTING extension ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
+    (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');
+  if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', note]]); return; }
+  var row = sh.getLastRow() + 1, to = sh.getRange(row, 1, 1, 9);
+  if (row > 2) sh.getRange(row - 1, 1, 1, 9).copyTo(to, { formatOnly: true });
+  to.setNumberFormat('@').setValues([[Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), logDay_(p[1]), t.classId, p[2], p[5], t.testId, t.id, 'Yes', note]]);
 }

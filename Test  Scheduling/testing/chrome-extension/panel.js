@@ -110,6 +110,15 @@
     return table;
   }
 
+  // Puts Listing IDs that V-Tools shows as live, linked and right into the sheet. Says in one line what happened; never stops the run.
+  async function writeIds(jobs) {
+    const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id })) }).catch(() => null);
+    if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Tell Claude, so they go into the Test Log.' };
+    const bad = got?.tests ? got.tests.filter(t => !t.ok) : null;
+    if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'no answer') + '. Tell Claude.' };
+    return { cls: 'ok', text: `${jobs.length} Listing ID(s) written to the Test Log and to column A of ${[...new Set(got.tests.map(t => t.tab))].join(', ')}.` };
+  }
+
   // The four checks of every test, before anything is uploaded
   function report(jobs) {
     const table = el('table'), head = table.insertRow(), wrap = el('div', '', 'report'), nothing = 'No listing, nothing to check';
@@ -208,11 +217,14 @@
       const keep = [top, steps, report(jobs)];
       box.className = '';
       box.replaceChildren(...keep);
+      const lost = ready.filter(j => j.p.status !== 'Scheduled'); // scheduled in V-Tools, but not yet in the Test Log
+      let wrote = null;
+      if (lost.length) { done = add('Write missing Listing IDs'); wrote = await writeIds(lost); done(wrote.cls, wrote.text); }
       const skipped = other.map(({ p, d }) => `Not uploaded: ${p.title}, ${p.cls}, ${show(p.start)}. ${d.act}. ${d.why}`);
       if (!todo.length) {
         const text = other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.';
         box.replaceChildren(...(jobs.length ? keep : [top, steps]), el('p', text, 'ok'));
-        return [title, ...skipped, text].join('\n\n');
+        return [title, ...skipped, ...(wrote ? [wrote.text] : []), text].join('\n\n');
       }
       done = add('Make the CSV and compare it with the sheet and V-Tools');
       if (bad.length) throw new Error('Cross-check failed, so nothing was uploaded. ' + bad.join('. '));
@@ -261,11 +273,12 @@
       await new Promise(r => setTimeout(r, 3000));
     }
     const good = jobs.every(j => j.d.act === 'Already scheduled'), names = jobs.map(({ p, d }) => `${p.title}, ${p.cls}, ${show(p.start)}\nListing ID ${d.id || 'not found'}`).join('\n\n');
+    const live = jobs.filter(j => j.d.act === 'Already scheduled'), wrote = live.length ? await writeIds(live) : null;
     const ids = el('button', 'Copy the Listing IDs');
     ids.onclick = async () => { await navigator.clipboard.writeText(jobs.map(({ p, d }) => [p.date, p.classId, p.cls, p.title, p.testId, d.id].join('\t')).join('\n')); ids.textContent = 'Copied'; };
-    box.replaceChildren(...keep, el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
-      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs), ...(good ? [ids] : []));
-    return (good ? `Done. ${jobs.length} test(s) scheduled and checked.\n\n` : 'Please look at V-Tools: not every test is right yet. Do not upload again.\n\n') + names;
+    box.replaceChildren(...keep, el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below.`
+      : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), ...(wrote ? [el('p', wrote.text, wrote.cls)] : []), listTable(jobs), ...(good ? [ids] : []));
+    return (good ? `Done. ${jobs.length} test(s) scheduled and checked.\n\n` : 'Please look at V-Tools: not every test is right yet. Do not upload again.\n\n') + names + (wrote ? '\n\n' + wrote.text : '');
   }
   // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample and are real, most of them over.
   // V-Tools refuses a test whose date has passed, so the upload part takes a real test that is already scheduled. It never confirms.

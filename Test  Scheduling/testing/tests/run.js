@@ -107,6 +107,51 @@ t('sample: an older test that matches V-Tools is recognised, its cancelled twin 
   assert.equal(d.act, 'Already scheduled'); assert.equal(d.id, ID); assert.equal(d.seen.length, 2); });
 t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'TESTING - Sample'), /TESTING - Sample was not found/));
 
+// Listing IDs into the sheet, on an imitated spreadsheet
+function fakeBook(tabs) {
+  const make = (name, v) => { const sh = { name, v, notes: {}, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
+    copyTo: b => { const c = make('Copy of ' + sh.name, v.map(r => r.slice())); b.list.push(c); return c; },
+    getRange: (r, c, h = 1, w = 1) => { const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
+      const range = { getDisplayValues: () => { const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
+        setValues: x => { assert.equal(x.length, h); assert.equal(x[0].length, w); return each((i, j, row) => { row[c - 1 + j] = x[i][j]; }); }, setValue: x => range.setValues([[x]]),
+        clearContent: () => each((i, j, row) => { row[c - 1 + j] = ''; }), clearNote: () => range, setNote: x => { sh.notes[r] = x; return range; }, setNumberFormat: () => range, copyTo: () => range }; return range; } }; return sh; };
+  const book = { list: [], active: null, getSheets: () => book.list, getSheetByName: n => book.list.find(x => x.name === n) || null, setActiveSheet: x => { book.active = x; }, moveActiveSheet: i => { book.list.splice(book.list.indexOf(book.active), 1); book.list.splice(i - 1, 0, book.active); } };
+  for (const [n2, v] of Object.entries(tabs)) book.list.push(make(n2, v));
+  return book; }
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+ctx.Utilities.formatDate = (d, z, p) => { const [y, m, day] = new Date(+d + 198e5).toISOString().slice(0, 10).split('-'); return p.replace('yyyy', y).replace('MMM', MON[m - 1]).replace('MM', m).replace('dd', day).replace('HH:mm', '18:20'); };
+ctx.SpreadsheetApp = { flush: () => {} };
+const plannedRow = (title, cls, test, day) => { const [y, m, d] = day.split('-'); return ['Ready', day, 'Name of ' + cls.slice(-1), '', cls, title, 'REGULAR', `${d}/${m}/${y} 09:00:00`, '180', 'res', 'subj', 'OPEN', 'syl', test, '', '', '', 'N', '', '']; };
+const sent = (r, id) => ({ classId: r[4], testId: r[13], start: r[7], id });
+const P1 = plannedRow('Rev-10', A, T1, '2026-12-28'), P2 = plannedRow('RT-11', D, T2, '2026-12-28');
+const upload = (r, id = '') => [id, ...r.slice(4, 18)];
+const bookOf = (uploads, log) => fakeBook({ 'Test DUMP 2026': [['x']], ...uploads, 'Test Log': [['h'], ...log], 'TESTING - Upload Plan': [['a'], ['a'], ['a'], [], ['h'], P1.slice(), P2.slice()] });
+const write = (b, ...x) => JSON.parse(JSON.stringify(ctx.testingRecord_(b, x)));
+const logged = (b, i) => b.getSheetByName('Test Log').v[i].slice(0, 8);
+t('Listing ID goes into column A of the existing upload tab and into the waiting Test Log row', () => {
+  const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P2), upload(P1)] }, [['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', '', '', 'No', 'waiting']]);
+  assert.deepEqual(write(b, sent(P1, ID)), [{ title: 'Rev-10', ok: true, tab: 'VLC_Classroom_1', why: '' }]);
+  assert.deepEqual(b.list[1].v.slice(2).map(r => r[0]), ['', ID]); assert.equal(b.list.length, 4);
+  assert.deepEqual(logged(b, 1), ['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', T1, ID, 'Yes']); assert.equal(b.getSheetByName('Test Log').v.length, 2); });
+t('no upload tab yet: one is made with the layout of the newest one, beside it, and the Test Log gets new rows', () => {
+  const b = bookOf({ VLC_Classroom_old: [['h1'], ['h2'], upload(plannedRow('Old', A, 'd'.repeat(24), '2026-12-24'), 'x')] }, []), r = write(b, sent(P1, ID), sent(P2, 'f'.repeat(24)));
+  assert.ok(r.every(x => x.ok)); const n2 = b.list[1]; assert.match(n2.name, /^VLC_Classroom_28-12-2026_to_28-12-2026_\d\d-\d\d-\d{4}$/); assert.equal(b.list[2].name, 'VLC_Classroom_old'); assert.equal(b.list[2].v[2][0], 'x');
+  assert.deepEqual(n2.v.slice(0, 2), [['h1'], ['h2']]); assert.deepEqual(n2.v[2], [ID, ...P1.slice(4, 8), 180, ...P1.slice(9, 18)]); assert.equal(n2.v[3][0], 'f'.repeat(24)); assert.equal(n2.notes[3], P1[2]);
+  assert.deepEqual(logged(b, 2).slice(1), ['28-Dec-2026', D, P2[2], 'RT-11', T2, 'f'.repeat(24), 'Yes']); });
+t('writing the same ID again changes nothing, and a remark is kept', () => {
+  const row9 = ['2026-12-22', '28-Dec-2026', A, 'Name', 'Rev-10', T1, ID, 'Yes', 'my remark'], b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1, ID)] }, [row9.slice()]), before = JSON.stringify(b.list.map(x => x.v));
+  assert.ok(write(b, sent(P1, ID))[0].ok); assert.equal(JSON.stringify(b.list.map(x => x.v)), before); });
+t('anything that is not in the plan or is no Listing ID is refused and nothing is written', () => {
+  const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []), before = JSON.stringify(b.list.map(x => x.v));
+  for (const bad of [{ ...sent(P1, ID), testId: T2 }, sent(P1, 'hello'), { ...sent(P1, ID), start: '28/12/2026 10:00:00' }, sent(P1, '=1+1')]) assert.equal(write(b, bad)[0].ok, false);
+  assert.equal(JSON.stringify(b.list.map(x => x.v)), before); });
+t('the web app wants its one-time key', () => {
+  const kept = {}; ctx.CacheService = { getScriptCache: () => ({ get: k => kept[k] || null, put: (k, v) => { kept[k] = v; }, remove: k => { delete kept[k]; } }) }; ctx.Utilities.getUuid = () => 'k1';
+  ctx.ContentService = { MimeType: {}, createTextOutput: x => ({ setMimeType: () => JSON.parse(x) }) }; ctx.LockService = { getScriptLock: () => ({ tryLock: () => true, releaseLock: () => {} }) };
+  const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []); ctx.SpreadsheetApp.openById = () => b; ctx.testingBuildPlan = () => {};
+  const post = key => ctx.doPost({ postData: { contents: JSON.stringify({ key, tests: [sent(P1, ID)] }) } });
+  assert.match(post('k1').error, /not valid/); assert.equal(ctx.doGet().key, 'k1'); assert.equal(post('k1').tests[0].ok, true); assert.match(post('k1').error, /not valid/); });
+
 // Telegram, imitated: nothing is sent
 const TOKEN = '1234567890:' + 'x'.repeat(35), store = {}, calls = []; let updates = [], hook = '';
 globalThis.chrome = { storage: { local: { get: async k => ({ [k]: store[k] }), set: async o => { Object.assign(store, o); } } } };
