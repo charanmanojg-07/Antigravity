@@ -22,3 +22,5 @@ node_modules/
 
 # Address of the Test Scheduling Planner web app (local only)
 writer.js
+shared-url.txt
+Test  Scheduling/testing/dist/

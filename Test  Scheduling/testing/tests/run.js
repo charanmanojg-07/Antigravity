@@ -152,6 +152,12 @@ t('no upload tab yet: one is made with the layout of the newest one, beside it, 
   assert.ok(r.every(x => x.ok)); const n2 = b.list[1]; assert.match(n2.name, /^VLC_Classroom_28-12-2026_to_28-12-2026_\d\d-\d\d-\d{4}$/); assert.equal(b.list[2].name, 'VLC_Classroom_old'); assert.equal(b.list[2].v[2][0], 'x');
   assert.deepEqual(n2.v.slice(0, 2), [['h1'], ['h2']]); assert.deepEqual(n2.v[2], [ID, ...P1.slice(4, 8), 180, ...P1.slice(9, 18)]); assert.equal(n2.v[3][0], 'f'.repeat(24)); assert.equal(n2.notes[3], P1[2]);
   assert.deepEqual(logged(b, 2).slice(1), ['28-Dec-2026', D, P2[2], 'RT-11', T2, 'f'.repeat(24), 'Yes']); });
+t('set-up: sheets that already exist are named and used; one with another layout stops it', () => {
+  const head = vm.runInContext('HEAD', ctx), logHead = vm.runInContext('LOG_HEAD', ctx), pad = n => Array.from({ length: n }, () => ['x']);
+  const look = tabs => { ctx.ss = fakeBook(tabs); return JSON.parse(JSON.stringify(vm.runInContext('already_(ss)', ctx))); };
+  assert.deepEqual(look({ Sheet1: [['x']] }), []);
+  assert.deepEqual(look({ 'Upload Plan': [...pad(4), head.slice()], 'Test Log': [logHead.slice()], VLC_Classroom_1: [['h']] }), ['Upload Plan', 'Test Log', 'VLC_Classroom_1']);
+  assert.throws(() => look({ 'Test Log': [['Date', 'My notes']] }), /already has a tab Test Log, but it looks different/); });
 t('writing the same ID again changes nothing, and a remark is kept', () => {
   const row9 = ['2026-12-22', '28-Dec-2026', A, 'Name', 'Rev-10', T1, ID, 'Yes', 'my remark'], b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1, ID)] }, [row9.slice()]), before = JSON.stringify(b.list.map(x => x.v));
   assert.ok(write(b, sent(P1, ID))[0].ok); assert.equal(JSON.stringify(b.list.map(x => x.v)), before); });

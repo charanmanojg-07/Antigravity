@@ -42,6 +42,7 @@ var C = {};
 var HEAD = ['Status', 'Exam Date', 'Class', 'Listing ID', 'Classroom Ids*', 'Test Title*', 'Test Type*', 'Test Start Date Time',
   'Joining Grace Time(mins)*', 'Result Date Time', 'Subjects*', 'Syllabus Type*', 'Syllabus', 'Test Id', 'Test Cancelled?',
   'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?', 'Notes', 'AI suggestion (check it yourself)'];
+var LOG_HEAD = ['Logged Date', 'Exam Date', 'Classroom ID', 'Classroom Name', 'Test Name', 'Test ID', 'Listing ID', 'Scheduled?', 'Remarks / Status'];
 var HEX = /^[0-9a-f]{24}$/;
 
 /* ---------------------------------------------------------------- run these */
@@ -180,6 +181,18 @@ function connect_(b) {
   return { title: ss.getName(), tabs: tabs };
 }
 
+/** The planner's tabs that are already in the work sheet; they are used as they are. One with the same name but another layout stops the set-up, so nothing in it is lost. */
+function already_(ss) {
+  var must = [[T.PLAN, T.FIRST_ROW - 1, HEAD], [T.LOG, 1, LOG_HEAD], [T.SAMPLE, 4, HEAD.slice(0, 19)]];
+  var had = must.filter(function (m) { return ss.getSheetByName(m[0]); });
+  had.forEach(function (m) {
+    var is = ss.getSheetByName(m[0]).getRange(m[1], 1, 1, m[2].length).getDisplayValues()[0];
+    if (!m[2].every(function (h, i) { return same_(h, is[i]); })) throw new Error('The work sheet already has a tab ' + m[0] + ', but it looks different. Rename that tab, or use another work sheet. Nothing was changed.');
+  });
+  had = had.map(function (m) { return m[0]; });
+  return had.concat(ss.getSheets().map(function (x) { return x.getName(); }).filter(function (n) { return /^VLC_Classroom_/.test(n); }));
+}
+
 /** Saves nothing here: it only gets the work sheet ready and builds the first plan. Without a work sheet it makes a new one. */
 function setup_(b) {
   var from = open_(b.read, 'test sheet'), v = tab_(from, b.tab).getDataRange().getValues(), h = heading_(v), c = h.c;
@@ -187,10 +200,12 @@ function setup_(b) {
   if (h.gone.length || !mine.length) throw new Error('No tests of ' + b.centre + ' were found in the tab ' + b.tab + '. Connect the test sheet again.');
   var fresh = !b.work, ss = fresh ? SpreadsheetApp.create('Test Scheduling Planner - ' + b.centre) : open_(b.work, 'work sheet'), first = ss.getSheets()[0];
   useBook_({ read: b.read, tab: b.tab, centre: b.centre, work: ss.getId() });
+  var had = already_(ss);
   planTab_(ss); logTab_(ss); sampleTab_(ss, from);
   if (fresh) ss.deleteSheet(first);
   if (!testingBuildPlan()) throw new Error('The sheet is busy. Please save again.');
-  return { work: T.SHEET_ID, title: ss.getName(), control: !!ss.getSheetByName('Automation Control'), built: String(ss.getSheetByName(T.PLAN).getRange('C2').getValue()),
+  return { work: T.SHEET_ID, title: ss.getName(), control: !!ss.getSheetByName('Automation Control'), had: had,
+    made: [T.PLAN, T.LOG, T.SAMPLE].filter(function (n) { return had.indexOf(n) < 0; }), built: String(ss.getSheetByName(T.PLAN).getRange('C2').getValue()),
     undated: mine.filter(function (r) { return !(r[c.DATE] instanceof Date); }).length };
 }
 
@@ -290,7 +305,7 @@ function planTab_(ss) {
 function logTab_(ss) {
   if (ss.getSheetByName(T.LOG)) return;
   var sh = ss.insertSheet(T.LOG, ss.getNumSheets());
-  sh.getRange(1, 1, 1, 9).setValues([['Logged Date', 'Exam Date', 'Classroom ID', 'Classroom Name', 'Test Name', 'Test ID', 'Listing ID', 'Scheduled?', 'Remarks / Status']])
+  sh.getRange(1, 1, 1, 9).setValues([LOG_HEAD])
     .setFontWeight('bold').setBackground('#1e7e34').setFontColor('#ffffff');
   sh.setFrozenRows(1);
   [90, 90, 180, 230, 215, 180, 185, 85, 600].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });

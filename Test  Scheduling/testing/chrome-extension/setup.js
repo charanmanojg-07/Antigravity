@@ -42,7 +42,8 @@
     const book = { read: found.read, tab: found.tabs[$('tab').value].tab, centre, work }, got = await ask({ do: 'setup', book });
     await chrome.storage.local.set({ book: { ...book, work: got.work, control: got.control, readTitle: found.title, workTitle: got.title } });
     await show();
-    tell('Saved. ' + centre + ' is now your centre. ' + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
+    const list = x => x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x.at(-1) : x[0];
+    tell('Saved. ' + centre + ' is now your centre. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
   }
   async function show() {
     const { book } = await chrome.storage.local.get('book');

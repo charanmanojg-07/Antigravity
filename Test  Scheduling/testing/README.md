@@ -32,6 +32,17 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 - The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address is in `chrome-extension/writer.js` (`self.WRITER_URL = '...'`), which stays on the owner's laptop and is not in this repository. Without that file the panel says that the IDs are not in the sheet yet. After a change to the script: Deploy > Manage deployments > pencil > New version, so the address stays the same.
 - **Test sample** also asks the script whether writing works, without writing anything.
 
+## Sheets and centre, for anybody (version 1.2.0, owner, 22-Dec-2026)
+Logo > **Sheets and centre** opens the set-up page. A new installation opens it by itself.
+1. **Test sheet:** paste the link, press Connect. It is only read. The script looks for the headings in any column of the first 20 rows, because the sheet differs every year, and lists the centre names it finds.
+2. **Centre:** the chosen one is saved as the default. Only its tests are used.
+3. **Work sheet:** gets Upload Plan, Test Log and Sample Tests by itself, and a CSV tab when Listing IDs are written. Empty link = a new sheet is made. Tabs that already exist are named on the page and used; one with the same name and another layout stops the set-up.
+
+The settings stay in that Chrome. As long as nothing is saved there, the owner's laptop uses the owner's own sheet (`MINE` in the local `writer.js`). With saved sheets the Upload Plan is filled again at every start, so nobody else needs the 10:00 / 17:00 runs. The time and result rules (SOP sections 4 and 7) are the same for every centre.
+
+**Sharing it:** nobody has to copy or deploy a script. One second Apps Script project with the same `Code.gs` and `apps-script/shared.appsscript.json` serves all: it runs as the person who uses it, so it opens only what that person may open. Its address goes into `shared-url.txt` (local), then `node make-package.js` makes the zip for the Chrome Web Store. Steps for the people who install it: [INSTALL.md](INSTALL.md).
+**Not done yet:** the shared project is not published (needs the owner's yes, because more people get access), and there is no Chrome Web Store account.
+
 ## Approval by Telegram (version 0.11.0)
 - Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.
 - Logo > **Telegram**: the owner pastes the token there, presses Save and sends the shown 6-digit code to the bot in a private chat. The token stays in that Chrome. Never put it in chat, code or this repository.
@@ -64,6 +75,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The owner says yes.
 
 ## Results so far
+- 22-Dec-2026, 21:18, version 1.2.0: with the planner as test sheet and no work sheet, a new sheet was made with all tabs; 3 imitated Listing IDs went into a new CSV tab and the Test Log (sheet deleted afterwards). On the owner's own sheet the result stayed the same: 8 rows identical. The set-up page was tried with imitated answers. Not tried yet: the page in the owner's own Chrome, a second person, a sheet with several centres in Google (only in the automatic tests).
 - 22-Dec-2026, 21:03, writing: the published script accepted the 4 live tests of 24 December and left the sheet as it was, refused a test that is not in the plan, and refused a used key. On a temporary copy of the planner sheet it made the new tab for 28 December with the right layout, notes and values, and 4 new Test Log rows (copy deleted afterwards). Not tried yet: the call from the owner's own Chrome (Test sample shows it) and a real upload.
 - 22-Dec-2026, versions 0.11.0 and 0.12.0 on the V-Tools page with Confirm locked, Telegram and the sheet imitated: Approve pressed Confirm once, the new listing (imitated) was found again and its ID handed over for writing; Reject and a refused file went back to the first page. The writing itself ran only on an imitated sheet. Not tried yet: the real bot, a real upload.
 - 22-Dec-2026, version 0.10.0 on the V-Tools page with Confirm locked: Test schedule showed the report and reached the approval with 1 and 2 stand-in rows; No changed nothing; Yes pressed Confirm once (blocked by the lock) and then warned that the tests were not there. It stopped for another uploader, an old plan and a time changed before the approval. The automatic run, with the clock moved to 18:05, started once, waited for approval and did not start again.
