@@ -53,6 +53,12 @@
     $('now-centre').textContent = book.centre;
     for (const [id, name] of [['read', 'readTitle'], ['work', 'workTitle']]) { $(id).value = linkOf(book[id]); $('now-' + id).textContent = book[name]; $('now-' + id).href = linkOf(book[id]); }
   }
+  // Back: shows the V-Tools tab this page was opened from, or opens V-Tools, and closes this tab.
+  $('back').onclick = async () => {
+    const me = await chrome.tabs.getCurrent();
+    try { await chrome.tabs.update(me.openerTabId, { active: true }); } catch { await chrome.tabs.create({ url: 'https://tools.vedantu.com/tools/classroom-bulk-test-scheduling' }); }
+    await chrome.tabs.remove(me.id);
+  };
   $('connect').onclick = busy(() => connect());
   $('read').oninput = forget;
   $('tab').onchange = () => centres($('centre').value);

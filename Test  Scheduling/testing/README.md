@@ -32,6 +32,9 @@ The Apps Script project is called **Test Scheduling Planner**. It is separate fr
 - The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address is in `chrome-extension/writer.js` (`self.WRITER_URL = '...'`), which stays on the owner's laptop and is not in this repository. Without that file the panel says that the IDs are not in the sheet yet. After a change to the script: Deploy > Manage deployments > pencil > New version, so the address stays the same.
 - **Test sample** also asks the script whether writing works, without writing anything.
 
+## Start and Back (version 1.3.0, owner, 22-Dec-2026)
+Test scheduling, Test schedule and Test sample first show what they do, with **Start** and **Back**. Nothing runs before Start. Every result and the Automation page have **Back** to the menu; the page Sheets and centre / Telegram has **Back to V-Tools**. Only the automatic run at 6 PM starts without a press.
+
 ## Sheets and centre, for anybody (version 1.2.0, owner, 22-Dec-2026)
 Logo > **Sheets and centre** opens the set-up page. A new installation opens it by itself.
 1. **Test sheet:** paste the link, press Connect. It is only read. The script looks for the headings in any column of the first 20 rows, because the sheet differs every year, and lists the centre names it finds.
@@ -40,12 +43,12 @@ Logo > **Sheets and centre** opens the set-up page. A new installation opens it 
 
 The settings stay in that Chrome. As long as nothing is saved there, the owner's laptop uses the owner's own sheet (`MINE` in the local `writer.js`). With saved sheets the Upload Plan is filled again at every start, so nobody else needs the 10:00 / 17:00 runs. The time and result rules (SOP sections 4 and 7) are the same for every centre.
 
-**Sharing it:** nobody has to copy or deploy a script. One second Apps Script project with the same `Code.gs` and `apps-script/shared.appsscript.json` serves all: it runs as the person who uses it, so it opens only what that person may open. Its address goes into `shared-url.txt` (local), then `node make-package.js` makes two zips in `dist/` (local): the folder with `Install.cmd` to hand to people, and the one for the Chrome Web Store. Steps for the people who install it: [INSTALL.md](INSTALL.md).
+**Sharing it:** nobody has to copy or deploy a script. One second Apps Script project with the same `Code.gs` and `apps-script/shared.appsscript.json` serves all: it runs as the person who uses it, so it opens only what that person may open. Its address goes into `shared-url.txt` (local), then `node make-package.js` makes the zip in `dist/` (local): the folder with `Install.cmd` to hand to people. Steps for the people who install it: [INSTALL.md](INSTALL.md).
 - **Published 22-Dec-2026, 21:32, for everyone with a Google account** (owner's decision). The owner's own script stays "Only myself". After a change to the code, update both: Deploy > Manage deployments > pencil > New version.
 - Google takes the name in the permission window from the moment a project is created. A later rename does not change it, so a new shared project must be made as a Drive copy that already has the right name.
 - Google has not verified the script. People outside vedantu.com see a warning first, and at most 100 of them can allow it. Verification needs a Google Cloud project, a website and a privacy policy.
-- Chrome on Windows installs an extension by itself only from the Chrome Web Store. `Install.cmd` copies the files to the user's folder and opens a page with the three clicks that are left. With a store listing it is one click.
-- **Not done yet:** Chrome Web Store account (owner), and nobody has pressed Allow Google for the shared script yet, so it has not read a sheet yet. The same code was tested in the owner's own script.
+- Chrome on Windows installs an extension by itself only from the Chrome Web Store. `Install.cmd` copies the files to the user's folder and opens a page with the three clicks that are left. The owner does not want the store.
+- **Not done yet:** nobody has pressed Allow Google for the shared script yet, so it has not read a sheet yet. The same code was tested in the owner's own script.
 
 ## Approval by Telegram (version 0.11.0)
 - Needs a **new** bot, only for test scheduling. A bot that is already in use (the attendance bot) is refused.

@@ -10,7 +10,7 @@ For anyone who schedules tests in V-Tools. It takes about five minutes, once.
 3. A page opens in Chrome with the last steps: open `chrome://extensions`, switch on **Developer mode**, press **Load unpacked** and paste the folder shown there.
 
 The page **Sheets and centre** then opens by itself.
-Chrome does not let a folder add an extension without these clicks. When the planner is in the Chrome Web Store, this becomes one click: **Add to Chrome**.
+Chrome does not let a folder add an extension without these clicks.
 
 ## 2. Test sheet
 Paste the link of the sheet with the test details and press **Connect**.
@@ -32,7 +32,7 @@ Press **Save as my centre**. This centre is now your default. You can change it 
 Make your own bot with BotFather, paste its token on the same page and send the bot the code that is shown.
 
 ## Every day
-Open the V-Tools bulk test scheduling page, sign in, and press the round logo at the bottom right.
+Open the V-Tools bulk test scheduling page, sign in, and press the round logo at the bottom right. Choose an option, then press **Start**. **Back** returns to the menu.
 Press **Test sample** first: it shows every step and changes nothing in V-Tools. **Test schedule** does the real work and always asks you before anything is confirmed.
 
 ## Headings the test sheet must have

@@ -14,6 +14,7 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
+    .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
     .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select{display:block;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} section.live{width:min(380px,calc(100vw - 48px))} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} #logo:disabled{opacity:1}
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
@@ -58,7 +59,22 @@
   };
   // After the extension is reloaded or updated, a page that was already open keeps the old copy, which can do nothing any more.
   const cutOff = () => { if (chrome.runtime?.id) return false; openMenu(false); box.className = host.className = ''; box.replaceChildren(el('p', 'The planner was updated. Refresh this page (F5) to use it.', 'stop')); return true; };
-  const run = f => async () => { if (cutOff()) return; box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
+  const run = f => async () => { if (cutOff()) return; box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); addBack(); box.scrollTop = 0; } };
+  // Back: closes what is shown and opens the menu again.
+  const backButton = () => { const b = el('button', 'Back', 'plain back'); b.onclick = () => { box.replaceChildren(); box.className = host.className = ''; openMenu(true); root.querySelector('#check').focus(); }; return b; };
+  const addBack = () => { box.querySelector('.back')?.remove(); if (box.children.length) box.prepend(backButton()); };
+  // Nothing runs from the menu directly: first what it does, with Start and Back (owner, 22-Dec-2026).
+  const startPage = (title, text, f) => () => {
+    if (cutOff()) return;
+    const start = el('button', 'Start'), foot = el('p');
+    start.onclick = run(f);
+    foot.append(start, ' ', backButton());
+    openMenu(false);
+    host.className = '';
+    box.className = 'live';
+    box.replaceChildren(el('p', title, 'do'), el('p', text), foot);
+    start.focus();
+  };
   const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
   const tell = tg; // other messages to the extension, with the same error handling
   // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
@@ -391,10 +407,10 @@
     }
   }
 
-  root.querySelector('#check').onclick = run(check);
-  root.querySelector('#schedule').onclick = run(() => schedule(NEXT4, 'Exams of the next 4 days'));
+  root.querySelector('#check').onclick = startPage('Test scheduling', 'Checks the planned tests in V-Tools and makes the CSV for exams 1-2 days ahead. It uploads only after your approval.', check);
+  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Does every step for the exams of the next 4 days: check, CSV and upload. It asks you before anything is confirmed.', () => schedule(NEXT4, 'Exams of the next 4 days'));
   root.querySelector('#auto').onclick = run(automation);
-  root.querySelector('#practice').onclick = run(practice);
+  root.querySelector('#practice').onclick = startPage('Test sample', 'Shows every step live on this page with real tests. Nothing is confirmed.', practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
   logo.onclick = async () => { if (cutOff()) return; openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { centre } = await tell('where'); root.querySelector('#setup small').textContent = centre ? 'Centre: ' + centre : 'Not set up yet. Start here'; const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
   root.querySelector('#setup').onclick = run(() => tell('setup page'));

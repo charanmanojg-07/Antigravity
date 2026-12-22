@@ -51,10 +51,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   sheet({ do: msg.do, book: msg.book }).then(reply);
   return true;
 });
-const openPage = part => chrome.tabs.create({ url: chrome.runtime.getURL('options.html') + part });
+// openerTabId: the Back button on that page returns to the V-Tools tab it was opened from.
+const openPage = (part, from) => chrome.tabs.create({ url: chrome.runtime.getURL('options.html') + part, ...(from ? { openerTabId: from.id } : {}) });
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg === 'where') { myBook().then(b => reply({ centre: b?.centre || '' })); return true; }
-  if (msg === 'setup page') { openPage('').then(() => reply({}), e => reply({ error: e.message })); return true; }
+  if (msg === 'setup page') { openPage('', sender.tab).then(() => reply({}), e => reply({ error: e.message })); return true; }
   if (msg === 'allow') { chrome.tabs.create({ url: WRITER + '?page=1' }).then(() => reply({}), e => reply({ error: e.message })); return true; }
 });
 chrome.runtime.onInstalled.addListener(async ({ reason }) => { if (reason === 'install' && !await myBook()) openPage(''); });
@@ -63,11 +64,11 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => { if (reason === 'i
 const TG = {
   ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => tgSay(m.text),
   state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
-  settings: async () => { await openPage('#telegram'); return {}; }
+  settings: async (m, from) => { await openPage('#telegram', from); return {}; }
 };
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!msg || !Object.hasOwn(TG, msg.tg)) return;
-  TG[msg.tg](msg).then(reply, e => reply({ error: e.message }));
+  TG[msg.tg](msg, sender.tab).then(reply, e => reply({ error: e.message }));
   return true;
 });
 
