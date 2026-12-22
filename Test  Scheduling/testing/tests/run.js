@@ -106,4 +106,42 @@ t('sample: an older test that matches V-Tools is recognised, its cancelled twin 
   const d = decide(old, [l({ id: 'e'.repeat(24), testTitle: 'CT-09', testId: '', testStartTime: old.start - 2 * 864e5, isTestCancelled: true }), l(), l({ id: 'f'.repeat(24), testTitle: 'RT-11', testId: '' })], [old], Date.parse('2027-03-01'));
   assert.equal(d.act, 'Already scheduled'); assert.equal(d.id, ID); assert.equal(d.seen.length, 2); });
 t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'TESTING - Sample'), /TESTING - Sample was not found/));
-console.log(n + ' tests passed');
+
+// Telegram, imitated: nothing is sent
+const TOKEN = '1234567890:' + 'x'.repeat(35), store = {}, calls = []; let updates = [], hook = '';
+globalThis.chrome = { storage: { local: { get: async k => ({ [k]: store[k] }), set: async o => { Object.assign(store, o); } } } };
+globalThis.fetch = async (url, o) => {
+  const [, token, method] = url.match(/^https:\/\/api\.telegram\.org\/bot([^/]+)\/(\w+)$/), body = JSON.parse(o.body);
+  calls.push([method, body]);
+  if (token !== TOKEN) return { status: 401, json: async () => ({ ok: false }) };
+  const now = updates.filter(u => u.update_id >= (body.offset || 0));
+  return { status: 200, json: async () => ({ ok: true, result: { getMe: { username: 'test_bot' }, getWebhookInfo: { url: hook }, getUpdates: now, sendMessage: { message_id: 77 } }[method] ?? true }) };
+};
+const { tgCheck, tgPair, tgAsk, tgWait, tgEnd, tgSay } = require('../chrome-extension/telegram.js');
+const press = (id, data, from = 5, message_id = 77) => ({ update_id: id, callback_query: { id: 'c' + id, data, from: { id: from }, message: { message_id } } });
+const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].text;
+(async () => {
+  const ta = async (name, f) => { await f(); n++; console.log('ok   ' + name); };
+  await ta('telegram: not connected -> nothing is sent', async () => { assert.equal((await tgAsk('x')).off, true); assert.equal(calls.length, 0); });
+  await ta('telegram: a wrong token and a bot that is already in use are refused, without showing the token', async () => {
+    await assert.rejects(tgCheck('hello'), /does not look like/); await assert.rejects(tgCheck(TOKEN + 'y'), e => /not accept/.test(e.message) && !e.message.includes('x'.repeat(35)));
+    hook = 'https://example.test'; await assert.rejects(tgCheck(TOKEN), /another automation/); hook = ''; assert.equal(await tgCheck(TOKEN), 'test_bot');
+    assert.ok(!calls.some(c => /setWebhook|deleteWebhook/.test(c[0]))); });
+  await ta('telegram: only the person with the code, in a private chat, becomes the owner', async () => {
+    const m = (id, text, from, type = 'private') => ({ update_id: id, message: { text, chat: { type }, from: { id: from, first_name: 'N' + from } } }), at = {};
+    updates = [m(1, '111111', 9), m(2, '123456', 8, 'group')]; assert.equal(await tgPair(TOKEN, '123456', at), null);
+    updates.push(m(3, '123456', 5)); assert.deepEqual(await tgPair(TOKEN, '123456', at), { owner: 5, name: 'N5', offset: 4 });
+    store.tg = { token: TOKEN, owner: 5, offset: 4 }; });
+  await ta('telegram: strangers, old buttons and other messages do not count; the owner does, once', async () => {
+    const a = await tgAsk('ready?'); assert.match(a.key, /^\w{16}$/); assert.equal(calls.at(-1)[1].chat_id, 5);
+    updates = [press(4, 'ok:' + a.key, 9)]; assert.equal((await tgWait(a)).answer, null); assert.match(said(), /Not authorized/);
+    updates = [press(5, 'ok:' + 'z'.repeat(16))]; assert.equal((await tgWait(a)).answer, null); assert.match(said(), /over/);
+    updates = [press(6, 'ok:' + a.key, 5, 78)]; assert.equal((await tgWait(a)).answer, null);
+    updates = [press(7, 'no:' + a.key), press(8, 'ok:' + a.key)]; assert.equal((await tgWait(a)).answer, 'no'); assert.match(said(), /over/); assert.equal(store.tg.offset, 9);
+    const b = await tgAsk('again?'); updates = [press(9, 'ok:' + a.key), press(10, 'ok:' + b.key)];
+    const both = await Promise.all([tgWait(b), tgWait(a)]); assert.deepEqual(both.map(x => x.answer), ['ok', 'no']);
+    await tgEnd({ ...b, text: 'Done' }); assert.deepEqual(calls.at(-1), ['editMessageText', { chat_id: 5, message_id: 77, text: 'Done' }]);
+    const c = await tgAsk('third?'); await tgEnd({ ...c, text: 'No' }); updates = [press(11, 'ok:' + c.key)];
+    const d = await tgAsk('fourth?'); assert.equal((await tgWait(d)).answer, null); assert.match(said(), /over/); });
+  console.log(n + ' tests passed');
+})().catch(e => { console.error(e); process.exit(1); });

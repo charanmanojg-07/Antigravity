@@ -19,7 +19,7 @@
     nav{width:270px;max-width:calc(100vw - 48px);box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003} nav[hidden]{display:none}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
   </style><section aria-live="polite"></section>
-  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
+  <nav id="menu" hidden><b>TESTING</b><button id="check">Test scheduling<small>Check the real tests, then upload after your approval</small></button><button id="schedule">Test schedule<small>All steps for the next 4 days. Asks before confirming</small></button><button id="auto">Automation<small></small></button><button id="telegram">Telegram<small></small></button><button id="practice">Test sample<small>Watch a live test. Nothing is confirmed.</small></button><button id="close">Close</button></nav>
   <button id="logo" aria-label="Test scheduling menu" aria-expanded="false" aria-controls="menu">V</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')], menu = root.querySelector('nav'), logo = root.querySelector('#logo');
   const openMenu = on => { menu.hidden = !on; logo.setAttribute('aria-expanded', on); };
@@ -57,6 +57,25 @@
     return got.csv;
   };
   const run = f => async () => { box.className = host.className = ''; openMenu(false); main.forEach(b => b.disabled = true); try { await f(); } catch (e) { box.append(el('p', e.message, 'stop')); } finally { main.forEach(b => b.disabled = false); box.scrollTop = 0; } };
+  const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
+  // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
+  async function askOwner(place, text, yesText) {
+    const note = el('small', 'Sending to Telegram...'), b = (t, v, cls) => { const x = el('button', t, cls); x.onclick = () => settle(v); return x; };
+    let settle, over = false;
+    const answer = new Promise(r => { settle = r; }), sent = tg({ tg: 'ask', text }).catch(e => { note.textContent = `${e.message} Please answer here.`; return {}; });
+    place.replaceChildren(b(yesText, true), ' ', b('No, stop', false, 'plain'), note);
+    box.scrollTop = box.scrollHeight;
+    sent.then(async m => {
+      if (m.off) note.textContent = 'Telegram is not connected, so please answer here.';
+      if (!m.id) return;
+      note.textContent = 'Also sent to your Telegram. The first answer counts. Keep this page open.';
+      while (!over) try { const got = await tg({ tg: 'wait', key: m.key, id: m.id }); if (got.answer) return settle(got.answer === 'ok'); } catch { await new Promise(r => setTimeout(r, 5000)); }
+    });
+    const yes = await answer;
+    over = true;
+    place.replaceChildren();
+    return { yes, end: async said => { const m = await sent; if (m.id) await tg({ tg: 'end', key: m.key, id: m.id, text: said }).catch(() => {}); } };
+  }
   const button = (text, f) => { const b = el('button', text); b.onclick = () => { b.remove(); run(f)(); }; return b; };
 
   // Planner + V-Tools -> what to do -> CSV -> cross-check with a second search
@@ -161,7 +180,11 @@
       const a = await auto();
       if (!lock || !autoDue(a)) return;
       await chrome.storage.local.set({ auto: { ...a, last: keyOf(Date.now()) } });
-      run(() => schedule(NEXT3, `Automatic run of ${dmy(keyOf(Date.now()))}: exams of the next 3 days`))();
+      const tell = text => tg({ tg: 'say', text }).catch(() => {});
+      run(async () => {
+        try { const quiet = await schedule(NEXT3, `Automatic run of ${dmy(keyOf(Date.now()))}: exams of the next 3 days`); if (quiet) await tell(quiet); }
+        catch (e) { if (!e.told) await tell('The 6 PM run stopped. ' + e.message); throw e; }
+      })();
     });
   }
   setInterval(() => tick().catch(() => {}), 30000);
@@ -185,16 +208,21 @@
       const keep = [top, steps, report(jobs)];
       box.className = '';
       box.replaceChildren(...keep);
-      if (!todo.length) return box.replaceChildren(...(jobs.length ? keep : [top, steps]), el('p', other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.', 'ok'));
+      const skipped = other.map(({ p, d }) => `Not uploaded: ${p.title}, ${p.cls}, ${show(p.start)}. ${d.act}. ${d.why}`);
+      if (!todo.length) {
+        const text = other.length ? 'Nothing else to upload.' : jobs.length ? 'Nothing to upload. Every test of these days is already scheduled.' : 'There are no tests on these days.';
+        box.replaceChildren(...(jobs.length ? keep : [top, steps]), el('p', text, 'ok'));
+        return [title, ...skipped, text].join('\n\n');
+      }
       done = add('Make the CSV and compare it with the sheet and V-Tools');
       if (bad.length) throw new Error('Cross-check failed, so nothing was uploaded. ' + bad.join('. '));
       done('ok', `${todo.length} row(s) from this report, all correct`);
-      await review(csv, days, keep);
+      await review(csv, days, keep, skipped);
     } catch (e) { const now = steps.querySelector('.now'); if (now) now.className = 'stop'; throw e; }
   }
 
-  // Everything is checked again just before sending and just before confirming. keep = what stays on top of the box.
-  async function review(before, days = SOON, keep = []) {
+  // Everything is checked again just before sending and just before confirming. keep = what stays on top of the box, more = extra lines for Telegram.
+  async function review(before, days = SOON, keep = [], more = []) {
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
       const now = await prepare(days);
@@ -205,10 +233,20 @@
     const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)), todo);
     if (bad.length) return box.replaceChildren(...keep, el('p', 'Stopped, nothing was changed. The review page is not as expected: ' + bad.join('. ') + '. Refresh the page to leave it.', 'stop'));
     const news = todo.filter(j => !j.d.id).map(j => `New: ${j.p.title}, ${j.p.cls}, ${show(j.p.start)}`);
-    box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.map(l => el('p', l)), ...look.map(l => el('p', 'Changes an existing listing: ' + l)),
-      el('p', 'Do you approve this upload?', 'do'),
-      button('Yes, approve and confirm', async () => { box.replaceChildren(el('p', 'Checking once more, then confirming...')); await again(); await finish(todo, await pressConfirm(), keep); }), ' ',
-      button('No, stop', async () => { const left = await leaveReview(); box.replaceChildren(el('p', 'Stopped. Nothing was changed in V-Tools.' + (left ? '' : ' Refresh the page to leave the review page.'), 'stop')); }));
+    const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');
+    box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
+      el('p', 'Do you approve this upload?', 'do'), place);
+    const list = [...news, ...changes].join('\n'), asked = await askOwner(place, [`${todo.length} test(s) ready to upload`, list, ...more, 'Do you approve?'].join('\n\n'), 'Yes, approve and confirm');
+    if (!asked.yes) {
+      const left = await leaveReview();
+      box.replaceChildren(el('p', 'Stopped. Nothing was changed in V-Tools.' + (left ? '' : ' Refresh the page to leave the review page.'), 'stop'));
+      return asked.end('Rejected. Nothing was changed in V-Tools.\n\n' + list);
+    }
+    try {
+      box.replaceChildren(el('p', 'Checking once more, then confirming...'));
+      await again();
+      await asked.end(await finish(todo, await pressConfirm(), keep));
+    } catch (e) { e.told = true; await asked.end(`Stopped. ${e.message}\n\n${list}`); throw e; }
   }
 
   async function finish(todo, said, keep) {
@@ -220,11 +258,12 @@
       if (jobs.every(j => j.d.act === 'Already scheduled')) break;
       await new Promise(r => setTimeout(r, 3000));
     }
-    const good = jobs.every(j => j.d.act === 'Already scheduled');
+    const good = jobs.every(j => j.d.act === 'Already scheduled'), names = jobs.map(({ p, d }) => `${p.title}, ${p.cls}, ${show(p.start)}\nListing ID ${d.id || 'not found'}`).join('\n\n');
     const ids = el('button', 'Copy the Listing IDs');
     ids.onclick = async () => { await navigator.clipboard.writeText(jobs.map(({ p, d }) => [p.date, p.classId, p.cls, p.title, p.testId, d.id].join('\t')).join('\n')); ids.textContent = 'Copied'; };
     box.replaceChildren(...keep, el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
       : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs), ...(good ? [ids] : []));
+    return (good ? `Done. ${jobs.length} test(s) scheduled and checked.\n\n` : 'Please look at V-Tools: not every test is right yet. Do not upload again.\n\n') + names;
   }
   // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample and are real, most of them over.
   // V-Tools refuses a test whose date has passed, so the upload part takes a real test that is already scheduled. It never confirms.
@@ -309,16 +348,12 @@
       done('ok', 'Confirm changes is ready');
       done = step('Your approval');
       line.textContent = 'Do you approve this upload? Please answer here, not on the page.';
-      const answer = await new Promise(r => {
-        const b = (text, v, cls) => { const x = el('button', text, cls); x.onclick = () => r(v); return x; };
-        foot.replaceChildren(b('Yes, approve', true), ' ', b('No, stop', false, 'plain'));
-        box.scrollTop = box.scrollHeight;
-      });
-      foot.replaceChildren();
+      const asked = await askOwner(foot, `TEST. Nothing will be confirmed.\n\n${name}\n\nDo you approve?`, 'Yes, approve'), answer = asked.yes;
       host.className = '';
       unmark();
       if (!await leaveReview()) throw new Error('Could not leave the review page. Do not confirm. Refresh the page.');
       if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
+      await asked.end(`TEST finished. You answered ${answer ? 'Approve' : 'Reject'}. Nothing was changed in V-Tools.`);
       done('ok', answer ? 'Yes' : 'No');
       line.className = 'ok';
       line.textContent = `Test finished. ${total} ${answer ? 'In a real upload your Yes presses Confirm changes. This is a test, so I went back instead.' : 'You said No, so I went back.'} Nothing was changed.`;
@@ -335,7 +370,8 @@
   root.querySelector('#auto').onclick = run(automation);
   root.querySelector('#practice').onclick = run(practice);
   root.querySelector('#close').onclick = () => { box.replaceChildren(); openMenu(false); };
-  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); };
+  logo.onclick = async () => { openMenu(menu.hidden); root.querySelector('#auto small').textContent = autoText(await auto()); const { bot } = await tg({ tg: 'state' }); root.querySelector('#telegram small').textContent = bot ? `Connected: @${bot}` : 'Not connected. Approve from your phone'; };
+  root.querySelector('#telegram').onclick = run(() => tg({ tg: 'settings' }));
   root.addEventListener('keydown', e => { if (e.key === 'Escape') { openMenu(false); logo.focus(); } });
   document.body.append(host);
 })();

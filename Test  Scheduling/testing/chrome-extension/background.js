@@ -1,4 +1,6 @@
-// Reads the planner sheet with the owner's own Google sign-in. Reading is all it does.
+importScripts('decide.js', 'telegram.js');
+
+// Reads the planner sheet with the owner's own Google sign-in. It only reads the sheet.
 const read = (tab, range) => 'https://docs.google.com/spreadsheets/d/1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94/gviz/tq?tqx=out:csv&headers=0&sheet=' +
   encodeURIComponent(tab) + '&range=' + range;
 const PLACES = { plan: read('TESTING - Upload Plan', 'A5:T500'), choice: read('Automation Control', 'A1:B3'), built: read('TESTING - Upload Plan', 'C2:C3'), sample: read('TESTING - Sample', 'A4:T20') };
@@ -12,4 +14,25 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     })
     .catch(() => reply({ error: 'Cannot read the planner sheet. Open it in this Chrome with your Vedantu account, then try again.' }));
   return true; // the reply comes later
+});
+
+// Telegram, for the panel on the V-Tools page. The panel never gets the token.
+const TG = {
+  ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => tgSay(m.text),
+  state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
+  settings: async () => { await chrome.runtime.openOptionsPage(); return {}; }
+};
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || !Object.hasOwn(TG, msg.tg)) return;
+  TG[msg.tg](msg).then(reply, e => reply({ error: e.message }));
+  return true;
+});
+
+// From 18:10: the automatic run is due but no V-Tools page has started it, so tell the owner once.
+chrome.alarms.create('late', { periodInMinutes: 5 });
+chrome.alarms.onAlarm.addListener(async () => {
+  const { auto, told } = await chrome.storage.local.get(['auto', 'told']), today = keyOf(Date.now());
+  if (told === today || !autoDue(auto) || new Date(Date.now() + 198e5).getUTCMinutes() < 10) return;
+  await chrome.storage.local.set({ told: today });
+  await tgSay('The 6 PM run has not started. Open the V-Tools test scheduling page and sign in before 7 PM. It then starts by itself.').catch(() => {});
 });

@@ -6,7 +6,7 @@ A trial, started 22-Dec-2026. It does not replace anything yet. Since version 0.
 |---|---|---|
 | `apps-script/Testing_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 7 days, writes them to the tab `TESTING - Upload Plan` of the same sheet | No |
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Test scheduling**, **Test schedule**, **Automation** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
-| `tests/run.js` | 45 checks with tests scheduled in December 2026: `node tests/run.js` | - |
+| `tests/run.js` | 49 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
 The Apps Script project is called **TESTING - Adilabad Test Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
 
