@@ -200,7 +200,7 @@ The job must finish from whichever runner / signed-in browser is available. All 
 |---|---|---|---|
 | 17:30 | **Cloud** (Claude scheduled task) | Builds the `VLC_Classroom_*` tab for exams 1-2 days ahead, adds missing `Test Log` rows as `No`, emails the plan | Nothing on the laptop |
 | 18:00 | **Antigravity** (sidecar) | Full job: tab if missing, V-Tools upload, verify, write-back, card | Laptop on, Antigravity open, V-Tools signed in |
-| 18:45 | **Claude desktop app** - PLANNED, NOT SET UP YET (needs the owner's approval; until then ask a Claude session to run it) | Same full job for whatever is still pending; if nothing is pending it stops | Laptop on, Claude app open, V-Tools signed in (built-in browser first, Claude in Chrome second) |
+| 18:45 | **Claude desktop app** (scheduled task `adilabad-test-scheduling-evening`; owner approved 22-Dec-2026 that it uploads and sends the card without asking each time) | Same full job for whatever is still pending; if nothing is pending it stops | Laptop on, Claude app open, V-Tools signed in (built-in browser first, Claude in Chrome second) |
 
 - **The cloud never uploads.** V-Tools needs a browser signed in with `Continue with Google`; the cloud has none. It leaves column A blank and never sets `Scheduled? = Yes`.
 - **Reuse, never duplicate, the tab:** if a `VLC_Classroom_*` tab already holds the test (same Classroom ID + Test ID), use it. Create a tab only when none does.
