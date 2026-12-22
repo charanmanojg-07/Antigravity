@@ -26,7 +26,8 @@ async function sendToReview(csv, name, show = async () => {}) {
 }
 
 // Types into V-Tools' own search ("Download the test details") and returns the rows it shows, as listings with their table row.
-async function searchOnPage(classId, from, to, show) {
+// want = Test Linked: 'Show All' or 'Yes'.
+async function searchOnPage(classId, from, to, want, show) {
   const form = document.querySelector('.download-section');
   if (!form) throw new Error('V-Tools is not on its first step. Refresh the page and start again.');
   const press = (e, ...types) => types.forEach(t => e.dispatchEvent(new MouseEvent(t, { bubbles: true, cancelable: true })));
@@ -53,20 +54,20 @@ async function searchOnPage(classId, from, to, show) {
   }
 
   const linked = () => form.querySelector('.ant-select-selection-item');
-  if (linked().textContent !== 'Show All') {
+  if (linked().textContent !== want) {
     press(form.querySelector('.ant-select-selector'), 'mousedown', 'mouseup', 'click');
-    const all = await until(() => [...document.querySelectorAll('.ant-select-item-option')].find(o => o.textContent === 'Show All'), 3000);
-    if (all) press(all, 'click');
-    if (!await until(() => linked().textContent === 'Show All', 2000)) throw new Error('V-Tools did not take Test Linked = Show All. Refresh the page and try again.');
+    const option = await until(() => [...document.querySelectorAll('.ant-select-item-option')].find(o => o.textContent === want), 3000);
+    if (option) press(option, 'click');
+    if (!await until(() => linked().textContent === want, 2000)) throw new Error(`V-Tools did not take Test Linked = ${want}. Refresh the page and try again.`);
   }
-  await show(linked(), 'Test Linked: Show All');
+  await show(linked(), 'Test Linked: ' + want);
 
   const go = pageButton('.search-button', 'Search');
   await show(go, 'Pressing Search');
   press(go, 'click');
   await new Promise(r => setTimeout(r, 1000));
   const area = document.querySelector('.search-results'), text = (tr, i) => tr.cells[i].textContent.trim().replace(/^-$/, '');
-  const mine = tr => { const day = text(tr, 4).slice(0, 10).split('/').reverse().join('-'); return text(tr, 1).includes(classId) && day >= from && day <= to; };
+  const mine = tr => { const day = text(tr, 4).slice(0, 10).split('/').reverse().join('-'); return text(tr, 1).includes(classId) && day >= from && day <= to && (want !== 'Yes' || text(tr, 11)); };
   const rows = await until(() => { // until the old results are gone
     const now = [...area.querySelectorAll('tr.validation-table-row')];
     return !area.querySelector('.ant-spin-spinning') && now.every(mine) && (now.length || area.querySelector('.ant-empty, .ant-table-placeholder')) && now;

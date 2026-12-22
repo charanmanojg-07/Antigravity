@@ -14,7 +14,7 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
-    section.live{width:min(380px,calc(100vw - 48px))} .live ol{margin:0 0 10px;padding-left:20px} .live li{color:#7b8794;margin-bottom:4px} .live li.now{color:#8a5300;font-weight:600} .live li.ok{color:#0b6b3a} .live li.stop{color:#b3261e} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
+    section.live{width:min(380px,calc(100vw - 48px))} .live ol{margin:0 0 10px;padding-left:20px} .live li{color:#7b8794;margin-bottom:4px} .live li.now{color:#8a5300;font-weight:600} .live li.ok{color:#0b6b3a} .live li.stop{color:#b3261e} .live li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
   </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="practice">Test (sample)</button> <button id="systems">Check all systems</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -130,7 +130,7 @@
     box.replaceChildren(el('p', good ? `Done: ${jobs.length} test(s) scheduled and checked. The Listing IDs are below. Tell Claude, so they go into the Test Log.`
       : (said ? 'V-Tools said confirmed, but' : 'V-Tools gave no success message, and') + ' not every test is right yet. Do not upload again. Show this to Claude.', good ? 'ok' : 'stop'), listTable(jobs), ...(good ? [ids] : []));
   }
-  // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample: real ones that are over.
+  // "Test (sample)": works the V-Tools page live, slowly enough to watch. The tests come from the tab TESTING - Sample and are real, most of them over.
   // V-Tools refuses a test whose date has passed, so the upload part takes a real test that is already scheduled. It never confirms.
   async function practice() {
     let stopped = false, marked;
@@ -153,32 +153,54 @@
       await point(null, 'Reading the tab TESTING - Sample');
       const tests = readPlan(await ask('sample'), 'TESTING - Sample');
       if (!tests.length) throw new Error('There are no tests in the tab TESTING - Sample.');
-      done('ok', tests.length + ' older tests');
+      done('ok', tests.length + ' tests');
       done = step('Make the CSV');
       await point(null, 'Putting the tests into the CSV');
       makeCsv(tests.map(p => ({ p, d: {} })));
       done('ok', 'ready, not uploaded yet');
-      let right = 0;
+      const count = { scheduled: 0, 'not scheduled yet': 0, 'need a look': 0 };
       for (const p of tests) {
-        done = step('Check ' + p.title);
-        const found = await searchOnPage(p.classId, keyOf(p.start - 7 * DAY), keyOf(p.start + 7 * DAY), point), d = decide(p, found, tests);
-        for (const l of d.seen.filter(l => l.isTestCancelled)) await point(l.tr.cells[12], `Listing ${l.id} is cancelled, so it is not used`, 2200);
-        const l = d.seen.find(x => x.id === d.id);
-        if (l) {
-          await point(l.tr.cells[0], 'Check 1: Listing ID found', 1800);
-          await point(l.tr.cells[12], 'Check 2: Cancelled? No', 1800);
-          await point(l.tr.cells[11], l.testId === p.testId ? 'Check 3: our Test ID is linked' : 'Check 3: our Test ID is not linked', 1800);
-          await point(l.tr.cells[4], l.testStartTime === p.start ? 'Check 4: date and time are the same' : 'Check 4: date or time is different', 1800);
-        }
-        const same = d.act === 'Already scheduled';
-        right += same;
-        done(same ? 'ok' : 'stop', same ? 'already scheduled, no upload needed' : `${d.act}. ${d.why}`);
+        done = step(p.title);
+        const list = el('ul'), quick = (e, text) => point(e, text, 700), none = 'No test was found, so I could not check ';
+        steps.lastChild.append(list);
+        const check = text => { const li = el('li', text, 'now'); list.append(li); box.scrollTop = box.scrollHeight; return (cls, answer) => { li.className = cls; li.textContent = text + ' ' + answer; }; };
+        // Every check fills in the Classroom ID and the dates and presses Search itself.
+        const look = async (want, show) => { const rows = await searchOnPage(p.classId, keyOf(p.start - 7 * DAY), keyOf(p.start + 7 * DAY), want, show); return { rows, d: decide(p, rows, tests) }; };
+
+        let say = check('Check 1: is there a Listing ID?');
+        const { d, rows } = await look('Show All', point);
+        for (const l of d.seen) await point(l.tr.cells[0], 'Listing ID found: ' + l.id, 1800);
+        if (!d.seen.length) await point(document.querySelector('.search-results h3'), `V-Tools shows ${rows.length} test(s) of this class in these dates. None of them is ${p.title}.`, 3000);
+        say(d.seen.length ? 'ok' : 'stop', d.seen.length ? 'Yes' : 'No, no test found');
+
+        say = check('Check 2: is it cancelled?');
+        const second = (await look('Show All', quick)).d;
+        for (const l of second.seen) await point(l.tr.cells[12], l.isTestCancelled ? `Listing ${l.id} is cancelled, so it is not used` : 'Cancelled? No', 1800);
+        if (!second.seen.length) await point(null, none + 'if it is cancelled.', 3000);
+        say(second.id ? 'ok' : 'stop', second.id ? 'No' : second.seen.length ? second.why : none + 'this');
+
+        say = check('Check 3: is a test linked?');
+        const linked = second.id && (await look('Yes', quick)).rows.find(l => l.id === second.id);
+        if (linked) await point(linked.tr.cells[11], linked.testId === p.testId ? 'Our Test ID is linked' : 'Another Test ID is linked', 1800);
+        else await point(null, second.id ? 'No test is linked to this Listing ID.' : none + 'if a test is linked.', 2500);
+        say(linked && linked.testId === p.testId ? 'ok' : 'stop', linked ? linked.testId === p.testId ? 'Yes, ours' : 'Yes, but another one' : second.id ? 'No' : none + 'this');
+
+        say = check('Check 4: are the date and time the same?');
+        const same = second.act === 'Already scheduled';
+        if (linked) { await point(linked.tr.cells[4], same ? 'Start, late joining and result are the same as in the sheet' : second.why, 2200); say(same ? 'ok' : 'stop', same ? 'Yes' : second.why); }
+        else { await point(null, none + 'the date and time.', 2000); say('stop', none + 'this'); }
+
+        const fresh = /^Would add/.test(second.act);
+        count[same ? 'scheduled' : fresh ? 'not scheduled yet' : 'need a look']++;
+        await point(null, same ? 'Already scheduled. No upload needed.' : fresh ? 'Not scheduled yet. It needs an upload.' : second.act, 1800);
+        done(same ? 'ok' : fresh ? 'do' : 'stop', same ? 'already scheduled, no upload needed' : fresh ? (second.seen.length ? 'only a cancelled listing' : 'no test found in V-Tools') + ', so it needs an upload' : `${second.act}. ${second.why}`);
       }
+      const total = Object.entries(count).filter(([, n]) => n).map(([what, n]) => n + ' ' + what).join(', ') + '.';
 
       done = step('Upload the CSV');
       const plan = readPlan(await ask('plan')), held = await search(plan);
       const job = plan.map(p => ({ p, d: decide(p, held[p.classId] || [], plan) })).find(j => j.d.act === 'Already scheduled' && j.p.start > Date.now());
-      if (!job) { done('do', 'not tested'); unmark(); foot.remove(); line.textContent = `${right} of ${tests.length} older tests match V-Tools. V-Tools refuses old dates, so the upload part needs a test that is already scheduled and has not started. There is none now.`; return; }
+      if (!job) { done('do', 'not tested'); unmark(); foot.remove(); line.textContent = `${total} V-Tools refuses old dates, so the upload part needs a test that is already scheduled and has not started. There is none now.`; return; }
       const name = `${job.p.title} (${show(job.p.start)})`, same = async () => JSON.stringify((await search([job.p]))[job.p.classId]), before = await same();
       await point(document.querySelector('.bulk-upload-container .upload-section'), `V-Tools refuses old dates, so this uses ${name}, which is already scheduled`, 3500);
       const rows = await sendToReview(makeCsv([job]), 'SAMPLE_TEST_do_not_confirm.csv', point);
@@ -203,7 +225,7 @@
       if (await same() !== before) throw new Error(`${job.p.title} changed in V-Tools during the test. Show this to Claude.`);
       done('ok', answer ? 'Yes' : 'No');
       line.className = 'ok';
-      line.textContent = `Test finished. ${right} of ${tests.length} older tests match V-Tools. ${answer ? 'In a real upload your Yes presses Confirm changes. This is a test, so I went back instead.' : 'You said No, so I went back.'} Nothing was changed.`;
+      line.textContent = `Test finished. ${total} ${answer ? 'In a real upload your Yes presses Confirm changes. This is a test, so I went back instead.' : 'You said No, so I went back.'} Nothing was changed.`;
     } catch (e) {
       unmark(); foot.remove(); line.remove(); host.className = '';
       const now = steps.querySelector('.now'); if (now) now.className = 'stop';
