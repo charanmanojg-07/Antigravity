@@ -14,6 +14,7 @@
     section:empty{display:none} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
+    .grid{overflow-x:auto;margin-bottom:12px;font-size:12px} .grid td:first-child{white-space:normal;min-width:110px}
   </style><section aria-live="polite"></section><button id="check">TESTING: check tests</button> <button id="practice">Test (sample)</button> <button id="systems">Check all systems</button>`;
   const box = root.querySelector('section'), main = [...root.querySelectorAll('button')];
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -133,7 +134,8 @@
     const table = el('table'), top = table.insertRow();
     heads.forEach(h => top.append(el('th', h)));
     rows.forEach(r => { const tr = table.insertRow(); r.forEach(c => tr.append(el('td', ...[].concat(c)))); });
-    return table;
+    const wrap = el('div', '', 'grid'); wrap.append(table);
+    return wrap;
   }
 
   // "Test (sample)": the same steps as a real run, on the pretend tests of the tab TESTING - Sample. Nothing is sent to V-Tools.
