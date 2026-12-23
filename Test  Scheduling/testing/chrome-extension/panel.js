@@ -118,6 +118,15 @@
     from.onchange = to.onchange = count;
     return { row, value: () => { const days = chosenDays(from.value, to.value); if (typeof days !== 'string') chrome.storage.local.set({ span: days[1] - days[0] }); return days; } };
   }
+  // Joining Grace Time (mins): 30 or 180 (owner, 23-Dec-2026)
+  const gracePick = value => { const l = el('label', 'Joining Grace Time (mins)'), x = el('select'); GRACE.forEach(n => x.append(new Option(n, n))); x.value = graceOr(value); l.append(x); return { label: l, get: () => Number(x.value) }; };
+  const graceText = g => `joining grace time ${g} minutes`;
+  // Before "Test schedule": the days and the grace time. The last choice is remembered.
+  async function daysAndGrace() {
+    const { row, value } = await daysAndDates(), pick = gracePick((await chrome.storage.local.get('grace')).grace);
+    row.append(pick.label);
+    return { row, value: () => { const days = value(), grace = pick.get(); if (typeof days === 'string') return days; chrome.storage.local.set({ grace }); return { days, grace }; } };
+  }
   const tg = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) throw new Error(got ? got.error : 'No answer from the extension.'); return got; };
   const tell = tg; // other messages to the extension, with the same error handling
   // Yes or No, here or in Telegram: the first answer counts. end(text) writes the outcome into the Telegram message.
@@ -142,9 +151,9 @@
     return { yes, end: async said => { const m = await sent; if (m.id) await tg({ tg: 'end', key: m.key, id: m.id, text: said }).catch(() => {}); } };
   }
 
-  // The tests of the chosen days -> V-Tools -> what to do -> CSV
-  async function prepare(days, say) {
-    const plan = readPlan(await ask('plan')), mine = plan.filter(p => inWindow(p, Date.now(), days)), found = await search(mine, say);
+  // The tests of the chosen days -> V-Tools -> what to do -> CSV. grace = the chosen 30 or 180, or nothing
+  async function prepare(days, grace, say) {
+    const plan = withGrace(readPlan(await ask('plan')), grace), mine = plan.filter(p => inWindow(p, Date.now(), days)), found = await search(mine, say);
     const jobs = mine.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d, Date.now(), days));
     return { plan, jobs, todo, csv: todo.length ? makeCsv(todo) : '' };
   }
@@ -176,7 +185,7 @@
 
   // Puts Listing IDs that V-Tools shows as live, linked and right into the sheet. Says in one line what happened; never stops the run.
   async function writeIds(jobs) {
-    const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id })) }).catch(() => null);
+    const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id, grace: d.grace })) }).catch(() => null);
     if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Please copy them into the Test Log.' };
     const bad = got?.tests ? got.tests.filter(t => !t.ok) : null;
     if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'No answer.') + ' Please copy them into the Test Log yourself.' };
@@ -188,7 +197,7 @@
     let got;
     for (let i = 0; i < 3; i++) {
       if (i) await new Promise(r => setTimeout(r, 4000));
-      got = await chrome.runtime.sendMessage({ rows: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '', done: !/^Would/.test(d.act) })) }).catch(() => null);
+      got = await chrome.runtime.sendMessage({ rows: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '', done: !/^Would/.test(d.act), grace: d.grace || p.grace })) }).catch(() => null);
       if (got?.off || got?.tests?.every(t => t.ok)) break;
     }
     if (got?.off) throw new Error('The CSV was not made in the work sheet: this copy has no connection to Google Sheets.');
@@ -204,14 +213,14 @@
     for (const { p, d } of jobs) {
       const live = d.seen.filter(l => !l.isTestCancelled), gone = d.seen.filter(l => l.isTestCancelled), tr = table.insertRow();
       const cell = (text, cls, ...small) => { const td = el('td'); td.append(el('div', text, cls), ...small.map(t => el('small', t))); tr.append(td); };
-      const each = f => live.map(f).join('; ') || nothing, same = l => l.testStartTime === p.start && l.joiningGraceTime === p.start + p.grace * 6e4 && l.resultDateTime === p.result;
+      const each = f => live.map(f).join('; ') || nothing, same = l => l.testStartTime === p.start && GRACE.includes(graceOf(l)) && l.resultDateTime === p.result;
       cell(p.title, '', shortClass(p.cls), show(p.start));
       cell(each(l => l.id).replace(nothing, 'None'));
       cell(live.length ? 'No' : gone.length ? 'Yes' : nothing, '', ...gone.map(l => `Old listing ${l.id} is cancelled, not used`));
       cell(each(l => l.testId === p.testId ? 'Yes, ours' : l.testId ? 'Yes, another one' : 'No'));
-      cell(each(l => same(l) ? 'Same as the sheet' : `Different: ${show(l.testStartTime)}, late joining until ${show(l.joiningGraceTime)}, result ${show(l.resultDateTime)}`));
+      cell(each(l => same(l) ? `Same as the sheet, ${graceText(graceOf(l))}` : `Different: ${show(l.testStartTime)}, late joining until ${show(l.joiningGraceTime)}, result ${show(l.resultDateTime)}`));
       if (d.act === 'Already scheduled') cell('Already scheduled, no upload', 'ok');
-      else if (/^Would/.test(d.act)) cell('This test should be scheduled', 'do', d.act.replace('Would', 'Upload will') + '. ' + d.why);
+      else if (/^Would/.test(d.act)) cell('This test should be scheduled', 'do', d.act.replace('Would', 'Upload will') + '. ' + d.why, `Joining grace time: ${p.grace} minutes`);
       else { const x = facts(p, d); cell('Not scheduled. ' + d.act, 'stop', ...(x.missing ? ['Missing in the sheet: ' + x.missing] : []), d.why); }
     }
     wrap.append(table);
@@ -220,7 +229,7 @@
 
   // The full check, the same for Check test scheduling, Test schedule and Automation (owner, 23-Dec-2026): sheet, V-Tools, CSV tab in the work sheet, comparison.
   // It uploads nothing. r collects what the report needs. upload = false: a problem is shown and the check goes on; true: it stops here.
-  async function examine(days, title, r, upload) {
+  async function examine(days, title, r, upload, grace) {
     const top = el('p', title, 'do'), steps = el('ol');
     const add = text => { const li = el('li', text, 'now'); steps.append(li); now(text); return (cls, more) => { li.className = cls; li.textContent = text + ': ' + more; now(li.textContent); }; };
     box.className = 'live';
@@ -243,7 +252,7 @@
     done('ok', count + ' test(s) on these days');
     if (old) add('Upload Plan')('stop', old + 'check again.');
     done = add('Check V-Tools');
-    const x = await prepare(days, (n, all) => now(`Checking V-Tools: ${n} of ${all} tests`)), { jobs, todo } = x;
+    const x = await prepare(days, grace, (n, all) => now(`Checking V-Tools: ${n} of ${all} tests`)), { jobs, todo } = x;
     r.jobs = jobs;
     const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
     const keep = [top, steps, report(jobs)];
@@ -277,7 +286,7 @@
   // Automation (owner, 22-Dec-2026): on the chosen weekdays at the chosen time, when this page is open, it does the same as "Test schedule" for the next 1-5 days, as chosen.
   const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const auto = async () => (await chrome.storage.local.get('auto')).auto || { on: false, from: 1, to: 6 }, plural = n => n + (n === 1 ? ' day' : ' days');
-  const autoText = a => a.on ? `On: ${a.from === a.to ? '' : WEEK[a.from - 1] + ' to '}${WEEK[a.to - 1]}, ${clock(autoAt(a))}, next ${plural(autoDays(a)[1])}` : 'Off';
+  const autoText = a => a.on ? `On: ${a.from === a.to ? '' : WEEK[a.from - 1] + ' to '}${WEEK[a.to - 1]}, ${clock(autoAt(a))}, next ${plural(autoDays(a)[1])}, ${graceText(graceOr(a.grace))}` : 'Off';
   async function automation() {
     const a = await auto(), say = el('p'), row = el('div', '', 'days');
     const field = (text, x, value) => { const l = el('label', text); x.value = value; l.append(x); row.append(l); return x; };
@@ -286,9 +295,11 @@
     at.type = 'time';
     field('Time', at, autoAt(a));
     row.insertBefore(at.parentNode, days.parentNode);
+    const grace = gracePick(a.grace);
+    row.append(grace.label);
     const set = (text, on, cls) => { const b = el('button', text, cls); b.onclick = async () => {
       if (cutOff()) return;
-      const was = await auto(), next = { ...was, on, from: Number(from.value), to: Number(to.value), at: at.value, days: Number(days.value) };
+      const was = await auto(), next = { ...was, on, from: Number(from.value), to: Number(to.value), at: at.value, days: Number(days.value), grace: grace.get() };
       const wrong = !on ? '' : !at.value ? 'Please choose a time.' : next.from > next.to ? 'From must not be after To.' : '';
       if (!on && !at.value) next.at = was.at;
       // A new time starts fresh. If it has already passed today, the first run is on the next chosen day, never at once.
@@ -303,7 +314,7 @@
     say.textContent = 'Now: ' + autoText(a);
     box.className = 'live';
     box.replaceChildren(el('p', 'When shall it run?', 'do'), row, buttons, say,
-      el('p', 'On these days, at this time, it checks the exams of the next days you chose, uploads what is ready and stops at Confirm changes for your approval. This V-Tools page must be open and signed in.'));
+      el('p', 'On these days, at this time, it checks the exams of the next days you chose, uploads what is ready and stops at Confirm changes for your approval. Every test it schedules gets the chosen Joining Grace Time; tests that are already scheduled keep theirs. This V-Tools page must be open and signed in.'));
   }
   async function tick() {
     const page = document.querySelector('.bulk-upload-container');
@@ -312,9 +323,9 @@
       const a = await auto();
       if (!lock || !autoDue(a)) return;
       await chrome.storage.local.set({ auto: { ...a, last: keyOf(Date.now()) } });
-      const r = {}, title = `Automatic run of ${dmy(keyOf(Date.now()))}, ${clock(autoAt(a))}\n${examsFrom(autoDays(a))}`;
+      const r = {}, title = `Automatic run of ${dmy(keyOf(Date.now()))}, ${clock(autoAt(a))}\n${examsFrom(autoDays(a))}, ${graceText(graceOr(a.grace))}`;
       run(async () => {
-        try { return await schedule(autoDays(a), title, r); }
+        try { return await schedule(autoDays(a), graceOr(a.grace), title, r); }
         catch (e) { r.stop = e.message; throw e; }
         finally { await tg({ tg: 'say', text: r.jobs ? runReport(title, r, nextRun(a)) : `${title}\n\n${r.stop || r.text}` }).catch(() => {}); } // the report: already scheduled, scheduled now, not scheduled, next attempt
       }, 'Automation')();
@@ -324,9 +335,9 @@
 
   // "Test schedule": the full check first, and only then the upload, for the exams of the chosen dates (owner, 22 and 23-Dec-2026). The automatic run uses it too.
   // It still asks for approval at Confirm changes.
-  async function schedule(days, title, r = {}) {
+  async function schedule(days, grace, title, r = {}) {
     try {
-      const x = await examine(days, title, r, true);
+      const x = await examine(days, title, r, true, grace);
       if (!x) return r.text;
       const { todo, csv, ready, other, keep, add } = x;
       const lost = ready.filter(j => j.p.status !== 'Scheduled' || j.p.listingId !== j.d.id); // scheduled in V-Tools, but not yet in the Test Log, or there with its cancelled Listing ID
@@ -336,7 +347,7 @@
         box.replaceChildren(keep[0], el('p', other.length ? 'Nothing else to upload.' : 'Nothing to upload. Every test of these days is already scheduled.', other.length ? 'do' : 'ok'), ...keep.slice(1));
         return 'Finished: ' + tally(r);
       }
-      return await review(csv, days, keep, other.map(({ p, d }) => `Not scheduled: ${testName(p)}. ${d.act}. ${d.why}`), r);
+      return await review(csv, days, grace, keep, other.map(({ p, d }) => `Not scheduled: ${testName(p)}. ${d.act}. ${d.why}`), r);
     } catch (e) {
       if (r.keep) { box.className = ''; box.replaceChildren(...r.keep); } // the report stays, the reason comes below it
       throw e;
@@ -344,10 +355,10 @@
   }
 
   // Everything is checked again just before sending and just before confirming. keep = title, steps and report, more = extra lines for Telegram.
-  async function review(before, days, keep, more, r) {
+  async function review(before, days, grace, keep, more, r) {
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
-      const x = await prepare(days), bad = await compare(x, days);
+      const x = await prepare(days, grace), bad = await compare(x, days);
       if (bad.length || x.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Nothing was confirmed. Please check again.');
       return x;
     };
@@ -358,9 +369,9 @@
     const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
     const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');
     box.className = '';
-    box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
+    box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready, with ${graceText(grace)}. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
       el('p', 'Do you approve this upload?', 'do'), place);
-    const list = [...news, ...changes].join('\n'), asked = await askOwner(place, [`${todo.length} test(s) ready to upload`, list, ...more, 'Do you approve?'].join('\n\n'), 'Yes, approve and confirm');
+    const list = [...news, ...changes].join('\n'), asked = await askOwner(place, [`${todo.length} test(s) ready to upload, ${graceText(grace)}`, list, ...more, 'Do you approve?'].join('\n\n'), 'Yes, approve and confirm');
     if (!asked.yes) {
       const left = await leaveReview();
       r.stop = 'You did not approve the upload.';
@@ -384,7 +395,7 @@
     let jobs;
     for (let i = 0; i < 5; i++) {
       const found = await search(todo.map(j => j.p));
-      jobs = todo.map(({ p }) => ({ p, d: decide(p, found[p.classId] || [], todo.map(j => j.p)) }));
+      jobs = todo.map(({ p }) => ({ p, d: decide(p, found[p.classId] || [], todo.map(j => j.p), Date.now(), true) }));
       if (jobs.every(j => j.d.act === 'Already scheduled')) break;
       await new Promise(r => setTimeout(r, 3000));
     }
@@ -478,7 +489,7 @@
       if (!job) { done('do', 'not tested'); unmark(); foot.remove(); line.textContent = `${total} V-Tools refuses old dates, so the upload part needs a test that is already scheduled and has not started. There is none now.`; return line.textContent; }
       const name = `${job.p.title} (${show(job.p.start)})`, same = async () => JSON.stringify((await search([job.p]))[job.p.classId]), before = await same();
       await point(document.querySelector('.bulk-upload-container .upload-section'), `V-Tools refuses old dates, so this uses ${name}, which is already scheduled`, 3500);
-      const rows = await sendToReview(makeCsv([job]), 'SAMPLE_TEST_do_not_confirm.csv', point);
+      const rows = await sendToReview(makeCsv([{ ...job, p: withGrace([job.p], job.d.grace)[0] }]), 'SAMPLE_TEST_do_not_confirm.csv', point);
       done('ok', name);
       done = step('Review page');
       const { bad } = checkReview(rows, [job]), confirm = pageButton('.confirm-changes-container', 'Confirm changes');
@@ -507,7 +518,7 @@
   }
 
   root.querySelector('#check').onclick = startPage('Check test scheduling', 'Choose which exams to check. It looks for every test in V-Tools, makes the CSV in the work sheet and shows what is scheduled and what is not. It never uploads.', check, daysAndDates);
-  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Choose which exams to schedule. It does the full check first, then the upload. It asks you before anything is confirmed.', days => schedule(days, examsFrom(days)), daysAndDates);
+  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Choose which exams to schedule. It does the full check first, then the upload. It asks you before anything is confirmed. Tests that are already scheduled keep their grace time.', ({ days, grace }) => schedule(days, grace, `${examsFrom(days)}, ${graceText(grace)}`), daysAndGrace);
   root.querySelector('#auto').onclick = run(automation, 'Automation');
   root.querySelector('#practice').onclick = startPage('Test sample', 'Shows every step live on this page with real tests. Nothing is confirmed.', practice);
   root.querySelector('#close').onclick = () => clear('closed');

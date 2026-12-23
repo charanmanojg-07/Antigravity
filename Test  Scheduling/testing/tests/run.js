@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -45,6 +45,14 @@ const live = o => ({ id: 'x1', testTitle: 'RT-11', testId: 'a'.repeat(24), testS
 const empty = { testId: '' };
 t('same test already live', () => assert.equal(decide(plan(), [live()]).act, 'Already scheduled'));
 t('live with a wrong time', () => assert.equal(decide(plan(), [live({ resultDateTime: 1e12 })]).act, 'Would correct the listing'));
+// Joining Grace Time 30 or 180, chosen in the extension (owner, 23-Dec-2026)
+const mins = (n, o) => live({ joiningGraceTime: ist('04/01/2027 09:00:00') + n * 6e4, ...o });
+t('grace time: a scheduled test keeps 30 or 180, whatever is chosen; any other number is corrected', () => {
+  for (const chosen of GRACE) for (const has of GRACE) { const d = decide(plan({ grace: chosen }), [mins(has)]); assert.deepEqual([d.act, d.grace], ['Already scheduled', has]); }
+  const d = decide(plan({ grace: 30 }), [mins(10)]); assert.equal(d.act, 'Would correct the listing'); assert.match(d.why, /late joining until 04\/01 09:10 should be 04\/01 09:30/); });
+t('grace time: a test that still needs scheduling gets the chosen one; after the upload it must be exactly that', () => {
+  assert.match(decide(plan({ grace: 30 }), [mins(180, empty)]).why, /should be 04\/01 09:30/); assert.match(decide(plan({ grace: 30 }), [mins(180, { resultDateTime: 1e12 })]).why, /should be 04\/01 09:30/);
+  assert.equal(decide(plan({ grace: 30 }), [mins(180)], [], Date.now(), true).act, 'Would correct the listing'); assert.equal(decide(plan({ grace: 30 }), [mins(30)], [], Date.now(), true).act, 'Already scheduled'); });
 t('cancelled listing does not count', () => assert.equal(decide(plan(), [live({ isTestCancelled: true })]).act, 'Would add a new listing'));
 t('one empty listing is reused, (A) is not mixed up', () => { assert.equal(decide(plan(), [live(empty)]).act, 'Would use the empty listing'); assert.equal(decide(plan(), [live({ ...empty, testTitle: 'RT-11(A)' })]).act, 'Similar listing: ask you'); });
 t('RT-11 takes its own empty listing when RT-11(A) has one too', () => { const both = [live({ ...empty, id: 'main' }), live({ ...empty, id: 'adv', testTitle: 'RT-11(A)', testStartTime: ist('04/01/2027 18:00:00') })];
@@ -67,6 +75,14 @@ const full = (o = {}) => { const v = { status: 'Ready', cls: 'Class', list: '', 
   return [v.status, day, v.cls, v.list, v.id, v.title, 'REGULAR', v.start, '180', v.result, 'Chemistry,Mathematics,Physics', 'OPEN', 'A, "b"; \nC; \nD', v.test, '', '', '', 'N', '', ''].map(q).join(','); };
 const head = ['Status', ...Array(12).fill('x'), 'Test Id'].join(',');
 const planOf = (...r) => readPlan([head, ...r].join('\n'));
+t('grace time: the chosen number is in the CSV and must be on the review page; nothing else changes', () => {
+  for (const g of GRACE) { const base = planOf(full()), p = withGrace(base, g), jobs = [{ p: p[0], d: decide(p[0], [], p, NOW) }], csv = makeCsv(jobs), r = parseCsv(csv)[2];
+    assert.equal(r[5], String(g)); assert.deepEqual(r.filter((c, i) => i !== 5), parseCsv(makeCsv([{ p: base[0], d: {} }]))[2].filter((c, i) => i !== 5));
+    assert.deepEqual(crossCheck(csv, p, {}, NOW, [0, 10]), []); assert.equal(base[0].raw[8], '180');
+    const wrong = csv.replace(',' + g + ',', ',' + (210 - g) + ','); assert.equal(crossCheck(wrong, p, {}, NOW, [0, 10]).length, 1);
+    const said = n => [{ cls: D, title: 'RT-11', lines: [`Test ${T1} is added`, 'Test Start Time added is: 2027-01-04 09:00:00', 'Joining grace time added is: ' + n, 'Subjects added are: Chemistry,Mathematics,Physics', 'Syllabus type added is: OPEN'] }];
+    assert.deepEqual(checkReview(said(g), jobs).bad, []); assert.ok(checkReview(said(210 - g), jobs).bad.length); }
+  assert.deepEqual([graceOr(30), graceOr(180), graceOr(undefined), graceOr(45)], [30, 180, 180, 180]); assert.equal(withGrace(planOf(full()), undefined)[0].grace, 180); });
 const act = (l, o) => { const p = planOf(full(o)); return decide(p[0], l, p, NOW); };
 t('SOP: cancelled listing -> new one, Listing ID blank', () => { const d = act([live({ id: ID, isTestCancelled: true })]); assert.equal(d.act, 'Would add a new listing'); assert.equal(d.id, undefined); assert.match(d.why, /cancelled/); assert.equal(d.seen.length, 1); });
 t('SOP: live but wrong Test ID on the same day -> same listing', () => { const d = act([live({ id: ID, testId: T2 })]); assert.equal(d.act, 'Would correct the listing'); assert.equal(d.id, ID); assert.match(d.why, /Test ID/); });
@@ -127,7 +143,7 @@ t('the Telegram report: already scheduled, scheduled now, not scheduled with wha
   const done = mk({ title: 'CT-1' }, [live({ testTitle: 'CT-1' })]), up = mk({ title: 'CT-2', test: T2 }), late = mk({ title: 'CT-3', test: '', status: 'Needs fixing', start: '28/12/2026 09:00:00' }), wait = mk({ title: 'CT-4', test: '', status: 'Needs fixing', start: '29/12/2026 09:00:00' });
   const next = nextRun({ on: true, from: 1, to: 6, at: '18:00' }, now), r = { jobs: [done, up, late, wait], up: [testKey(up.p)], confirmed: true }, text = runReport('Run', r, next), part = n => text.split('\n\n').find(x => x.startsWith(n));
   assert.equal(tally(r), '1 already scheduled, 1 scheduled now, 2 not scheduled');
-  assert.match(part('ALREADY'), /\(1\)\n- CT-1, Class, 04\/01 09:00$/); assert.match(part('SCHEDULED NOW'), /CT-2/);
+  assert.match(part('ALREADY'), /\(1\)\n- CT-1, Class, 04\/01 09:00, joining grace time 180 minutes$/); assert.match(part('SCHEDULED NOW'), /CT-2/);
   const [, a, b] = part('NOT SCHEDULED').split('\n- ');
   assert.match(a, /CT-3[^]*Missing in the sheet: test link[^]*In the sheet: classroom ID, date, time[^]*Missing in V-Tools: Listing ID[^]*No next attempt before the exam/); assert.match(b, /CT-4/); assert.doesNotMatch(b, /No next attempt/);
   assert.match(text, /Next attempt: Monday 28-12-2026, 6:00 PM$/);
@@ -213,6 +229,10 @@ t('CSV tab: made with blank Listing IDs, a second check changes nothing, the Lis
   assert.deepEqual(rowsIn(b, name), [inSheet(P1), inSheet(P2, ID)]); assert.deepEqual([logged(b, 1).slice(1), logged(b, 2).slice(5)], [['28-Dec-2026', A, P1[2], 'Rev-10', T1, '', 'No'], [T2, '', 'No']]);
   const before = JSON.stringify(b.list.map(x => x.v)), n0 = b.list.length; assert.ok(csvTab(b, sent(P1, ''), sent(P2, ID)).every(x => x.ok)); assert.equal(JSON.stringify(b.list.map(x => x.v)), before);
   assert.equal(write(b, sent(P1, 'f'.repeat(24)))[0].tab, name); assert.equal(rowsIn(b, name)[0][0], 'f'.repeat(24)); assert.equal(b.list.length, n0); });
+t('CSV tab: the chosen grace time is written as a number, changed later, and any other number is ignored', () => {
+  const b = bookOf({}, []), as = g => rowsIn(b, csvTab(b, { ...sent(P1, ''), grace: g })[0].tab)[0], want = n => inSheet(P1).map((c, i) => i === 5 ? String(n) : c);
+  assert.deepEqual(as(30), want(30)); const tab = b.list.find(x => /^VLC_/.test(x.name)); assert.strictEqual(tab.v[2][5], 30);
+  assert.deepEqual(as(180), want(180)); assert.deepEqual(as(30), want(30)); assert.deepEqual(as(45), want(180)); assert.deepEqual(as(undefined), want(180)); assert.equal(rowsIn(b, tab.name).length, 1); });
 t('CSV tab: a cancelled listing is taken out of column A, a wrong value is corrected from the plan', () => {
   const wrong = upload(P1, ID); wrong[6] = 'other result'; const b = bookOf({ [TAB]: [['h'], ['h'], wrong] }, []);
   assert.ok(csvTab(b, sent(P1, ''))[0].ok); assert.deepEqual(rowsIn(b, TAB), [inSheet(P1)]); });

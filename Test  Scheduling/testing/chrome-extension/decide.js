@@ -23,6 +23,12 @@ function readPlan(csv, tab = "Upload Plan") {
 }
 const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '', raw: r });
 
+// Joining Grace Time (mins), chosen in "Test schedule" and "Automation" for every test that run schedules (owner, 23-Dec-2026). Without a choice the Upload Plan's own rule by test name stays.
+const GRACE = [30, 180];
+const graceOr = g => GRACE.includes(g) ? g : 180;
+const withGrace = (plan, g) => g ? plan.map(p => ({ ...p, grace: g, raw: p.raw.map((c, i) => i === 8 ? String(g) : c) })) : plan;
+const graceOf = l => (l.joiningGraceTime - l.testStartTime) / 6e4; // of a V-Tools listing
+
 // "24/12/2026 09:00:00" in India time -> milliseconds
 function ist(s) {
   const m = String(s).match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d:\d\d)$/);
@@ -40,7 +46,8 @@ const keyOf = t => new Date(t + 198e5).toISOString().slice(0, 10); // calendar d
 const live_ = l => !l.isTestCancelled;
 
 // SOP section 2, step 6 table and step 7. `seen` = every listing of this test, for showing on screen.
-function decide(p, listings, plan = [], now = Date.now()) {
+// A test that is scheduled right with the other grace time (30 or 180) stays as it is (owner, 23-Dec-2026). exact = after an upload: then it must be the chosen one.
+function decide(p, listings, plan = [], now = Date.now(), exact = false) {
   const mine = code(p.title);
   const others = new Set(plan.filter(x => x.classId === p.classId && x.testId && x.testId !== p.testId).map(x => x.testId)); // belong to another planned test
   const near = listings.filter(l => l.entityState !== 'DELETED' && !others.has(l.testId) && !(Math.abs(l.testStartTime - p.start) > 8 * DAY));
@@ -63,9 +70,10 @@ function decide(p, listings, plan = [], now = Date.now()) {
   if (l.testId && l.testId !== p.testId && keyOf(l.testStartTime) !== keyOf(p.start)) return out('Similar listing: ask you', 'Another Test ID on another day: ' + names([l]));
   if (l.testId && l.testId !== p.testId) diff.push(`Test ID ${l.testId} should be ${p.testId}`);
   if (l.testStartTime !== p.start) diff.push(`start ${show(l.testStartTime)} should be ${show(p.start)}`);
-  if (l.joiningGraceTime !== p.start + p.grace * 6e4) diff.push(`late joining until ${show(l.joiningGraceTime)} should be ${show(p.start + p.grace * 6e4)}`);
+  const grace = graceOf(l), stays = !exact && l.testId === p.testId && l.testStartTime === p.start && l.resultDateTime === p.result && GRACE.includes(grace);
+  if (!stays && l.joiningGraceTime !== p.start + p.grace * 6e4) diff.push(`late joining until ${show(l.joiningGraceTime)} should be ${show(p.start + p.grace * 6e4)}`);
   if (l.resultDateTime !== p.result) diff.push(`result ${show(l.resultDateTime)} should be ${show(p.result)}`);
-  if (l.testId && !diff.length) return p.listingId && p.listingId !== l.id && !gone.some(g => g.id === p.listingId) ? out('Check the Test Log', 'Test Log has ' + p.listingId, l.id) : out('Already scheduled', 'Everything matches V-Tools', l.id);
+  if (l.testId && !diff.length) return { ...(p.listingId && p.listingId !== l.id && !gone.some(g => g.id === p.listingId) ? out('Check the Test Log', 'Test Log has ' + p.listingId, l.id) : out('Already scheduled', 'Everything matches V-Tools', l.id)), grace };
   if (Math.min(l.testStartTime, p.start) <= now) return out('Already started: ask you', diff.join('; '), l.id);
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['The Test ID is missing in V-Tools and will be added'].concat(diff).join('; '), l.id);
 }
@@ -176,7 +184,7 @@ const tally = r => { const g = groups(r); return `${g.already.length} already sc
 // The message after an automatic run (owner, 23-Dec-2026): already scheduled, scheduled now, not scheduled with what is missing, and the next attempt
 function runReport(title, r, next) {
   const g = groups(r), out = [title, tally(r) + '.' + (r.stop ? '\nThe run stopped: ' + r.stop : '')], list = (name, jobs, line) => { if (jobs.length) out.push([`${name} (${jobs.length})`, ...jobs.map(line)].join('\n')); };
-  list('ALREADY SCHEDULED, nothing missing', g.already.filter(j => j.d.act === 'Already scheduled'), j => '- ' + testName(j.p));
+  list('ALREADY SCHEDULED, nothing missing', g.already.filter(j => j.d.act === 'Already scheduled'), j => `- ${testName(j.p)}, joining grace time ${j.d.grace} minutes`);
   list('ALREADY SCHEDULED, but look at the Test Log', g.already.filter(j => j.d.act !== 'Already scheduled'), j => `- ${testName(j.p)}. ${j.d.why}`);
   list('SCHEDULED NOW, nothing missing', g.now, j => '- ' + testName(j.p));
   let again = false;
@@ -205,4 +213,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

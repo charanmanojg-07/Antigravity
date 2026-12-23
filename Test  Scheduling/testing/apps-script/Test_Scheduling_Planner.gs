@@ -434,7 +434,15 @@ function doPost(e) {
   } catch (err) { return json_({ error: String(err.message || err) }); }
 }
 
-/** tests = [{ classId, testId, start, id }]. Only tests of the upload plan are accepted. Returns [{ title, ok, tab, why }]. */
+/** One CSV row (15 cells): the Upload Plan's values, with the Listing ID and the Joining Grace Time (30 or 180) that the extension sends. Without a grace time the plan's own stays. */
+function csvRow_(o) {
+  var v = o.p.slice(3, 18);
+  v[0] = o.t.id || '';
+  if ([30, 180].indexOf(o.t.grace) >= 0) v[5] = String(o.t.grace);
+  return v;
+}
+
+/** tests = [{ classId, testId, start, id, grace }]. Only tests of the upload plan are accepted. Returns [{ title, ok, tab, why }]. */
 function testingRecord_(ss, tests) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date();
   var stamp = Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm'), fresh = [];
@@ -471,21 +479,20 @@ function findUpload_(ss, t) {
 }
 
 /**
- * The CSV of a check, in the work sheet, before any upload (owner, 23-Dec-2026). tests = [{ classId, testId, start, id }], id = the live Listing ID or ''.
- * Every value but the Listing ID comes from the Upload Plan. A test that is already in a VLC_Classroom_* tab is updated there, so it is never in twice.
+ * The CSV of a check, in the work sheet, before any upload (owner, 23-Dec-2026). tests = [{ classId, testId, start, id, grace }], id = the live Listing ID or ''.
+ * Every value but the Listing ID and the grace time (chosen in the extension: 30 or 180, owner, 23-Dec-2026) comes from the Upload Plan. A test that is already in a VLC_Classroom_* tab is updated there, so it is never in twice.
  * done = already scheduled in V-Tools. The others get a row in the Test Log that says No (see logWait_), like the other runners do.
  * Returns [{ title, ok, tab, why }], after reading everything back.
  */
 function testingCsv_(ss, tests) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), fresh = [], moved = [];
-  var row = function (o) { var v = o.p.slice(3, 18); v[0] = o.t.id || ''; return v; };
   var equal = function (a, b) { return a.map(squash_).join('|') === b.map(squash_).join('|'); };
   var out = tests.map(function (t) {
     var p = plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0], o = { t: t, p: p };
     if (!p || (t.id && !HEX.test(t.id)) || !HEX.test(t.testId)) return { title: String(t.testId), ok: false, why: 'not in the upload plan' };
     var at = findUpload_(ss, t), old = at ? null : findMoved_(ss, t, p, plan, now);
     if (old && old.fits) at = old; else if (old) moved.push(o);
-    if (!at) fresh.push(o); else if (!equal(at.v, row(o))) putUpload_(at.sheet, at.row, row(o), p[2]);
+    if (!at) fresh.push(o); else if (!equal(at.v, csvRow_(o))) putUpload_(at.sheet, at.row, csvRow_(o), p[2]);
     if (!t.done) logWait_(ss, t, p, now);
     return { title: p[5], t: t, p: p };
   });
@@ -494,7 +501,7 @@ function testingCsv_(ss, tests) {
   SpreadsheetApp.flush();
   return out.map(function (o) { // read back
     if (!o.t) return o;
-    var at = findUpload_(ss, o.t), ok = !!at && equal(at.v, row(o));
+    var at = findUpload_(ss, o.t), ok = !!at && equal(at.v, csvRow_(o));
     return { title: o.title, ok: ok, tab: at ? at.sheet.getName() : '', why: ok ? '' : 'could not be read back' };
   });
 }
@@ -534,10 +541,9 @@ function newUpload_(ss, fresh, now) {
     ss.moveActiveSheet(old.getIndex());
   }
   fresh.forEach(function (x) {
-    var row = Math.max(sh.getLastRow() + 1, 3), to = sh.getRange(row, 1, 1, 15), v = x.p.slice(3, 18);
+    var row = Math.max(sh.getLastRow() + 1, 3), to = sh.getRange(row, 1, 1, 15);
     if (row > 4) sh.getRange(row % 2 ? 3 : 4, 1, 1, 15).copyTo(to, { formatOnly: true });
-    v[0] = x.t.id || '';
-    putUpload_(sh, row, v, x.p[2]);
+    putUpload_(sh, row, csvRow_(x), x.p[2]);
   });
 }
 
