@@ -95,10 +95,23 @@ const CSV_HEAD = [
   ['Leave this empty for a new listing that needs to be added', 'Valid classroomID or comma separated classroomIDs.', 'Let us follow a good naming scheme here', 'REGULAR/BENCHMARK-TYPE/MOCK/MISC', '\u0001format: dd/mm/yy HH24:MM', 'e.g. 10', '\u0001format: dd/mm/yy HH24:MM', 'comma separated list of valid subject names', 'FULL/OPEN', 'For Open Syllabus type, below entry is mandatory', 'valid TestID', 'Y/N', 'No of days Subjective test will be available to attempt', '', 'Y/N']];
 
 // jobs = [{ p, d }]. Column A gets the live listing's ID, or stays blank. Cells are quoted only when needed: V-Tools ignores fully quoted files.
-function makeCsv(jobs) {
-  const cell = c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c;
-  return CSV_HEAD.concat(jobs.map(({ p, d }) => [d.id || ''].concat(p.raw.slice(4, 18)))).map(r => r.map(cell).join(',')).join('\n') + '\n';
+const csvText = rows => rows.map(r => r.map(c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c).join(',')).join('\n') + '\n';
+const makeCsv = jobs => csvText(CSV_HEAD.concat(jobs.map(({ p, d }) => [d.id || ''].concat(p.raw.slice(4, 18)))));
+
+// Biology and Botany + Zoology are one subject (owner, 23-Dec-2026). The planner always says Biology, but V-Tools takes only the names the test paper was made with, and refuses the whole file otherwise.
+// errors = V-Tools' error page: [{ cls, title, errors }]. Returns the file with both names for the refused tests, or null when anything else is wrong.
+// Its row number and Listing ID are not used: V-Tools shows those of another row.
+function botanyZoology(csv, errors) {
+  const rows = parseCsv(csv);
+  for (const e of errors) {
+    const mine = rows.slice(2).filter(r => r[1] === e.cls && r[2] === e.title && /\bBiology\b/.test(r[7]));
+    if (!mine.length || !e.errors.length || e.errors.some(x => x !== 'Test subject and Upload subject are different')) return null;
+    mine.forEach(r => { r[7] = r[7].replace('Biology', 'Botany,Zoology'); });
+  }
+  return errors.length ? csvText(rows) : null;
 }
+const oneBiology = s => { const a = s.split(',').map(x => x.trim()); return (a.includes('Botany') && a.includes('Zoology') ? a.filter(x => x !== 'Botany' && x !== 'Zoology').concat('Biology') : a).sort().join(); };
+const refused = (errors, jobs) => 'V-Tools found errors, nothing was changed. ' + errors.map(e => { const j = jobs.find(({ p }) => p.classId === e.cls && p.title === e.title); return (j ? testName(j.p) : e.title) + ': ' + e.errors.join('; '); }).join('. ');
 
 // Reads the finished CSV back and compares each row with the plan and with a fresh V-Tools search. Returns the problems found.
 function crossCheck(csv, plan, byClass, now = Date.now(), days = SOON) {
@@ -131,10 +144,11 @@ function checkReview(rows, jobs) {
     const r = rows[i];
     if (!r) return;
     if (r.cls !== p.classId || r.title !== p.title) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
-    const lines = r.lines.filter(x => !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)); // normal for every ranked test
+    const own = 'Subjects added are: ' + p.raw[10], same = x => x.startsWith('Subjects added are: ') && oneBiology(x.slice(20)) === oneBiology(p.raw[10]);
+    const lines = r.lines.filter(x => !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)).map(x => same(x) ? own : x); // the warning is normal for every ranked test
     if (d.id) return look.push(`${p.cls ? testName(p) : p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
     const start = new Date(p.start + 198e5).toISOString().slice(0, 19).replace('T', ' ');
-    const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, `Subjects added are: ${p.raw[10]}`, `Syllabus type added is: ${p.raw[11]}`];
+    const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, own, `Syllabus type added is: ${p.raw[11]}`];
     must.filter(m => !lines.includes(m)).forEach(m => bad.push(`${p.title}: V-Tools does not show "${m}"`));
     lines.filter(x => !must.includes(x) && !/^Test .+ is added$/.test(x) && !/^syllabus is added/i.test(x)).forEach(x => bad.push(`${p.title}: unexpected "${x}"`));
   });
@@ -261,4 +275,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };

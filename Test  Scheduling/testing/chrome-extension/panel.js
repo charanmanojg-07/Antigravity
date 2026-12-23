@@ -434,6 +434,16 @@
   }
 
   // Everything is checked again just before sending and just before confirming. keep = title, steps and report, more = extra lines for Telegram.
+  // To the review page. A test that V-Tools refuses only because its paper says Botany and Zoology instead of Biology goes again with those names. Any other error stops everything.
+  async function toReview(csv, todo) {
+    try { return await sendToReview(csv, fileName(todo)); } catch (e) {
+      const other = await leaveReview() && e.errors && botanyZoology(csv, e.errors);
+      if (!other) throw e.errors?.length ? new Error(refused(e.errors, todo)) : e;
+      now('The paper has Botany and Zoology, the same as Biology. Sending the CSV again...');
+      return toReview(other, todo);
+    }
+  }
+
   async function review(before, days, grace, keep, more, r) {
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
@@ -443,7 +453,7 @@
     };
     const small = text => { box.className = 'live'; box.replaceChildren(...keep.slice(0, 2), el('p', text)); now(text); }; // only the steps, so that the page stays visible
     small('Sending the CSV to the review page...');
-    const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)).catch(async e => { await leaveReview(); throw e; }), todo);
+    const { todo } = await again(), { bad, look } = checkReview(await toReview(before, todo), todo);
     if (bad.length) { await leaveReview(); throw new Error('Stopped, nothing was changed. The review page was not as expected: ' + bad.join('. ') + '.'); }
     const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
     const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');

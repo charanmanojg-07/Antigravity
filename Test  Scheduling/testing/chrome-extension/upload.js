@@ -20,7 +20,10 @@ async function sendToReview(csv, name, show = async () => {}) {
   up.click();
   const page = await until(() => document.querySelector('.confirm-changes-container, .validate-upload-container'), 45000);
   if (!page) throw new Error('V-Tools did not show the review page. Nothing was changed.');
-  if (page.matches('.validate-upload-container')) throw new Error('V-Tools found errors, nothing was changed: ' + [...page.querySelectorAll('.error-list li')].map(l => l.textContent).join('; '));
+  if (page.matches('.validate-upload-container')) {
+    const errors = [...page.querySelectorAll('tr.validation-table-row')].map(tr => ({ cls: tr.cells[2].textContent.trim(), title: tr.cells[3].textContent.trim(), errors: [...tr.querySelectorAll('.error-list li')].map(l => l.textContent.trim()) }));
+    throw Object.assign(new Error('V-Tools found errors, nothing was changed: ' + errors.flatMap(e => e.errors).join('; ')), { errors });
+  }
   return [...page.querySelectorAll('tbody tr.custom-table-row')].map(tr => ({
     cls: tr.cells[1].textContent.trim(), title: tr.cells[2].textContent.trim(), lines: [...tr.cells[3].querySelectorAll('li')].map(l => l.textContent.trim()) }));
 }

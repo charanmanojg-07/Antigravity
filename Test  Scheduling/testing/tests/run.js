@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -178,6 +178,22 @@ t('review page: missing Test ID stops', () => assert.ok(rev({ lines: lines.slice
 t('review page: any unknown line stops', () => assert.match(rev({ lines: lines.concat('Test is cancelled') }).bad.join(), /unexpected/));
 t('review page: another class or an extra row stops', () => { assert.ok(rev({ cls: D }).bad.length); assert.ok(checkReview([{ cls: A, title: 'CT-15', lines }, { cls: A, title: 'x', lines }], job).bad.length); });
 t('review page: a changed existing listing is left to the owner', () => { const r = checkReview([{ cls: A, title: 'CT-15', lines: ['syllabus is added /syllabus is changed'] }], [{ p: p3, d: { id: ID } }]); assert.equal(r.bad.length, 0); assert.match(r.look[0], /Listing c+/); });
+// Biology and Botany + Zoology are one subject (owner, 23-Dec-2026). V-Tools' real answers of that day: its error page has the right class and title, but a wrong row number and Listing ID.
+const DIFF = 'Test subject and Upload subject are different';
+const bio = planOf(full({ title: 'RT-11', id: A, test: T2 })).concat(planOf(full({ title: 'RT-11', id: D, test: T1 }))).map(p => ({ ...p, raw: p.raw.map((c, i) => i === 10 ? 'Chemistry,Physics,Biology' : c) }));
+const bioJobs = bio.map(p => ({ p, d: {} })), bioCsv = makeCsv(bioJobs), said2 = (cls, ...errors) => [{ cls, title: 'RT-11', errors }];
+t('Biology: only the refused test goes again, with Botany and Zoology, all else the same', () => {
+  const a = parseCsv(bioCsv), b = parseCsv(botanyZoology(bioCsv, said2(A, DIFF))); assert.equal(b[2][7], 'Chemistry,Physics,Botany,Zoology'); assert.equal(b[3][7], 'Chemistry,Physics,Biology');
+  b[2][7] = a[2][7]; assert.deepEqual(b, a); });
+t('Biology: any other error stops, also next to this one, and so does a second refusal', () => {
+  assert.equal(botanyZoology(bioCsv, said2(A, 'Invalid Test Id')), null); assert.equal(botanyZoology(bioCsv, said2(A, DIFF, 'Invalid Test Id')), null);
+  assert.equal(botanyZoology(bioCsv, said2(A, DIFF).concat(said2(D, 'Invalid Test Id'))), null); assert.equal(botanyZoology(bioCsv, said2('0'.repeat(24), DIFF)), null); assert.equal(botanyZoology(bioCsv, []), null); assert.equal(botanyZoology(bioCsv, said2(A)), null);
+  assert.equal(botanyZoology(botanyZoology(bioCsv, said2(A, DIFF)), said2(A, DIFF)), null); });
+t('Biology: a JEE test with different subjects stops', () => assert.equal(botanyZoology(makeCsv(job), [{ cls: A, title: 'CT-15', errors: [DIFF] }]), null));
+t('Biology: the review page may say Botany,Zoology for Biology, but no other subject', () => {
+  const r = subjects => checkReview([{ cls: A, title: 'RT-11', lines: lines.map(x => /^Subjects/.test(x) ? 'Subjects added are: ' + subjects : x) }], [bioJobs[0]]).bad.length;
+  assert.equal(r('Chemistry,Physics,Biology'), 0); assert.equal(r('Chemistry,Physics,Botany,Zoology'), 0); assert.ok(r('Chemistry,Mathematics,Physics')); assert.ok(r('Chemistry,Physics')); assert.ok(r('Chemistry,Physics,Botany')); });
+t('a refused file names the test', () => assert.match(refused(said2(A, 'Invalid Test Id'), bioJobs), /nothing was changed.*RT-11, .+: Invalid Test Id/));
 t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); assert.equal(NOBODY, 'Cloud only (no upload)'); });
 t("only upload.js presses V-Tools buttons: Upload, Confirm and Back, once each", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
   for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 3);

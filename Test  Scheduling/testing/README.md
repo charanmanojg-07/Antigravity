@@ -70,6 +70,13 @@ The same for **Check test scheduling**, **Test schedule** and **Automation**, al
 - Nothing to schedule = no question. **Stop**, or no answer until midnight = nothing is scheduled, with a report. Check test scheduling and Test sample never ask.
 - After Confirm the times go to the script (`do: 'times'`), which keeps them in the Test Log remark `Time chosen by the owner: HH:MM (sheet HH:MM)` and builds the Upload Plan with them. `Test DUMP 2026` is never changed. If its time is changed later, the sheet counts again. Then V-Tools is checked again and everything goes on as before, with the approval at **Confirm changes**.
 
+## Botany and Zoology (1.9.1, owner, 23-Dec-2026)
+- Biology and Botany + Zoology count as one subject. The sheet, the Upload Plan and the CSV tab always say Biology; nobody has to change anything there.
+- V-Tools takes only the subject names the test paper was made with. For a paper made with Botany and Zoology it refuses the whole file: `Test subject and Upload subject are different`.
+- When that is the only error, the file goes once more, with `Chemistry,Physics,Botany,Zoology` in the Subjects cell of just the refused test. Any other error, also next to this one, stops the run with nothing changed and names the test.
+- V-Tools' error page shows the row number and Listing ID of another row. Only its Classroom ID and Test Title are right, so the extension goes by those.
+- Only the extension changed. Neither Apps Script needed a new version.
+
 ## The pop-up (1.7.0, owner, 23-Dec-2026)
 - One thing at a time, always in the same place: the menu, a box, or the mini pop-up.
 - Top right of every box: **Minimize** and **Maximize**.
@@ -127,6 +134,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The owner says yes.
 
 ## Results so far
+- 23-Dec-2026, version 1.9.1 on the real V-Tools page with Confirm locked: the 6 real tests of 28 December were refused because of Manthan RT-11 (Botany and Zoology), went again by themselves and reached the review page with all 6 right. With a wrong Test ID added it stopped and named both tests. Nothing was confirmed; the listings were the same before and after. Not tried yet: a real upload in the owner's Chrome.
 - 23-Dec-2026, version 1.8.0 on the V-Tools page with upload and Confirm imitated: with 30 chosen, two tests of 28 December went into the file with 30 and the one of 24 December stayed at 180; choosing 180 afterwards uploaded nothing; a review page with the wrong number stopped it with 0 confirms; a wrong number after Confirm was reported; Automation saved and used 30. The published script changed one real CSV row to 30 and back to 180, all else the same. Not tried yet: a real upload, and how V-Tools words a grace change of an existing listing on the review page (the owner reads those lines before approving).
 - 23-Dec-2026, version 1.9.0 on the V-Tools page with upload, Confirm and Telegram imitated: new times from the page and from Telegram (button, typed time, grace 30) were in the file for the three tests to schedule, the scheduled one stayed; clash, Stop, a sheet that does not answer and no answer until midnight all ended with nothing scheduled. The published script set one real test (Eklavya-JEE-Rev-10, class A) to 10:30 in the Upload Plan and back to 09:00, all else the same. Not tried yet: the question in the owner's real Telegram, and a real upload.
 - 23-Dec-2026, version 1.7.0 on the V-Tools page with upload and Confirm locked, today's real plan (11 tests to 28 December): 4 already scheduled, 5 to schedule, 2 without a test link. Dhristi RT-11 was a real case of a Listing ID without a Test ID and with the wrong time. Tried with imitated answers: a cancelled listing, approval No (0 confirms) and Yes (1 confirm), a sheet that does not answer, the three Telegram reports, and the logo, mini, Minimize and Maximize. The published script really made the tab for 28 December (5 tests) and 5 `No` rows in the `Test Log`; a second run added nothing. Not tried yet: the owner's own Chrome, the real bot, a real upload.
