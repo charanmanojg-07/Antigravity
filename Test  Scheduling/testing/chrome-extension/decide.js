@@ -132,7 +132,7 @@ function checkReview(rows, jobs) {
     if (!r) return;
     if (r.cls !== p.classId || r.title !== p.title) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
     const lines = r.lines.filter(x => !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)); // normal for every ranked test
-    if (d.id) return look.push(`${p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
+    if (d.id) return look.push(`${p.cls ? testName(p) : p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
     const start = new Date(p.start + 198e5).toISOString().slice(0, 19).replace('T', ' ');
     const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, `Subjects added are: ${p.raw[10]}`, `Syllabus type added is: ${p.raw[11]}`];
     must.filter(m => !lines.includes(m)).forEach(m => bad.push(`${p.title}: V-Tools does not show "${m}"`));

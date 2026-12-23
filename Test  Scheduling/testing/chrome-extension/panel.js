@@ -19,7 +19,7 @@
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
-    .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slot ul{margin:8px 0 0;padding-left:18px} .slot li{color:#1f2933}
+    .foot{position:sticky;bottom:-14px;margin:0 -14px -14px;padding:10px 14px;background:#fff;border-top:1px solid #dde3e8} .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slot ul{margin:8px 0 0;padding-left:18px} .slot li{color:#1f2933}
     .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{overflow-x:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} 
     nav{width:270px;max-width:calc(100vw - 48px);max-height:calc(100vh - 100px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -155,7 +155,7 @@
   // Which time shall the exams start? Asked before anything is scheduled, here and in Telegram; the first answer counts (owner, 23-Dec-2026).
   // Here only the times, because the grace time was chosen before Start; in Telegram both. Nobody answers until midnight = nothing is scheduled.
   async function askTimes(form, keep) {
-    const place = el('div', '', 'ask'), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('p');
+    const place = el('div', '', 'ask'), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('div', '', 'foot');
     let settle, over = false;
     const answer = new Promise(r => { settle = r; }), day = keyOf(Date.now());
     const inputs = form.slots.map(s => {
@@ -178,9 +178,9 @@
       if (!bad) settle({ go: true, form: now });
     };
     stop.onclick = () => settle({ why: 'You pressed Stop' });
-    foot.append(confirm, ' ', stop, note);
+    foot.append(wrong, confirm, ' ', stop, note);
     box.className = 'live';
-    box.replaceChildren(...keep, el('p', 'Do you want to change the start time?', 'do'), place, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before.`), wrong, foot);
+    box.replaceChildren(...keep, el('p', 'Do you want to change the start time?', 'do'), place, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before.`), foot);
     now('Waiting for the start times. Click to answer.');
     see('box');
     box.scrollTop = keep.reduce((h, e) => h + e.offsetHeight, 0); // the question first, the steps above it
