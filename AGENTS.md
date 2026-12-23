@@ -14,5 +14,5 @@ This repository is shared across both **personal** and **work** systems via GitH
 ## Vedantu Bulk Test Scheduling
 
 - Target directory: `Test  Scheduling/`
-- Project skill: `.agents/skills/adilabad-test-scheduling/SKILL.md`
-- Status: Synced from work computer (`ADILABAD_TEST_SCHEDULING_MEMORY.md`, `Adilabad_Test_Scheduler.ps1`, `notify_chat.ps1`, `sidecar.template.json`, V-Tools 404 fix, and browser-only webhook rules). Keep live webhook keys/tokens in local `.env` only (never commit secrets).
+- **Only the Chrome extension Test Scheduling Planner schedules tests** (owner, 23-Dec-2026): `Test  Scheduling/testing/README.md`.
+- The old Antigravity, Claude and Windows schedulers, their scripts and the skill were removed at the owner's request. Do not set them up again unless the owner asks. The Apps Scripts stay. Never commit webhook keys or tokens.

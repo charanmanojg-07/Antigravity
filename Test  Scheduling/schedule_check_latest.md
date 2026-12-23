@@ -1,5 +1,0 @@
-*Adilabad Test Planner — 21-Dec-2026* (Checked 18-Dec-2026 Evening; Listing IDs verified & restored from Test Scheduling Bulk)
-1. Dhristi-JEE-WD-Adilabad-(26-27)-A (`68ad51fbc4ea38216bf7ebe9`) | 21-Dec-2026 | RT-10 — Scheduling is done (`Listing ID: 6a2021e8a1ac984e08399945`)
-2. Dhristi-JEE-WD-Adilabad-(26-27)-A (`68ad51fbc4ea38216bf7ebe9`) | 21-Dec-2026 | RT-10(A) — Scheduling is done (`Listing ID: 6a2021e8a1ac984e08399946`)
-3. Manthan-NEET-WD-Adilabad-(26-27)-A (`68ad51fb417c7b3f191ea458`) | 21-Dec-2026 | CT-09 — Scheduling is done (`Listing ID: 6b23dcac8630862bd2f6a430`)
-4. Sankalp-NEET-WD-Adilabad-(26-27)-A (`68ad51fbc4ea38216bf7ebeb`) | 21-Dec-2026 | Eklavya-NEET-2027-Revision Test-06 — Not scheduled (Remark: Test ID missing in Test DUMP 2026; 0 listings in V-Tools; will schedule once Test ID is received)

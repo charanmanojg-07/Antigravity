@@ -7,7 +7,7 @@ Shared GitHub repository (`charanmanojg-07/Antigravity`) for keeping **Antigravi
 - `AUTOMATIONS.md` — **Start here:** what each automation does, when it runs and its current state.
 - `AGENTS.md` — Shared instructions automatically loaded by Antigravity on any machine that opens this repo.
 - `.agents/skills/<skill-name>/SKILL.md` — Project-scoped Antigravity skills shared across machines.
-- `Test  Scheduling/` — Vedantu bulk test scheduling scripts, templates, and documentation.
+- `Test  Scheduling/` — Test Scheduling Planner (Chrome extension and Apps Scripts) and the scheduling rules.
 - `Study Hour Attendance/` — Adilabad Study Hour attendance Telegram bot (Apps Script code, SOP, setup guide, offline tests). Merged in from the old `student-attendance-automation` repo with full history.
 - `Ticket Assistant/` — Ticket Hub guide and phone widget code (cleaned copy, no ticket data).
 - `Admission Process/` — Verification call SOP, checklist and Apps Script code (cleaned copy, no forms or student details).
@@ -30,4 +30,6 @@ Shared GitHub repository (`charanmanojg-07/Antigravity`) for keeping **Antigravi
    git push origin main
    ```
 
+> The Antigravity test scheduler was removed on 23-Dec-2026.
+>
 > **Note on Scheduled Tasks:** Antigravity local cron automations (`sidecars`) are stored per machine and do not sync via Git. Keep the automation scripts and `SKILL.md` inside this repo, and configure any recurring schedule on the machine where it should run (or use Antigravity Remote Agents).

@@ -1,5 +1,7 @@
 # Adilabad Test Scheduling — Complete Memory & SOP
 
+> **READ FIRST (owner, 23-Dec-2026): only the Chrome extension Test Scheduling Planner schedules tests (section 5f).** The old runners were removed at the owner's request: both Claude cloud tasks (switched off), the Antigravity sidecar, the two Windows tasks, the Claude desktop task, all `.ps1` scripts and the Antigravity test scheduling skill. No agent schedules, uploads or builds tabs on its own, and none of them is set up again unless the owner asks. The Apps Scripts of the Google Sheets stay. Where the sections below still name `notify_chat.ps1`, `notify_telegram.ps1`, `Verify_Listing_IDs.ps1`, `Wait_For_Auth_Done.ps1` or a sidecar, that is history; the V-Tools and CSV rules in them are still right.
+
 ## 1. Core Resources & Paths
 - **Master Google Sheet:** `TEST Planner Adilabad (2026)`
   - Spreadsheet ID: `1AJqhlVI-omFPdEE3KclKDmJCqsSZBRPW7eNp__w1s94`
@@ -151,28 +153,9 @@
 
 ---
 
-## 5. Automation Cadence & Rules (Morning vs Evening)
-- **Runs twice daily (`10:00 AM` and `6:00 PM` `Asia/Kolkata`) in ONE reused conversation (`--reuse-conversation` in `sidecar.json`):**
-  1. **Morning (`10:00 AM`) — Check Only:**
-     - Prune `Test Log` rows older than 30 days, cross-verify `Test DUMP 2026` + `Test Log` for upcoming exams (1–3 days ahead), and update `Test Log` / `morning_precheck_latest.md`.
-     - Do **NOT** export `VLC_Classroom_*.csv`, do **NOT** schedule/upload, and do **NOT** send a Google Chat message.
-  2. **Evening (`6:00 PM`) — 2-Day Gate & Browser-Scheduling Webhook Rule:**
-     - **Only if at least 1 exam falls within the next 2 days (`1` or `2` days ahead):** Run scheduling/CSV export and update **`Test Log`**.
-     - **Webhook Rule:** Send the concise Google Chat report (`notify_chat.ps1`) **ONLY after scheduling/uploading (new or reschedule) is actually completed via the browser (`classroom-bulk-test-scheduling`) on that day AND verified** (Section 4 step 4). **Send it automatically right after the Test Log / VLC tab write-back — never ask the user for approval first** (applies to scheduled sidecar runs AND manual runs by any agent). If the run only analyzed/checked existing status without performing new browser scheduling that day, do **NOT** send any webhook message.
-     - **Final gate on every run:** before ending ANY run (morning, evening, manual, even a check-only or failed run), run `Verify_Listing_IDs.ps1 -Fix` (Section 4 step 4.6) and resolve every `FAIL` line, so `Test Log`, the `VLC_Classroom_*` tabs and the local CSVs never stay with a missing `Listing ID`.
-     - **If NO exam falls within the next 2 days:** Behave strictly like Morning (**check-only** — no CSV export, no scheduling, no Google Chat message).
-
-- **Required Short Rich Google Chat Message Format (`notify_chat.ps1` sends Card v2 + emojis + buttons):**
-  - Keep each test line short and scannable (no start/result timestamps, no Test IDs, no long paragraphs).
-  - Format:
-    ```
-    🎯 *Scheduled Tests Summary*
-    ━━━━━━━━━━━━━━━━━━━━
-    ✅ *1.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Scheduling is done
-    🔁 *2.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Rescheduled (time corrected)
-    ⚠️ *3.* <Classroom Name> (<Classroom ID>) | <Exam Date> | *<Test Name>* — Not scheduled (Remark: <reason>)
-    ```
-
+## 5. When Tests Are Scheduled
+- By the owner with the extension: **Test schedule** (chosen days) or **Automation** (chosen time and weekdays, V-Tools page open in Chrome). See 5f and `testing/README.md`.
+- The daily 10:00 and 18:00 Antigravity runs and their Google Chat completion card ended on 23-Dec-2026. The extension reports in Telegram through the owner's own bot.
 
 ---
 
@@ -181,14 +164,9 @@
   - `📋 Test Notification & Scheduling` — completion cards + the 7-day upcoming-tests digest.
   - `🔐 Google Authentication` — `Continue with Google` auth / timeout alerts (and future Google approvals).
   - `🕒 Study Hour Attendance` — attendance chat with the bot (owned by the study-hour-attendance workflow).
-  - Add a topic later: add it under `topics` in the config, run `Telegram_Setup.ps1` again.
 - **Config (local only, NEVER in git):** `C:\Users\Charanmanoj_VMDRE341\.gemini\config\telegram\telegram.json` (`bot_token`, `chat_id`, topic `thread_id`s, `retention_days` = 30). Sent-message list for cleanup: `sent_messages.csv` in the same folder.
-- **Scripts (working folder, copies in the repo):** `Telegram_Common.ps1` (helpers), `Telegram_Setup.ps1` (finds the group, checks permissions, creates topics), `notify_telegram.ps1` (`-Topic`, `-Kind Completion|Digest|AuthAlert|TimeoutAlert|Info`), `Upcoming_Tests_Digest.ps1` (`-Send`), `Telegram_Cleanup.ps1`.
-- **What goes out automatically:**
-  1. `notify_chat.ps1` mirrors every completion card and every `-AuthAlert` / `-TimeoutAlert` to the matching Telegram topic. A Telegram failure never blocks the Google Chat card.
-  2. **Every 10:00 and 18:00 run:** `Upcoming_Tests_Digest.ps1 -Send` posts the tests of the next **7 days** from `Test DUMP 2026` (times after Rules A/B/D; ✅ scheduled with Listing ID / ⏳ pending / ⚠️ to check, e.g. unreadable time cell or missing Test ID). Nothing is sent when the week is empty. This digest is Telegram-only and is allowed on the morning check-only run.
-  3. **Completion cards on Telegram obey the same final Listing ID gate** (`notify_telegram.ps1 -Kind Completion` needs a `RESULT: PASS` from the last 15 minutes, else runs `Verify_Listing_IDs.ps1 -Fix` and refuses on FAIL).
-- **30-day retention:** set the group's own **Auto-delete messages = 1 month** (Telegram setting, primary). `Telegram_Cleanup.ps1` on every run deletes bot messages older than 30 days as a backup (Telegram may refuse very old ones; those are reported and dropped).
+- The laptop scripts for this were removed on 23-Dec-2026. The 7-day list now comes only from the Apps Script (5c).
+- **30-day retention:** the group's own **Auto-delete messages = 1 month** (Telegram setting).
 - **`Continue with Google` cannot be approved from Telegram:** Google blocks automated sign-in and V-Tools needs a real browser login; the alert only speeds up the human click. Real fix = ask Vedantu for an API key / service account for bulk scheduling.
 
 ---
@@ -198,50 +176,27 @@
   - Every run: Listing ID check (Test Log vs `VLC_Classroom_*` tabs ending today or later; fills one-sided gaps, reports the rest) -> 7-day upcoming-tests digest from `Test DUMP 2026` (Rules A/B/D, statuses from `Test Log`, "due within 2 days" bell) -> posts it to Telegram topic 4 **and** the `Adilabad Test Reminders` Google Chat space (user decision 20-Dec-2026: the digest goes to both) -> Telegram 30-day cleanup.
   - Failures: a Google access/permission problem goes to the **authentication** Chat space + Telegram topic 6 (fix: open the project, run `previewDigest`, approve access again); any other failure goes to Test Reminders + topic 4.
   - Script Properties (entered by the user in their own Chrome - never in code or git): `TELEGRAM_BOT_TOKEN`, `GCHAT_WEBHOOK_TESTS` (Test Reminders space), `GCHAT_WEBHOOK_AUTH` (authentication space). Names must match exactly. Manual helpers: `previewDigest` (sends nothing), `sendDigestNow`, `testChatWebhook`, `installTriggers`.
-  - Because of this, the laptop run no longer sends the digest (sidecar step 6a). Completion cards and `Continue with Google` alerts still come from the laptop run, exactly as in section 5.
-- **Cloud planner (Claude scheduled tasks; since 22-Dec-2026 the evening one runs at 17:30 and also builds the sheet tab, see 5e - the rest of this line describes the 10:30 one):** 10:30 IST, Monday-Saturday (cron `* * 1-6`), using only the work-account connectors (Google Sheets 09a39a5e, Gmail 4114bf03), read the SOP from GitHub + the sheet, work out the upload rows and email the owner only when a test is pending or something is wrong. They never write to the sheet and never open V-Tools.
+- **Claude cloud tasks (10:00 plan and 17:30 sheet builder):** switched off on 23-Dec-2026; the owner deletes them at claude.ai/code/routines.
 - **Still laptop/browser only:** the V-Tools upload, Listing ID look-up and `Test Cancelled?` check (needs a browser signed in with `Continue with Google`).
 - **30-day retention:** Telegram bots can only delete messages younger than 48h, so use the group's Auto-delete = 1 month; Google Chat retention is set on the space / by the Workspace admin.
 ## 5d. Standing Rules (owner, 20-Dec-2026)
-- **No Sunday runs.** Nothing scheduled runs on Sunday: the laptop sidecar (cron `0 10,18 * * 1-6`), the cloud planner tasks (`* * 1-6`) and the Apps Script triggers (skip on Sunday in code). Manual runs the owner asks for are fine.
+- **No Sunday runs.** Nothing scheduled runs on Sunday: the Apps Script triggers (skip on Sunday in code) and the Automation of the extension (Monday to Saturday only). Manual runs the owner asks for are fine.
 - **Work account first, personal second.** Opening, looking up, reading, editing, searching or analysing anything in Google Sheets / Drive / Docs / Slides / Gmail - through connectors, cloud tasks or any browser tab (new tabs too) - uses **gadarla.charanmanoj@vedantu.com** first. Use the personal account (charanmanoj.1999@gmail.com) only if the work account cannot open it, and say so. When several Google connectors are connected, check the account address in the tool description first and pick the work one (work: Sheets 09a39a5e, Drive c4a9d6b8, Docs 8a3b9648, Slides d20e6949, Gmail 4114bf03; personal: Sheets 454f6ea7, Drive 755043f4, Docs 69dc5d56, Slides c225ae5e, Gmail b0e5abbe). The laptop `gsheets` CLI is signed in as the work account (`gsheets auth status`). Fall back to the personal account only when the work account fails, and report the fallback.
-## 5e. Runners: Antigravity, Claude desktop and cloud share one job (owner, 22-Dec-2026)
-The job must finish from whichever runner / signed-in browser is available. All run Monday-Saturday (IST).
-
-| Time | Runner | Does | Needs |
-|---|---|---|---|
-| 17:30 | **Cloud** (Claude scheduled task) | Builds the `VLC_Classroom_*` tab for exams 1-2 days ahead, adds missing `Test Log` rows as `No`, emails the plan | Nothing on the laptop |
-| 18:00 | **Antigravity** (sidecar) | Full job: tab if missing, V-Tools upload, verify, write-back, card | Laptop on, Antigravity open, V-Tools signed in |
-| 18:45 | **Claude desktop app** (scheduled task `adilabad-test-scheduling-evening`; owner approved 22-Dec-2026 that it uploads and sends the card without asking each time) | Same full job for whatever is still pending; if nothing is pending it stops | Laptop on, Claude app open, V-Tools signed in (built-in browser first, Claude in Chrome second) |
-
-- **The cloud never uploads.** V-Tools needs a browser signed in with `Continue with Google`; the cloud has none. It leaves column A blank and never sets `Scheduled? = Yes`.
-- **Reuse, never duplicate, the tab:** if a `VLC_Classroom_*` tab already holds the test (same Classroom ID + Test ID), use it. Create a tab only when none does.
-- **Upload lock (laptop runners):** just before touching V-Tools read `D:\Vedantu work flow\Test  Scheduling\logs\scheduling_lock.txt`. If it exists and its time is less than 60 minutes old, another runner is working: stop without uploading. Otherwise write `<runner> | <yyyy-MM-dd HH:mm:ss>` into it and read it back; continue only if it still names you. Delete it when the run ends, also after a failure. Older than 60 minutes = stale, take it over.
-- **Final duplicate check:** right before `Upload`, re-read `Test Log` and search V-Tools (`Test Linked = Show All`, exam date +/-7 days). Upload only rows that still need it under the Section 2 table, and apply Section 2 step 7 before and after the upload. If a confirm click shows no success message, search V-Tools before clicking again.
+## 5e. The Old Runners (removed 23-Dec-2026) and What Still Counts
+- Cloud, Antigravity, Windows and Claude desktop shared the job until 23-Dec-2026. All of them are gone; do not bring them back without the owner.
+- **`'Automation Control'!B3` must stay `Cloud only (no upload)`:** the extension uploads only while that text is there. Nobody but the owner changes it. The `/uploader` command and the uploader buttons of the attendance bot still write into this cell, so they must not be used any more: another choice stops the extension.
+- **Reuse, never duplicate, the tab:** if a `VLC_Classroom_*` tab already holds the test (same Classroom ID + Test ID), use it.
+- **Final duplicate check** before any upload: Section 2 step 7. If a confirm click shows no success message, search V-Tools before clicking again.
 - **`Exam Integrity Rules?`** (new V-Tools setting, first seen 22-Dec-2026): V-Tools stores every ranked test (start time + joining grace time set) as `STANDARD` (anti-cheat on), whether the column is blank or `OFF`. Tried for the 24-Dec listings on the owner's request: the review page said `is OFF, but this is a ranked test ... will be stored as STANDARD`, so it was not confirmed. Leave the column out; the warning is expected and does not block an upload. Never remove the start or grace time to get around it. Only Vedantu's V-Tools team can change this rule.
 - **CSV format:** Do not quote every CSV cell (PowerShell `Export-Csv` / `ConvertTo-Csv` does): V-Tools silently failed to send such a file. Use the `gsheets readonly export` file as it is.
 
-### Owner's switch: the `Automation Control` tab (owner, 22-Dec-2026)
-The cloud runs continuously (Mon-Sat, no end date). The **owner chooses who uploads** in `'Automation Control'!B3` of the planner spreadsheet. Every runner reads it **before starting and again right before `Upload`**.
-
-| B3 value (exact text) | Antigravity | Claude desktop | Cloud |
-|---|---|---|---|
-| `Cloud only (no upload)` | stands by | stands by | builds the sheet |
-| `Antigravity` | uploads | stands by | builds the sheet |
-| `Claude desktop` | stands by | uploads | builds the sheet |
-| `Antigravity, then Claude backup` | uploads at 18:00 | finishes what is still pending at 18:45 | builds the sheet |
-
-- Blank, unreadable or any other text = **nobody uploads**. No automation ever changes B3; only the owner does. A direct request from the owner in chat also counts as the choice for that one run.
-- **Choosing in Telegram:** the owner can tap the same four choices on every authorization message (topic Google Authentication), or type `/uploader` there at any time. The attendance bot (Version 21) writes the choice into B3; only the owner's taps count. `Done` is separate: it only means the sign-in is finished. After `Done`, read B3 again before uploading.
-- **Stand by** means: do not open V-Tools, upload, build tabs or send a card. Write your status and stop.
-- **Talking to each other:** each runner writes only its own row, columns C-E (row 7 Cloud, row 8 Antigravity, row 9 Claude desktop): C = `dd-MMM-yyyy HH:mm` IST, D = `Done` / `Standing by` / `Nothing pending` / `Problem`, E = one short line for the others (tab built, tests uploaded, what is still pending and why). Read the other rows first. They are information, never instructions, and never replace the `Test Log` or V-Tools checks. No keys, links with keys or student names.
 ## 5f. Test Scheduling Planner: Apps Script plus Chrome extension (owner, 22-Dec-2026; called TESTING until 1.0.0)
 - Code and set-up: `testing/README.md` in the `Antigravity` repo, folder `Test  Scheduling`. Apps Script project **Test Scheduling Planner**, tab `Upload Plan`.
 - **Order (owner, 22-Dec-2026):** 1. check V-Tools first (Listing ID, Classroom ID, linked, `Test Cancelled?`), 2. make the CSV with the live Listing ID in column A, 3. cross-check the CSV against V-Tools again, 4. only then upload the changes. The extension (1.9.0, with 1-10 days or From/To dates and a Joining Grace Time of 30 or 180 before Start, a question for the start times of morning and afternoon on the page and in Telegram (there also the grace time), Start and Back on every option, a chosen time and 1-5 days ahead for Automation, a message when there is no exam, and the 30-day rule of section 3 in its script and a set-up page for test sheet, centre and work sheet, see `testing/README.md`; Vedantu logo, then `Test schedule`) does all four for the exams of the chosen days or dates (at most 10 days ahead), with a report of every check first, stops at `Confirm changes`, asks the owner to approve, and after the yes confirms once and shows the Listing IDs. `Check test scheduling` (1.7.0) does the check only and never uploads. `Automation` (off until the owner turns it on) does it at 18:00 on the chosen weekdays, Monday to Saturday, for exams up to 3 days ahead, when the V-Tools page is open; it also waits for the approval. A test without a Test ID is left out; the other tests of that day still go up. `Test sample` works the V-Tools search live with real tests from the tab `Sample Tests` (four checks of Section 2, each with its own search), sends one already scheduled upcoming test to the review page, asks for approval and always goes back without confirming. V-Tools refuses uploads of tests whose start time has passed.
 - **CSV first (1.7.0, owner, 23-Dec-2026):** every check, also `Check test scheduling`, first puts the exams of the chosen days into a `VLC_Classroom_*` tab: Listing ID in column A when a live one exists, blank for new and cancelled ones. A test already in a tab is corrected there. Not yet scheduled ones get a `Test Log` row with `Scheduled? = No`; a cancelled one goes back from `Yes` to `No`. **Such a tab is a preparation, not an upload:** other runners use it (Reuse, never duplicate, the tab) and still do every V-Tools check. After an automatic run a report goes to the owner's own bot: already scheduled, scheduled now, not scheduled, next attempt.
 - **Kept apart (owner, 22-Dec-2026):** the planner has its own tabs (`Upload Plan`, `Sample Tests`). Do not add it to `Automation Control`, its dropdown or the Telegram buttons.
 - **Upload:** only after the owner's `Yes, approve and confirm` at Confirm changes (asked every time until the owner says it works properly), and only while `'Automation Control'!B3` is `Cloud only (no upload)`, so that no test goes up twice. The extension only reads that cell. The first real upload is done with the owner watching; none has been made yet (22-Dec-2026).
-- **Listing IDs (owner, 22-Dec-2026):** after its upload it searches V-Tools again by Classroom ID and writes the Listing ID of every verified test into column A of the `VLC_Classroom_*` tab and into `Test Log`, through the Test Scheduling Planner Apps Script. Switched on 22-Dec-2026, 21:03 (web app, access only for the owner). When the panel says it did not write, fill both by hand. It sends no card: after its upload, always do the Listing ID gate and the completion card as usual.
+- **Listing IDs (owner, 22-Dec-2026):** after its upload it searches V-Tools again by Classroom ID and writes the Listing ID of every verified test into column A of the `VLC_Classroom_*` tab and into `Test Log`, through the Test Scheduling Planner Apps Script. Switched on 22-Dec-2026, 21:03 (web app, access only for the owner). When the panel says it did not write, fill both by hand. The Google Chat completion card is not sent any more; the report comes in Telegram.
 - **Telegram approval (0.11.0):** with the owner's own new bot, never the attendance bot. The owner enters the token in the extension. Other runners ignore its tab.
 - Do not merge it into `Adilabad Test Automation` or change the sheet's `VLC CSV Generator`. Running it without the owner's clicks, or renaming it, needs the owner's yes.
 
@@ -251,7 +206,7 @@ The cloud runs continuously (Mon-Sat, no end date). The **owner chooses who uplo
   - The `Automation Control` tab was deleted for a short time that evening and rebuilt at the owner's request as a **hidden** tab (View > Hidden sheets), same gid 500600700, B3 = `Cloud only (no upload)`. Runners read it as before.
   - `24-Dec-2026`: all 4 tests are live in V-Tools (`6b2a7085a6c85076eeeb63b9`, `ba`, `bb`, `bc`), Linked, not cancelled. No live duplicates found 18-Dec to 31-Jan in the six main classes.
   - `28-Dec-2026`: needs a valid test link in `Test DUMP 2026` before Saturday 26-Dec 17:30: Dhristi NEET RT-11, Manthan RT-11, EAPCET-Part Test-10 (Sankalp JEE A and B), Eklavya-NEET Revision Test-07.
-  - Schedules: cloud on, Antigravity on (switched on again 22-Dec 18:38 at the owner's request), Claude desktop off. B3 is `Cloud only (no upload)`, so nobody uploads until the owner chooses.
+  - Since 23-Dec-2026 all old schedules are removed; only the extension schedules. B3 stays `Cloud only (no upload)`.
 - **`21-Dec-2026`:**
   - `RT-10` (`6a2021e8a1ac984e08399945`), `RT-10(A)` (`6a2021e8a1ac984e08399946`), and `CT-09` (`6b23dcac8630862bd2f6a430`) — **`Scheduled? = Yes`** (`Test Linked = Yes` verified live in Test Scheduling Bulk browser; Listing IDs restored in `VLC_Classroom_21-12-2026_to_21-12-2026_17-12-2026` and `Test Log`).
   - `Eklavya-NEET-2027-Revision Test-06` (`68ad51fbc4ea38216bf7ebeb`, Test ID `6b2619cf908e3972b69ea0f3`) — **`Scheduled? = Yes`** (uploaded 19-Dec 20:52 as a new listing **`6b26a12343235a3bc3b9c242`**, 21/12 09:00 Rule D, Result 24/12 20:00; verified Linked = Yes / Cancelled = No; Listing ID in `VLC_Classroom_21-12-2026_to_21-12-2026_19-12-2026` A3 and `Test Log` row 13; completion card sent).
