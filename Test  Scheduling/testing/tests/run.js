@@ -25,6 +25,20 @@ t('Eklavya NEET afternoon moves to 09:00 (21-Dec)', () => { const r = build([row
 t('UT: 30 minutes and +5 days, over the month end', () => is(build([row(A, 'JEE', 'UT-05', '2026-12-28', '9:00 AM - 10:00 AM', L + '6b2619cf908e3972b69ea0f3')])[0], '28/12/2026 09:00:00', '30', '02/01/2027 20:00:00'));
 t('missing link, unreadable time and Sunday all need fixing', () => { const r = build([row(A, 'JEE', 'RT-1', '2026-12-28', 'morning', 'soon'), row(A, 'JEE', 'RT-2', '2026-12-27', '9:00 AM', L + '6b2619cf908e3972b69ea0f3')]);
   assert.equal(r[0].fix.length, 2); assert.equal(r[0].csv[10], ''); assert.match(r[1].fix.join(), /Sunday/); });
+// A mistyped time is compared with the clearly written exams of the sheet, nothing is guessed (owner, 23-Dec-2026: 9 to 12 PM is the 9 AM exam, the same for 2 and 6 o'clock)
+const usual = ['09:00 AM - 12:00 PM', '09:00 AM - 11:00 AM', '02:00 PM - 5:00 PM', '06:00 PM - 9:00 PM'].map((x, i) => row(N, 'JEE', 'CT-' + i, '2026-07-0' + (i + 1), x, ''));
+const timed = (time, others = usual) => build(others.concat([row(A, 'NEET', 'RT-11', '2026-12-28', time, L + 'a'.repeat(24))]))[0];
+const startOf = (time, others) => { const r = timed(time, others); return r.fix.length ? r.fix.join() : r.csv[4].slice(11, 16); };
+t('mistyped times: the start is the one the other exams of the sheet have', () => {
+  for (const x of ['9:00 :1200 PM', "9 o'clock to 12:30 p.m.", '9 a.m. to 12:30 p.m.', '9.00-12.30', '9 to 12', '0900 - 1200', '09:00 AM - 12:00 PM', '9:00 AM']) assert.equal(startOf(x), '09:00', x);
+  for (const x of ['2:00 :500 PM', '2 p.m. to 5', '2 to 5', "2 o'clock", '02:00 PM - 5:00 PM', '14:00 - 17:00']) assert.equal(startOf(x), '14:00', x);
+  for (const x of ['6:00 :900 PM', "6 o'clock to 9", '6-9', '06:00 PM - 09:00 PM']) assert.equal(startOf(x), '19:00', x); }); // Rule B
+t('mistyped times: no exam like it, or no time at all, still needs fixing; AM, PM and clean times count as written', () => {
+  for (const x of ['', 'morning', '25:00', '9:75', '13 PM', '10:30 :100', '7 to 10', '9:15 to 12']) assert.match(startOf(x), /time in M6 cannot be read/, x);
+  assert.match(startOf('9:00 :1200 PM', []), /cannot be read/); assert.equal(startOf('12:00 PM - 3:00 PM'), '12:00'); assert.equal(startOf('10:30am-1pm'), '10:30'); assert.equal(startOf('9:00 PM - 11:00 PM'), '21:00');
+  const late = row(N, 'JEE', 'CT-9', '2026-07-09', '09:00 PM - 11:00 PM', ''); assert.equal(startOf('9 to 12', usual.concat([late])), '09:00'); assert.match(startOf('9 to 12', [usual[0], late]), /cannot be read/); });
+t('a mistyped time is named in the notes, a clean one is not', () => {
+  assert.deepEqual([...timed('9:00 :1200 PM').notes], ['time in M6 read as 09:00, like the other exams']); assert.equal(timed('9:00 :1200 PM').timeBad, false); assert.equal(timed('09:00 AM - 12:00 PM').notes.length, 0); });
 t('the centre column is found by its heading, in another column and another row, and only that centre is taken', () => {
   const mixed = [2, 27, 10, 1, 12, 3, 4, 7, 13, 16, 17, 18, 19, 20], mix = r => mixed.map(i => r[i]);
   const one = (centre, name) => { const r = row(A, 'JEE', name, '2026-12-28', '9:00 AM', 'soon'); r[1] = centre; return mix(r); };

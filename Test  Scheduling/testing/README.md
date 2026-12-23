@@ -70,6 +70,12 @@ The same for **Check test scheduling**, **Test schedule** and **Automation**, al
 - Nothing to schedule = no question. **Stop**, or no answer until midnight = nothing is scheduled, with a report. Check test scheduling and Test sample never ask.
 - After Confirm the times go to the script (`do: 'times'`), which keeps them in the Test Log remark `Time chosen by the owner: HH:MM (sheet HH:MM)` and builds the Upload Plan with them. `Test DUMP 2026` is never changed. If its time is changed later, the sheet counts again. Then V-Tools is checked again and everything goes on as before, with the approval at **Confirm changes**.
 
+## Mistyped times (owner, 23-Dec-2026, script only)
+- A time such as `9:00 :1200 PM` no longer stops a test. The first time in the cell is the start; what comes after it does not count.
+- Morning, afternoon or evening is not guessed: the script takes the one that the clearly written exams of the same sheet have at that hour (in Adilabad 9 AM, 2 PM and 6 PM). AM or PM right after the start counts as written.
+- When no other exam starts at that hour, or there is no time in the cell, the test still needs fixing.
+- The Upload Plan notes say `time in M295 read as 09:00, like the other exams`. The test sheet itself is never changed. Rules A, B and D and the start time the owner chooses work as before.
+
 ## Botany and Zoology (1.9.1, owner, 23-Dec-2026)
 - Biology and Botany + Zoology count as one subject. The sheet, the Upload Plan and the CSV tab always say Biology; nobody has to change anything there.
 - V-Tools takes only the subject names the test paper was made with. For a paper made with Botany and Zoology it refuses the whole file: `Test subject and Upload subject are different`.

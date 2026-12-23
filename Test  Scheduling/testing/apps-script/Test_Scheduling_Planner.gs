@@ -242,12 +242,13 @@ function buildRows_(ss, from, to, times) {
   var h = heading_(shown);
   C = h.c;
   if (h.gone.length) throw new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
+  var usual = usual_(shown.slice(h.row + 1));
   for (var i = h.row + 1; i < v.length; i++) {
     var name = String(v[i][C.NAME]).trim(), d = v[i][C.DATE];
     if (!name || !(d instanceof Date) || (T.CENTRE && !same_(v[i][C.CENTRE], T.CENTRE))) continue;
     var key = Utilities.formatDate(d, T.TZ, 'yyyy-MM-dd');
     if (key < from || key > to) continue;
-    rows.push(oneRow_(v[i], name, key, String(shown[i][C.TIME]).trim(), i + 1));
+    rows.push(oneRow_(v[i], name, key, String(shown[i][C.TIME]).trim(), i + 1, usual));
   }
   // Rule A: second 09:00 test of the same class on the same day moves to 14:00 (sheet order)
   var nine = {}, taken = {};
@@ -262,13 +263,14 @@ function buildRows_(ss, from, to, times) {
   return rows;
 }
 
-function oneRow_(row, name, key, timeRaw, sheetRow) {
+function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
   var r = { name: name, key: key, cls: String(row[C.CLASS]).trim(), classId: String(row[C.CLASS_ID]).trim(), timeRaw: timeRaw, notes: [], fix: [] };
   var curr = String(row[C.CURR]);
-  var m = timeRaw.split(' - ')[0].trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
-  r.timeBad = !m;
-  r.mins = m ? (Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]) : 540;
+  var start = start_(timeRaw, usual);
+  r.timeBad = start === null;
+  r.mins = r.timeBad ? 540 : start;
   if (r.timeBad) r.fix.push('time in ' + letter_(C.TIME) + sheetRow + ' cannot be read, 09:00 assumed');
+  else if (cleanTime_(timeRaw) === null) r.notes.push('time in ' + letter_(C.TIME) + sheetRow + ' read as ' + hm_(start) + ', like the other exams');
   if (/eklavya/i.test(name) && /neet/i.test(curr) && r.mins >= 720 && r.mins < 1020) { r.mins = 540; r.notes.push('Rule D: moved to 09:00'); }
   if (r.mins === 1080) { r.mins = 1140; r.notes.push('Rule B: moved to 19:00'); }
   r.special = /^(UT|QT|HY|PF)(-| |$)/i.test(name);
@@ -286,6 +288,32 @@ function oneRow_(row, name, key, timeRaw, sheetRow) {
   var blank = parts.filter(function (p) { return !p[1]; }).map(function (p) { return p[0]; });
   if (blank.length) r.notes.push('syllabus blank for ' + blank.join(', '));
   return r;
+}
+
+var CLEAN_TIME = /^(\d{1,2}):(\d{2})\s*(AM|PM)(?= - |$)/i;
+/** "09:00 AM - 12:00 PM" -> 540, or null when it is written in another way */
+function cleanTime_(raw) { var m = raw.match(CLEAN_TIME); return m ? (Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]) : null; }
+/** How often each start time is clearly written in the test sheet: { 540: 256, 840: 32 } */
+function usual_(shown) {
+  var n = {};
+  shown.forEach(function (r) { var t = cleanTime_(String(r[C.TIME]).trim()); if (t !== null) n[t] = (n[t] || 0) + 1; });
+  return n;
+}
+/**
+ * The start time in minutes, or null. In a mistyped cell the first time is the start, what comes after it does not count: "9:00 :1200 PM" is 9:00.
+ * Morning or evening is never guessed: it is the one the other exams of the sheet have at that hour (owner, 23-Dec-2026). No such exam, or as many of both = null.
+ */
+function start_(raw, usual) {
+  var clean = cleanTime_(raw);
+  if (clean !== null) return clean;
+  var m = raw.match(/^\D*?(\d{1,2})(?:\s*[:.]\s*(\d{2})|(\d{2}))?(?!\d)\s*(?:o.?clock)?\s*([ap])?/i);
+  if (!m) return null;
+  var h = Number(m[1]), n = Number(m[2] || m[3] || 0);
+  if (h > 23 || n > 59 || (m[4] && (h < 1 || h > 12))) return null;
+  if (m[4]) return (h % 12 + (/p/i.test(m[4]) ? 12 : 0)) * 60 + n;
+  if (h > 12) return h * 60 + n;
+  var early = h % 12 * 60 + n, am = usual[early] || 0, pm = usual[early + 720] || 0;
+  return am === pm ? null : am > pm ? early : early + 720;
 }
 
 function csv_(r) {
