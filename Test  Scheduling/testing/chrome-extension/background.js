@@ -39,6 +39,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   saved().then(book => sheet({ book, tests: msg.record })).then(reply);
   return true;
 });
+// Makes the CSV as a tab VLC_Classroom_* in the work sheet, before any upload (owner, 23-Dec-2026).
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!Array.isArray(msg?.rows)) return;
+  saved().then(book => sheet({ do: 'csv', book, tests: msg.rows })).then(reply);
+  return true;
+});
 // Fills the Upload Plan again from the test sheet, so that a run at any time works with today's sheet. The owner's own sheet is also filled at 10:00 and 17:00, so there a failed refresh is no reason to stop.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg !== 'fresh') return;
@@ -62,7 +68,8 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => { if (reason === 'i
 
 // A message to the owner: in Telegram, or as a Windows notification when Telegram is not connected or does not answer.
 async function say(text) {
-  const got = await tgSay(text).catch(() => ({ off: true }));
+  let got;
+  try { for (const part of parts(text)) got = await tgSay(part); } catch { got = { off: true }; }
   if (got.off) await chrome.notifications.create({ type: 'basic', iconUrl: 'icon128.png', title: 'Test Scheduling Planner', message: text.slice(0, 300) });
   return got;
 }

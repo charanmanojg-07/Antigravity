@@ -7,7 +7,9 @@
  * Source: the sheet TEST Planner Adilabad (2026), tabs "Test DUMP 2026" and "Test Log".
  * Writes: the tab "Upload Plan". And, since 22-Dec-2026 at the owner's request, the Listing IDs the extension found
  * in V-Tools: into column A of the VLC_Classroom_* tab and into "Test Log" (see testingRecord_).
- * Deletes: only Test Log rows and VLC_Classroom_* tabs whose exam is more than 30 days ago (see cleanUp_).
+ * Since 23-Dec-2026 also the CSV itself: at every check the tests of the chosen days go into a VLC_Classroom_* tab, before any upload (see testingCsv_).
+ * Deletes: only Test Log rows and VLC_Classroom_* tabs whose exam is more than 30 days ago (see cleanUp_), and the old CSV row of a test that moved to
+ * a day outside its tab (it is written again in the right tab first).
  * Never uploads, never sends messages.
  *
  * Since version 1.2 it also works with other people's sheets: the extension sends the link of the TEST SHEET (tests are read
@@ -425,7 +427,8 @@ function doPost(e) {
     if (!body.tests.length) return json_({ tests: [] }); // the extension only asks if writing works
     var lock = LockService.getUserLock(), out;
     if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
-    try { out = testingRecord_(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
+    try { out = (body.do === 'csv' ? testingCsv_ : testingRecord_)(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
+    if (body.do === 'csv') return json_({ tests: out });
     testingBuildPlan();
     return json_({ tests: out });
   } catch (err) { return json_({ error: String(err.message || err) }); }
@@ -462,9 +465,57 @@ function findUpload_(ss, t) {
   var hit = null;
   ss.getSheets().forEach(function (sh) {
     if (hit || !/^VLC_Classroom_/.test(sh.getName())) return;
-    rowsOf_(sh, 3, 15).forEach(function (r, i) { if (!hit && r[1] === t.classId && r[10] === t.testId && r[4] === t.start) hit = { sheet: sh, row: i + 3, id: r[0] }; });
+    rowsOf_(sh, 3, 15).forEach(function (r, i) { if (!hit && r[1] === t.classId && r[10] === t.testId && r[4] === t.start) hit = { sheet: sh, row: i + 3, id: r[0], v: r }; });
   });
   return hit;
+}
+
+/**
+ * The CSV of a check, in the work sheet, before any upload (owner, 23-Dec-2026). tests = [{ classId, testId, start, id }], id = the live Listing ID or ''.
+ * Every value but the Listing ID comes from the Upload Plan. A test that is already in a VLC_Classroom_* tab is updated there, so it is never in twice.
+ * Returns [{ title, ok, tab, why }], after reading everything back.
+ */
+function testingCsv_(ss, tests) {
+  var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), fresh = [], moved = [];
+  var row = function (o) { var v = o.p.slice(3, 18); v[0] = o.t.id || ''; return v; };
+  var equal = function (a, b) { return a.map(squash_).join('|') === b.map(squash_).join('|'); };
+  var out = tests.map(function (t) {
+    var p = plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0], o = { t: t, p: p };
+    if (!p || (t.id && !HEX.test(t.id)) || !HEX.test(t.testId)) return { title: String(t.testId), ok: false, why: 'not in the upload plan' };
+    var at = findUpload_(ss, t), old = at ? null : findMoved_(ss, t, p, plan, now);
+    if (old && old.fits) at = old; else if (old) moved.push(o);
+    if (!at) fresh.push(o); else if (!equal(at.v, row(o))) putUpload_(at.sheet, at.row, row(o), p[2]);
+    return { title: p[5], t: t, p: p };
+  });
+  if (fresh.length) newUpload_(ss, fresh, now);
+  moved.forEach(function (o) { var old = findUpload_(ss, o.t) && findMoved_(ss, o.t, o.p, plan, now); if (old) old.sheet.deleteRow(old.row); }); // only after the new row is there
+  SpreadsheetApp.flush();
+  return out.map(function (o) { // read back
+    if (!o.t) return o;
+    var at = findUpload_(ss, o.t), ok = !!at && equal(at.v, row(o));
+    return { title: o.title, ok: ok, tab: at ? at.sheet.getName() : '', why: ok ? '' : 'could not be read back' };
+  });
+}
+
+/** The same class and Test ID with another start time that the plan does not have any more, and that is not over: the exam was moved. fits = its tab covers the new day. */
+function findMoved_(ss, t, p, plan, now) {
+  var hit = null, today = Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), key = function (s) { var d = s.match(/^(\d\d).(\d\d).(\d{4})/); return d ? d[3] + '-' + d[2] + '-' + d[1] : ''; };
+  ss.getSheets().forEach(function (sh) {
+    var m = sh.getName().match(/^VLC_Classroom_(\d\d-\d\d-\d{4})_to_(\d\d-\d\d-\d{4})_/);
+    if (hit || !m) return;
+    rowsOf_(sh, 3, 15).forEach(function (r, i) {
+      if (hit || r[1] !== t.classId || r[10] !== t.testId || r[4] === t.start || key(r[4]) < today) return;
+      if (plan.some(function (x) { return x[4] === r[1] && x[13] === r[10] && x[7] === r[4]; })) return;
+      hit = { sheet: sh, row: i + 3, id: r[0], v: r, fits: key(m[1]) <= p[1] && p[1] <= key(m[2]) };
+    });
+  });
+  return hit;
+}
+
+function putUpload_(sh, row, v, cls) {
+  sh.getRange(row, 1, 1, 15).setNumberFormat('@').setValues([v]);
+  sh.getRange(row, 6).setNumberFormat('0').setValue(Number(v[5]));
+  sh.getRange(row, 2).setNote(cls);
 }
 
 /** No tab has these tests yet: make one from the newest VLC_Classroom_* tab, so it looks the same (SOP section 4). */
@@ -483,10 +534,8 @@ function newUpload_(ss, fresh, now) {
   fresh.forEach(function (x) {
     var row = Math.max(sh.getLastRow() + 1, 3), to = sh.getRange(row, 1, 1, 15), v = x.p.slice(3, 18);
     if (row > 4) sh.getRange(row % 2 ? 3 : 4, 1, 1, 15).copyTo(to, { formatOnly: true });
-    v[0] = x.t.id;
-    to.setNumberFormat('@').setValues([v]);
-    sh.getRange(row, 6).setNumberFormat('0').setValue(Number(v[5]));
-    sh.getRange(row, 2).setNote(x.p[2]);
+    v[0] = x.t.id || '';
+    putUpload_(sh, row, v, x.p[2]);
   });
 }
 

@@ -54,7 +54,7 @@ function decide(p, listings, plan = [], now = Date.now()) {
   if (p.status === 'Needs fixing') return out('Fix the planner first', p.notes);
   if (live.length > 1) return out('Duplicate: ask you', 'More than one live listing: ' + names(live));
   if (!live.length) {
-    if (p.status === 'Scheduled') return out('Check: missing in V-Tools', 'Test Log says scheduled, but there is no live listing');
+    if (p.status === 'Scheduled' && !gone.length) return out('Check: missing in V-Tools', 'Test Log says scheduled, but there is no live listing');
     if (alike.some(live_)) return out('Similar listing: ask you', names(alike.filter(live_)));
     if (p.start <= now) return out('Already started: ask you', 'The start time has passed');
     return out('Would add a new listing', gone.length ? 'The old listing is cancelled, so Listing ID stays blank' : 'No listing found 7 days either side');
@@ -65,12 +65,12 @@ function decide(p, listings, plan = [], now = Date.now()) {
   if (l.testStartTime !== p.start) diff.push(`start ${show(l.testStartTime)} should be ${show(p.start)}`);
   if (l.joiningGraceTime !== p.start + p.grace * 6e4) diff.push(`late joining until ${show(l.joiningGraceTime)} should be ${show(p.start + p.grace * 6e4)}`);
   if (l.resultDateTime !== p.result) diff.push(`result ${show(l.resultDateTime)} should be ${show(p.result)}`);
-  if (l.testId && !diff.length) return p.listingId && p.listingId !== l.id ? out('Check the Test Log', 'Test Log has ' + p.listingId, l.id) : out('Already scheduled', 'Everything matches V-Tools', l.id);
+  if (l.testId && !diff.length) return p.listingId && p.listingId !== l.id && !gone.some(g => g.id === p.listingId) ? out('Check the Test Log', 'Test Log has ' + p.listingId, l.id) : out('Already scheduled', 'Everything matches V-Tools', l.id);
   if (Math.min(l.testStartTime, p.start) <= now) return out('Already started: ask you', diff.join('; '), l.id);
-  return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['Test ID will be filled in'].concat(diff).join('; '), l.id);
+  return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['The Test ID is missing in V-Tools and will be added'].concat(diff).join('; '), l.id);
 }
 
-// Which exams go into the CSV, in days from today (owner's rules): "Test scheduling" 1-2 days ahead, "Test schedule" the dates chosen before Start (chosenDays), at most 10 days ahead, the automatic run as chosen (autoDays).
+// Which exams are taken, in days from today (owner's rules): "Check test scheduling" and "Test schedule" the dates chosen before Start (chosenDays), at most 10 days ahead, the automatic run as chosen (autoDays). SOON is the older 1-2 days rule, still the default here.
 const SOON = [1, 2], NEXT4 = [0, 4], FAR = 10; // FAR = how many days the Upload Plan covers (DAYS in the Apps Script)
 const ahead = (key, now = Date.now()) => Math.round((Date.parse(key) - Date.parse(keyOf(now))) / DAY); // days from today, for 'yyyy-MM-dd'
 // The dates chosen before Start -> [first, last] in days from today, or a sentence that says what is wrong
@@ -145,6 +145,58 @@ function autoDue(a, now = Date.now()) {
   return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && late >= 0 && late < 60;
 }
 
+// The next automatic run after today, in milliseconds, or null
+function nextRun(a, now = Date.now()) {
+  for (let i = 1; a && a.on && i <= 7; i++) {
+    const key = keyOf(now + i * DAY), d = new Date(key + 'T00:00:00Z').getUTCDay();
+    if (d >= Math.max(1, a.from) && d <= Math.min(6, a.to)) return Date.parse(`${key}T${autoAt(a)}:00+05:30`);
+  }
+  return null;
+}
+
+// Tests that belong into the CSV tab of the work sheet: scheduled ones with their Listing ID and those that can be scheduled. Not the ones a person has to look at first.
+const inCsv = d => /^(Would|Already scheduled|Check the Test Log)/.test(d.act);
+const shortClass = cls => cls.replace(/-WD-[A-Za-z .]+-\(\d+-\d+\)/, '');
+const testName = p => `${p.title}, ${shortClass(p.cls)}, ${show(p.start)}`;
+const testKey = p => [p.classId, p.title, p.start].join('|');
+// What a test has and what it lacks, first in the test sheet, then in V-Tools
+function facts(p, d) {
+  const l = d.seen.find(live_), sheet = [['classroom ID', /^[0-9a-f]{24}$/.test(p.classId)], ['test link', !!p.testId], ['date', true], ['time', !/time in \S+ cannot be read/.test(p.notes)]];
+  const tools = l ? [['Listing ID', true], ['Test ID', !!l.testId]] : [[d.seen.length ? 'Listing ID (the old one is cancelled)' : 'Listing ID', false]];
+  const pick = (list, want) => list.filter(x => x[1] === want).map(x => x[0]).join(', ');
+  return { missing: pick(sheet, false), present: pick(sheet, true), toolsMissing: pick(tools, false), toolsPresent: pick(tools, true) };
+}
+// r = { jobs, up: [testKey of what this run scheduled], confirmed, stop } -> the three lists of the report
+function groups(r) {
+  const up = new Set(r.up || []), is = { already: [], now: [], not: [] };
+  for (const j of r.jobs) is[up.has(testKey(j.p)) ? 'now' : /^(Already scheduled|Check the Test Log)/.test(j.d.act) ? 'already' : 'not'].push(j);
+  return is;
+}
+const tally = r => { const g = groups(r); return `${g.already.length} already scheduled, ${g.now.length} scheduled now, ${g.not.length} not scheduled`; };
+// The message after an automatic run (owner, 23-Dec-2026): already scheduled, scheduled now, not scheduled with what is missing, and the next attempt
+function runReport(title, r, next) {
+  const g = groups(r), out = [title, tally(r) + '.' + (r.stop ? '\nThe run stopped: ' + r.stop : '')], list = (name, jobs, line) => { if (jobs.length) out.push([`${name} (${jobs.length})`, ...jobs.map(line)].join('\n')); };
+  list('ALREADY SCHEDULED, nothing missing', g.already.filter(j => j.d.act === 'Already scheduled'), j => '- ' + testName(j.p));
+  list('ALREADY SCHEDULED, but look at the Test Log', g.already.filter(j => j.d.act !== 'Already scheduled'), j => `- ${testName(j.p)}. ${j.d.why}`);
+  list('SCHEDULED NOW, nothing missing', g.now, j => '- ' + testName(j.p));
+  let again = false;
+  list('NOT SCHEDULED', g.not, ({ p, d }) => {
+    const x = facts(p, d), up = /^Would/.test(d.act), late = next && p.start > next;
+    if (late) again = true;
+    return ['- ' + testName(p), x.missing && '  Missing in the sheet: ' + x.missing, x.present && '  In the sheet: ' + x.present, '  V-Tools: ' + [x.toolsPresent && x.toolsPresent + ' there', x.toolsMissing && x.toolsMissing + ' missing'].filter(Boolean).join(', '),
+      up ? r.confirmed ? '  Confirm was pressed, but I could not check the result. Look at it in V-Tools. Do not upload it again.' : '' : `  ${d.act}. ${d.why}`,
+      late ? '' : '  No next attempt before the exam. Please schedule it yourself.'].filter(Boolean).join('\n');
+  });
+  if (again) { const at = new Date(next + 198e5); out.push(`Next attempt: ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][at.getUTCDay()]} ${keyOf(next).split('-').reverse().join('-')}, ${clock(at.toISOString().slice(11, 16))}`); }
+  return out.join('\n\n');
+}
+// Telegram takes about 4000 characters in one message: cut between two lines
+function parts(text, max = 3900) {
+  const out = [''];
+  for (const line of text.split('\n')) { if (out.at(-1).length + line.length + 1 > max && out.at(-1)) out.push(''); out[out.length - 1] += (out.at(-1) ? '\n' : '') + line.slice(0, max); }
+  return out;
+}
+
 // The planner has no entry of its own in 'Automation Control'. It only looks there that no other automation is set to upload, so a test never goes up twice.
 const NOBODY = 'Cloud only (no upload)';
 // 'Automation Control'!A1:B3. Google quietly returns another tab when this one is missing, so the question in A3 must be there.
@@ -153,4 +205,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, clock, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
