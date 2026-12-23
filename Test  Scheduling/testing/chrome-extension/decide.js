@@ -57,7 +57,7 @@ function decide(p, listings, plan = [], now = Date.now()) {
     if (p.status === 'Scheduled' && !gone.length) return out('Check: missing in V-Tools', 'Test Log says scheduled, but there is no live listing');
     if (alike.some(live_)) return out('Similar listing: ask you', names(alike.filter(live_)));
     if (p.start <= now) return out('Already started: ask you', 'The start time has passed');
-    return out('Would add a new listing', gone.length ? 'The old listing is cancelled, so Listing ID stays blank' : 'No listing found 7 days either side');
+    return out('Would add a new listing', gone.length ? 'The old one was cancelled, this will be scheduled as new with a blank Listing ID' : 'No listing found 7 days either side');
   }
   const l = live[0], diff = [];
   if (l.testId && l.testId !== p.testId && keyOf(l.testStartTime) !== keyOf(p.start)) return out('Similar listing: ask you', 'Another Test ID on another day: ' + names([l]));

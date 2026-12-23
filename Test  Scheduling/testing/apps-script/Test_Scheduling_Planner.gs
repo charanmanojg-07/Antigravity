@@ -473,6 +473,7 @@ function findUpload_(ss, t) {
 /**
  * The CSV of a check, in the work sheet, before any upload (owner, 23-Dec-2026). tests = [{ classId, testId, start, id }], id = the live Listing ID or ''.
  * Every value but the Listing ID comes from the Upload Plan. A test that is already in a VLC_Classroom_* tab is updated there, so it is never in twice.
+ * done = already scheduled in V-Tools. The others get a row in the Test Log that says No (see logWait_), like the other runners do.
  * Returns [{ title, ok, tab, why }], after reading everything back.
  */
 function testingCsv_(ss, tests) {
@@ -485,6 +486,7 @@ function testingCsv_(ss, tests) {
     var at = findUpload_(ss, t), old = at ? null : findMoved_(ss, t, p, plan, now);
     if (old && old.fits) at = old; else if (old) moved.push(o);
     if (!at) fresh.push(o); else if (!equal(at.v, row(o))) putUpload_(at.sheet, at.row, row(o), p[2]);
+    if (!t.done) logWait_(ss, t, p, now);
     return { title: p[5], t: t, p: p };
   });
   if (fresh.length) newUpload_(ss, fresh, now);
@@ -564,7 +566,20 @@ function logId_(ss, t, p, stamp, now) {
   var note = 'Scheduled; found in V-Tools by the Test Scheduling Planner ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
     (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');
   if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', note]]); return; }
+  addLog_(sh, t, p, now, [t.id, 'Yes', note]);
+}
+/**
+ * A test that is in the CSV but not scheduled yet: the daily Listing ID check wants a Test Log row for it, so it gets one with No.
+ * Yes with a Listing ID, while V-Tools has only a cancelled listing (t.id is ''), goes back to No. Otherwise that check would put the cancelled ID into the CSV again.
+ */
+function logWait_(ss, t, p, now) {
+  var sh = tab_(ss, T.LOG), had = logRow_(ss, t, p), note = 'Not scheduled yet; CSV made by the Test Scheduling Planner ' + Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm');
+  if (!had) addLog_(sh, t, p, now, ['', 'No', note]);
+  else if (had.v[7] === 'Yes' && !t.id && HEX.test(had.v[6])) sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, '', 'No', 'The old one (' + had.v[6] + ') was cancelled, this will be scheduled as new. ' + note]]);
+  else if (had.v[7] !== 'Yes' && had.v[5] !== t.testId) sh.getRange(had.row, 6).setNumberFormat('@').setValue(t.testId); // the test link came later
+}
+function addLog_(sh, t, p, now, end) {
   var row = sh.getLastRow() + 1, to = sh.getRange(row, 1, 1, 9);
   if (row > 2) sh.getRange(row - 1, 1, 1, 9).copyTo(to, { formatOnly: true });
-  to.setNumberFormat('@').setValues([[Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), logDay_(p[1]), t.classId, p[2], p[5], t.testId, t.id, 'Yes', note]]);
+  to.setNumberFormat('@').setValues([[Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), logDay_(p[1]), t.classId, p[2], p[5], t.testId].concat(end)]);
 }

@@ -210,12 +210,19 @@ const csvTab = (b, ...x) => JSON.parse(JSON.stringify(ctx.testingCsv_(b, x))), i
 const TAB = 'VLC_Classroom_28-12-2026_to_28-12-2026_22-12-2026', rowsIn = (b, name) => b.getSheetByName(name).v.slice(2).filter(r => r.join("")).map(r => r.map(String));
 t('CSV tab: made with blank Listing IDs, a second check changes nothing, the Listing ID comes later into the same row', () => {
   const b = bookOf({}, []), r = csvTab(b, sent(P1, ''), sent(P2, ID)); assert.ok(r.every(x => x.ok)); const name = r[0].tab; assert.match(name, /^VLC_Classroom_28-12-2026_to_28-12-2026_/);
-  assert.deepEqual(rowsIn(b, name), [inSheet(P1), inSheet(P2, ID)]); assert.equal(b.getSheetByName('Test Log').v.length, 1);
+  assert.deepEqual(rowsIn(b, name), [inSheet(P1), inSheet(P2, ID)]); assert.deepEqual([logged(b, 1).slice(1), logged(b, 2).slice(5)], [['28-Dec-2026', A, P1[2], 'Rev-10', T1, '', 'No'], [T2, '', 'No']]);
   const before = JSON.stringify(b.list.map(x => x.v)), n0 = b.list.length; assert.ok(csvTab(b, sent(P1, ''), sent(P2, ID)).every(x => x.ok)); assert.equal(JSON.stringify(b.list.map(x => x.v)), before);
   assert.equal(write(b, sent(P1, 'f'.repeat(24)))[0].tab, name); assert.equal(rowsIn(b, name)[0][0], 'f'.repeat(24)); assert.equal(b.list.length, n0); });
 t('CSV tab: a cancelled listing is taken out of column A, a wrong value is corrected from the plan', () => {
   const wrong = upload(P1, ID); wrong[6] = 'other result'; const b = bookOf({ [TAB]: [['h'], ['h'], wrong] }, []);
   assert.ok(csvTab(b, sent(P1, ''))[0].ok); assert.deepEqual(rowsIn(b, TAB), [inSheet(P1)]); });
+t('CSV tab and Test Log: a cancelled one goes back to No, a scheduled one is not touched, and the new Listing ID uses the same row', () => {
+  const row = ['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', T1, ID, 'Yes', 'done'], fresh = o => { const b = bookOf({}, [row.slice()]); csvTab(b, { ...sent(P1, ''), ...o }); return b; };
+  const b = fresh({}); assert.deepEqual(logged(b, 1).slice(5), [T1, '', 'No']); assert.match(b.getSheetByName('Test Log').v[1][8], new RegExp('The old one .' + ID + '. was cancelled, this will be scheduled as new'));
+  write(b, sent(P1, 'f'.repeat(24))); assert.deepEqual(logged(b, 1).slice(5), [T1, 'f'.repeat(24), 'Yes']); assert.equal(b.getSheetByName('Test Log').v.length, 2);
+  assert.deepEqual(fresh({ id: ID, done: true }).getSheetByName('Test Log').v[1], row); assert.deepEqual(fresh({ id: ID }).getSheetByName('Test Log').v[1], row);
+  const w = bookOf({}, [['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', '', '', 'No', 'waiting for the link']]); csvTab(w, sent(P1, '')); assert.deepEqual(w.getSheetByName('Test Log').v.slice(1), [['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', T1, '', 'No', 'waiting for the link']]);
+  const c = bookOf({}, []); csvTab(c, { ...sent(P1, ID), done: true }); assert.equal(c.getSheetByName('Test Log').v.length, 1); });
 t('CSV tab: a moved exam is not in twice; an exam that is over and another planned date stay', () => {
   const was = (start, id) => { const v = upload(P1, id); v[4] = start; return v; };
   let b = bookOf({ [TAB]: [['h'], ['h'], was('28/12/2026 14:00:00', ID)] }, []); assert.equal(csvTab(b, sent(P1, ID))[0].tab, TAB); assert.deepEqual(rowsIn(b, TAB), [inSheet(P1, ID)]);

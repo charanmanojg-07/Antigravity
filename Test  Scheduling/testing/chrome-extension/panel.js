@@ -188,12 +188,12 @@
     let got;
     for (let i = 0; i < 3; i++) {
       if (i) await new Promise(r => setTimeout(r, 4000));
-      got = await chrome.runtime.sendMessage({ rows: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '' })) }).catch(() => null);
+      got = await chrome.runtime.sendMessage({ rows: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '', done: !/^Would/.test(d.act) })) }).catch(() => null);
       if (got?.off || got?.tests?.every(t => t.ok)) break;
     }
     if (got?.off) throw new Error('The CSV was not made in the work sheet: this copy has no connection to Google Sheets.');
     const bad = got?.tests?.filter(t => !t.ok);
-    if (!bad || bad.length) throw new Error('The CSV was not made in the work sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'no answer') + '.');
+    if (!bad || bad.length) throw new Error('The CSV was not made in the work sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : (got?.error || 'no answer').replace(/\.$/, '')) + '.');
     return [...new Set(got.tests.map(t => t.tab))].join(', ');
   }
 
@@ -355,7 +355,7 @@
     small('Sending the CSV to the review page...');
     const { todo } = await again(), { bad, look } = checkReview(await sendToReview(before, fileName(todo)).catch(async e => { await leaveReview(); throw e; }), todo);
     if (bad.length) { await leaveReview(); throw new Error('Stopped, nothing was changed. The review page was not as expected: ' + bad.join('. ') + '.'); }
-    const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. The old one was cancelled, this will be scheduled as new' : ''));
+    const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
     const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');
     box.className = '';
     box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
