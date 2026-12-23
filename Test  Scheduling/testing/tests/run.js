@@ -129,14 +129,15 @@ t('the Telegram report: already scheduled, scheduled now, not scheduled with wha
   assert.equal(tally(r), '1 already scheduled, 1 scheduled now, 2 not scheduled');
   assert.match(part('ALREADY'), /\(1\)\n- CT-1, Class, 04\/01 09:00$/); assert.match(part('SCHEDULED NOW'), /CT-2/);
   const [, a, b] = part('NOT SCHEDULED').split('\n- ');
-  assert.match(a, /CT-3[^]*Missing in the sheet: test link[^]*In the sheet: classroom ID, date, time[^]*V-Tools: Listing ID missing[^]*No next attempt before the exam/); assert.match(b, /CT-4/); assert.doesNotMatch(b, /No next attempt/);
+  assert.match(a, /CT-3[^]*Missing in the sheet: test link[^]*In the sheet: classroom ID, date, time[^]*Missing in V-Tools: Listing ID[^]*No next attempt before the exam/); assert.match(b, /CT-4/); assert.doesNotMatch(b, /No next attempt/);
   assert.match(text, /Next attempt: Monday 28-12-2026, 6:00 PM$/);
   const stopped = runReport('Run', { jobs: [up], stop: 'You did not approve the upload.' }, next); assert.match(stopped, /NOT SCHEDULED \(1\)/); assert.match(stopped, /The run stopped: You did not/); assert.doesNotMatch(stopped, /Confirm was pressed/);
   assert.match(runReport('Run', { jobs: [up], confirmed: true }, next), /could not check the result/); });
 t('what goes into the CSV tab: scheduled tests and those to schedule, not the ones a person must look at', () => {
   assert.deepEqual(['Already scheduled', 'Would add a new listing', 'Would correct the listing', 'Check the Test Log', 'Fix the planner first', 'Duplicate: ask you', 'Similar listing: ask you', 'Already started: ask you', 'Check: missing in V-Tools'].map(act => inCsv({ act })), [true, true, true, true, false, false, false, false, false]);
   const p = plan({ notes: 'time in M295 cannot be read, 09:00 assumed; no valid test link in AB295', testId: '', status: 'Needs fixing' }); assert.equal(facts(p, decide(p, [])).missing, 'test link, time');
-  const x = facts(p, decide(p, [live(empty)])); assert.deepEqual([x.toolsPresent, x.toolsMissing], ['Listing ID', 'Test ID']); assert.match(facts(p, decide(p, [live({ isTestCancelled: true })])).toolsMissing, /cancelled/); });
+  const x = facts(p, decide(p, [live(empty)])); assert.deepEqual([x.toolsPresent, x.toolsMissing], ['Listing ID (not cancelled), date and time', 'Test ID']);
+  assert.match(facts(p, decide(p, [live({ ...empty, testStartTime: ist('03/01/2027 10:00:00') })])).toolsMissing, /Test ID, the right date and time \(it has 03\/01 10:00\)/); assert.match(facts(p, decide(p, [live({ isTestCancelled: true })])).toolsMissing, /cancelled/); });
 t('a long message is cut between lines, nothing is lost', () => { const text = Array.from({ length: 300 }, (_, i) => 'line ' + i + ' ' + 'x'.repeat(40)).join('\n'), got = parts(text); assert.ok(got.length > 3 && got.every(x => x.length <= 3900)); assert.equal(got.join('\n'), text); assert.deepEqual(parts('a\n\nb'), ['a\n\nb']); });
 const plan2 = planOf(full(), full({ id: A, title: 'CT-15', test: T2 })), v = { [D]: [live({ ...empty, id: ID })], [A]: [] };
 const csvOf = () => makeCsv(plan2.map(p => ({ p, d: decide(p, v[p.classId], plan2, NOW) })));

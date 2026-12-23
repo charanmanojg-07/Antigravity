@@ -80,7 +80,7 @@
     see('box');
     main.forEach(b => b.disabled = true);
     let end;
-    try { end = await f() || 'Click to open.'; } catch (e) { end = e.message; box.querySelectorAll('li.now').forEach(li => { li.className = 'stop'; }); box.append(el('p', e.message, 'stop')); see('box'); }
+    try { end = await f() || 'Click to open.'; } catch (e) { end = e.message; box.querySelectorAll('li.now').forEach(li => { li.className = 'stop'; }); const top = box.firstElementChild, why = el('p', e.message, 'stop'); if (top) top.after(why); else box.append(why); see('box'); }
     finally { busy = false; main.forEach(b => b.disabled = false); addBack(); box.scrollTop = 0; now(end); }
   };
   // Back: closes what is shown and opens the menu again.

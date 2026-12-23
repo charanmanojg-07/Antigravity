@@ -162,7 +162,7 @@ const testKey = p => [p.classId, p.title, p.start].join('|');
 // What a test has and what it lacks, first in the test sheet, then in V-Tools
 function facts(p, d) {
   const l = d.seen.find(live_), sheet = [['classroom ID', /^[0-9a-f]{24}$/.test(p.classId)], ['test link', !!p.testId], ['date', true], ['time', !/time in \S+ cannot be read/.test(p.notes)]];
-  const tools = l ? [['Listing ID', true], ['Test ID', !!l.testId]] : [[d.seen.length ? 'Listing ID (the old one is cancelled)' : 'Listing ID', false]];
+  const tools = l ? [['Listing ID (not cancelled)', true], [l.testId && l.testId !== p.testId ? 'the right Test ID' : 'Test ID', !!l.testId && l.testId === p.testId], l.testStartTime === p.start ? ['date and time', true] : [`the right date and time (it has ${show(l.testStartTime)})`, false]] : [[d.seen.length ? 'Listing ID (the old one is cancelled)' : 'Listing ID', false]];
   const pick = (list, want) => list.filter(x => x[1] === want).map(x => x[0]).join(', ');
   return { missing: pick(sheet, false), present: pick(sheet, true), toolsMissing: pick(tools, false), toolsPresent: pick(tools, true) };
 }
@@ -183,8 +183,8 @@ function runReport(title, r, next) {
   list('NOT SCHEDULED', g.not, ({ p, d }) => {
     const x = facts(p, d), up = /^Would/.test(d.act), late = next && p.start > next;
     if (late) again = true;
-    return ['- ' + testName(p), x.missing && '  Missing in the sheet: ' + x.missing, x.present && '  In the sheet: ' + x.present, '  V-Tools: ' + [x.toolsPresent && x.toolsPresent + ' there', x.toolsMissing && x.toolsMissing + ' missing'].filter(Boolean).join(', '),
-      up ? r.confirmed ? '  Confirm was pressed, but I could not check the result. Look at it in V-Tools. Do not upload it again.' : '' : `  ${d.act}. ${d.why}`,
+    return ['- ' + testName(p), x.missing && '  Missing in the sheet: ' + x.missing, x.present && '  In the sheet: ' + x.present, x.toolsMissing && '  Missing in V-Tools: ' + x.toolsMissing, x.toolsPresent && '  In V-Tools: ' + x.toolsPresent,
+      up ? r.confirmed ? '  Confirm was pressed, but I could not check the result. Look at it in V-Tools. Do not upload it again.' : d.seen.length ? '  This should be scheduled: ' + d.why : '  This should be scheduled.' : `  ${d.act}. ${d.why}`,
       late ? '' : '  No next attempt before the exam. Please schedule it yourself.'].filter(Boolean).join('\n');
   });
   if (again) { const at = new Date(next + 198e5); out.push(`Next attempt: ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][at.getUTCDay()]} ${keyOf(next).split('-').reverse().join('-')}, ${clock(at.toISOString().slice(11, 16))}`); }
