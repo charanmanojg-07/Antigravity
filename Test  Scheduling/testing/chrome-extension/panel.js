@@ -12,14 +12,14 @@
     button:disabled{opacity:.6;cursor:default} button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
     [hidden],#win:has(section:empty){display:none!important}
     #win{box-sizing:border-box;display:flex;flex-direction:column;width:min(860px,calc(100vw - 48px));max-height:min(70vh,calc(100vh - 100px));background:#fff;border:2px solid #f4b400;border-radius:10px;margin-bottom:10px;box-shadow:0 6px 24px #0003} #win:has(section.live){width:min(380px,calc(100vw - 48px))}
-    #win.max{width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none} #win.max .report{max-height:none}
+    #win.max,#win.max:has(section.live){width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none}
     header{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;border-bottom:1px solid #dde3e8;color:#8a5300} header b{flex:1;font-size:13px} header button{width:32px;height:28px;padding:0;background:none;color:#1f2933;font-size:16px} header button:hover{background:#fdf1e6}
     #mini{box-sizing:border-box;width:280px;max-width:calc(100vw - 48px);text-align:left;background:#fff;color:#8a5300;border:2px solid #f4b400;margin-bottom:10px;box-shadow:0 6px 24px #0003} #mini small{font-weight:400;max-height:4.4em;overflow:hidden}
     section{min-height:0;overflow:auto;padding:14px} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
-    .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{max-height:34vh;overflow:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
+    .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{overflow-x:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} 
     nav{width:270px;max-width:calc(100vw - 48px);max-height:calc(100vh - 100px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
     nav b{display:block;padding:6px 10px;font-size:12px;color:#8a5300} nav button{display:block;width:100%;text-align:left;background:none;color:#1f2933} nav button:hover{background:#fdf1e6} nav small{font-weight:400}
@@ -98,7 +98,7 @@
     now('Click to open.');
     clear('box');
     box.className = 'live';
-    box.replaceChildren(el('p', title, 'do'), el('p', text), ...(extra ? [extra.row, wrong] : []), foot);
+    box.replaceChildren(el('p', text), ...(extra ? [extra.row, wrong] : []), foot);
     start.focus();
   };
   // Before "Check test scheduling" and "Test schedule": how many days, or the exact dates (owner, 22-Dec-2026). Each one follows the other. The number of days is remembered.
@@ -248,7 +248,7 @@
     const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
     const keep = [top, steps, report(jobs)];
     r.keep = keep;
-    done('ok', `${ready.length} already scheduled, ${todo.length} should be scheduled` + (other.length ? `, ${other.length} need(s) you` : ''));
+    done('ok', `${ready.length} already scheduled, ${todo.length} should be scheduled` + (other.length ? `, ${other.length} for you to look at` : ''));
     done = add('Make the CSV in the work sheet');
     const rows = jobs.filter(j => inCsv(j.d));
     let bad = [];
@@ -265,7 +265,7 @@
   async function check(days) {
     const r = {}, x = await examine(days, examsFrom(days), r, false);
     if (!x) return r.text;
-    const { ready, todo, other, bad, csv, keep: [top, ...rest] } = x, text = `${ready.length} already scheduled, ${todo.length} should be scheduled, ${other.length} need(s) you. Nothing was uploaded.`;
+    const { ready, todo, other, bad, csv, keep: [top, ...rest] } = x, text = `${ready.length} already scheduled, ${todo.length} should be scheduled, ${other.length} for you to look at. Nothing was uploaded.`;
     const line = el('p', text + (todo.length ? ' Use Test schedule to schedule them. ' : ''), todo.length || other.length ? 'do' : 'ok');
     if (todo.length && !bad.length) { const a = el('a', 'Download the CSV'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = fileName(todo); line.append(a); }
     box.className = '';
