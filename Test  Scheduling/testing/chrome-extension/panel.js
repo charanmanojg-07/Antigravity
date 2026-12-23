@@ -19,6 +19,7 @@
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
+    .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slot ul{margin:8px 0 0;padding-left:18px} .slot li{color:#1f2933}
     .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{overflow-x:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} 
     nav{width:270px;max-width:calc(100vw - 48px);max-height:calc(100vh - 100px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -151,6 +152,58 @@
     return { yes, end: async said => { const m = await sent; if (m.id) await tg({ tg: 'end', key: m.key, id: m.id, text: said }).catch(() => {}); } };
   }
 
+  // Which time shall the exams start? Asked before anything is scheduled, here and in Telegram; the first answer counts (owner, 23-Dec-2026).
+  // Here only the times, because the grace time was chosen before Start; in Telegram both. Nobody answers until midnight = nothing is scheduled.
+  async function askTimes(form, keep) {
+    const place = el('div', '', 'ask'), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('p');
+    let settle, over = false;
+    const answer = new Promise(r => { settle = r; }), day = keyOf(Date.now());
+    const inputs = form.slots.map(s => {
+      const block = el('div', '', 'slot'), mine = form.tests.filter(t => t.slot === s.name), list = el('ul');
+      block.append(el('b', slotText(s)));
+      if (s.todo) {
+        const l = el('label', `${s.name} start time`), x = el('input');
+        x.type = 'time'; x.value = s.time; l.append(x); block.append(l);
+        if (!s.time) block.append(el('small', 'These exams have different times in the sheet. Leave it empty to keep them.'));
+        for (const t of mine) list.append(el('li', t.name));
+        block.append(list);
+        place.append(block);
+        return { name: s.name, x };
+      }
+      place.append(block);
+    }).filter(Boolean);
+    confirm.onclick = () => {
+      const now = { ...form, slots: form.slots.map(s => ({ ...s, time: inputs.find(i => i.name === s.name)?.x.value ?? s.time })) }, bad = inputs.some(i => i.x.validity.badInput) ? 'Please type the whole time.' : timeError(now);
+      wrong.textContent = bad;
+      if (!bad) settle({ go: true, form: now });
+    };
+    stop.onclick = () => settle({ why: 'You pressed Stop' });
+    foot.append(confirm, ' ', stop, note);
+    box.className = 'live';
+    box.replaceChildren(...keep, el('p', 'Do you want to change the start time?', 'do'), place, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before.`), wrong, foot);
+    now('Waiting for the start times. Click to answer.');
+    see('box');
+    box.scrollTop = keep.reduce((h, e) => h + e.offsetHeight, 0); // the question first, the steps above it
+    const late = setInterval(() => { if (keyOf(Date.now()) !== day) settle({ why: 'Nobody confirmed the start times until midnight' }); }, 30000);
+    const sent = tg({ tg: 'form', form }).catch(e => { note.textContent = `${e.message} Please answer here.`; return {}; });
+    sent.then(async m => {
+      if (m.off) note.textContent = 'Telegram is not connected, so please answer here.';
+      if (!m.id) return;
+      note.textContent = 'Also sent to your Telegram. The first answer counts. Keep this page open.';
+      while (!over) try {
+        const got = await tg({ tg: 'wait', key: m.key, id: m.id, form: m.form });
+        m.form = got.form || m.form; m.id = got.id || m.id;
+        if (got.answer) return settle(got.answer === 'ok' ? { go: true, form: m.form } : { why: 'You pressed Stop in Telegram' });
+      } catch { await new Promise(r => setTimeout(r, 5000)); }
+    });
+    const got = await answer;
+    over = true;
+    clearInterval(late);
+    const said = got.go ? `Confirmed.\n${askable(got.form).map(s => `${s.name}: ${timeText(s)}\n`).join('')}Joining Grace Time: ${got.form.grace} minutes\n\nNow I check and make the CSV. I ask you once more before Confirm changes.` : `${got.why}. Nothing was scheduled.`;
+    sent.then(m => m.id && tg({ tg: 'end', key: m.key, id: m.id, text: `${form.title}\n\n${said}` })).catch(() => {});
+    return got;
+  }
+
   // The tests of the chosen days -> V-Tools -> what to do -> CSV. grace = the chosen 30 or 180, or nothing
   async function prepare(days, grace, say) {
     const plan = withGrace(readPlan(await ask('plan')), grace), mine = plan.filter(p => inWindow(p, Date.now(), days)), found = await search(mine, say);
@@ -230,7 +283,8 @@
   // The full check, the same for Check test scheduling, Test schedule and Automation (owner, 23-Dec-2026): sheet, V-Tools, CSV tab in the work sheet, comparison.
   // It uploads nothing. r collects what the report needs. upload = false: a problem is shown and the check goes on; true: it stops here.
   async function examine(days, title, r, upload, grace) {
-    const top = el('p', title, 'do'), steps = el('ol');
+    const heading = () => title + (grace ? ', ' + graceText(grace) : ''), top = el('p', heading(), 'do'), steps = el('ol');
+    r.grace = grace;
     const add = text => { const li = el('li', text, 'now'); steps.append(li); now(text); return (cls, more) => { li.className = cls; li.textContent = text + ': ' + more; now(li.textContent); }; };
     box.className = 'live';
     box.replaceChildren(top, steps);
@@ -252,8 +306,32 @@
     done('ok', count + ' test(s) on these days');
     if (old) add('Upload Plan')('stop', old + 'check again.');
     done = add('Check V-Tools');
-    const x = await prepare(days, grace, (n, all) => now(`Checking V-Tools: ${n} of ${all} tests`)), { jobs, todo } = x;
-    r.jobs = jobs;
+    const count_ = (n, all) => now(`Checking V-Tools: ${n} of ${all} tests`);
+    let x = await prepare(days, grace, count_);
+    r.jobs = x.jobs;
+    if (upload && x.todo.length) {
+      done('ok', `${x.todo.length} of ${x.jobs.length} test(s) to schedule`);
+      done = add('Start times');
+      const today = keyOf(Date.now()), got = await askTimes(timeForm(x.jobs, x.todo, title, grace), [top, steps]);
+      box.replaceChildren(top, steps);
+      if (!got.go) throw new Error(`Stopped. ${got.why}. Nothing was scheduled.`);
+      if (keyOf(Date.now()) !== today) throw new Error('Stopped. A new day has started. Please start again.');
+      r.grace = grace = got.form.grace;
+      top.textContent = heading();
+      const changed = picked(got.form).filter(t => t.time !== t.at);
+      if (changed.length) {
+        now('Writing the new times to the work sheet...');
+        const wrote = await chrome.runtime.sendMessage({ times: changed.map(t => ({ classId: t.classId, testId: t.testId, start: t.start, time: t.time })) }).catch(() => null);
+        if (!wrote?.ok) throw new Error('The new times could not be written to the work sheet, so nothing was scheduled. ' + (wrote?.error || 'No answer.'));
+      }
+      done('ok', askable(got.form).map(s => `${s.name} ${timeText(s)}`).join(', ') + `, grace time ${grace} minutes`);
+      done = add('Check V-Tools again');
+      x = await prepare(days, grace, count_);
+      r.jobs = x.jobs;
+      const wrong = changed.filter(t => !x.plan.some(p => p.classId === t.classId && p.testId === t.testId && p.date === t.date && hm(p.start) === t.time));
+      if (wrong.length) throw new Error('The new time is not in the Upload Plan: ' + wrong.map(t => t.title).join(', ') + '. Nothing was scheduled. Please start again.');
+    }
+    const { jobs, todo } = x;
     const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
     const keep = [top, steps, report(jobs)];
     r.keep = keep;
@@ -267,7 +345,7 @@
     if (todo.length) bad = await compare(x, days);
     if (bad.length && upload) throw new Error('The CSV does not match, so nothing was uploaded. ' + bad.join('. '));
     if (bad.length) done('stop', bad.join('. ')); else done('ok', todo.length ? `${todo.length} test(s) to schedule, all correct` : 'nothing to schedule');
-    return { ...x, ready, other, bad, keep, add };
+    return { ...x, ready, other, bad, keep, add, grace };
   }
 
   // "Check test scheduling": shows what is scheduled and what is not. It never uploads (owner, 23-Dec-2026).
@@ -314,7 +392,7 @@
     say.textContent = 'Now: ' + autoText(a);
     box.className = 'live';
     box.replaceChildren(el('p', 'When shall it run?', 'do'), row, buttons, say,
-      el('p', 'On these days, at this time, it checks the exams of the next days you chose, uploads what is ready and stops at Confirm changes for your approval. Every test it schedules gets the chosen Joining Grace Time; tests that are already scheduled keep theirs. This V-Tools page must be open and signed in.'));
+      el('p', 'On these days, at this time, it checks the exams of the next days you chose, asks you for the start times here and in Telegram, uploads what is ready and stops at Confirm changes for your approval. Every test it schedules gets the chosen Joining Grace Time; tests that are already scheduled keep theirs. This V-Tools page must be open and signed in.'));
   }
   async function tick() {
     const page = document.querySelector('.bulk-upload-container');
@@ -323,11 +401,11 @@
       const a = await auto();
       if (!lock || !autoDue(a)) return;
       await chrome.storage.local.set({ auto: { ...a, last: keyOf(Date.now()) } });
-      const r = {}, title = `Automatic run of ${dmy(keyOf(Date.now()))}, ${clock(autoAt(a))}\n${examsFrom(autoDays(a))}, ${graceText(graceOr(a.grace))}`;
+      const r = {}, title = `Automatic run of ${dmy(keyOf(Date.now()))}, ${clock(autoAt(a))}\n${examsFrom(autoDays(a))}`;
       run(async () => {
         try { return await schedule(autoDays(a), graceOr(a.grace), title, r); }
         catch (e) { r.stop = e.message; throw e; }
-        finally { await tg({ tg: 'say', text: r.jobs ? runReport(title, r, nextRun(a)) : `${title}\n\n${r.stop || r.text}` }).catch(() => {}); } // the report: already scheduled, scheduled now, not scheduled, next attempt
+        finally { await tg({ tg: 'say', text: r.jobs ? runReport(`${title}, ${graceText(r.grace)}`, r, nextRun(a)) : `${title}\n\n${r.stop || r.text}` }).catch(() => {}); } // the report: already scheduled, scheduled now, not scheduled, next attempt
       }, 'Automation')();
     });
   }
@@ -340,6 +418,7 @@
       const x = await examine(days, title, r, true, grace);
       if (!x) return r.text;
       const { todo, csv, ready, other, keep, add } = x;
+      grace = x.grace; // it can be changed in Telegram
       const lost = ready.filter(j => j.p.status !== 'Scheduled' || j.p.listingId !== j.d.id); // scheduled in V-Tools, but not yet in the Test Log, or there with its cancelled Listing ID
       if (lost.length) { const done = add('Write missing Listing IDs'), wrote = await writeIds(lost); done(wrote.cls, wrote.text); }
       if (!todo.length) {
@@ -518,7 +597,7 @@
   }
 
   root.querySelector('#check').onclick = startPage('Check test scheduling', 'Choose which exams to check. It looks for every test in V-Tools, makes the CSV in the work sheet and shows what is scheduled and what is not. It never uploads.', check, daysAndDates);
-  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Choose which exams to schedule. It does the full check first, then the upload. It asks you before anything is confirmed. Tests that are already scheduled keep their grace time.', ({ days, grace }) => schedule(days, grace, `${examsFrom(days)}, ${graceText(grace)}`), daysAndGrace);
+  root.querySelector('#schedule').onclick = startPage('Test schedule', 'Choose which exams to schedule. It does the full check first, then asks for the start times, then does the upload. It asks you again before anything is confirmed. Tests that are already scheduled keep their grace time.', ({ days, grace }) => schedule(days, grace, examsFrom(days)), daysAndGrace);
   root.querySelector('#auto').onclick = run(automation, 'Automation');
   root.querySelector('#practice').onclick = startPage('Test sample', 'Shows every step live on this page with real tests. Nothing is confirmed.', practice);
   root.querySelector('#close').onclick = () => clear('closed');

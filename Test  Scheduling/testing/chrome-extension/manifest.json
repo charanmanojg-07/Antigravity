@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Test Scheduling Planner",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Checks V-Tools for every planned test, makes and cross-checks the CSV, and uploads it only when the owner clicks.",
   "icons": { "128": "icon128.png" },
   "permissions": ["storage", "alarms", "notifications"],

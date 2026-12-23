@@ -1,6 +1,6 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -189,6 +189,27 @@ t('sample: an older test that matches V-Tools is recognised, its cancelled twin 
   assert.equal(d.act, 'Already scheduled'); assert.equal(d.id, ID); assert.equal(d.seen.length, 2); });
 t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'Sample Tests'), /Sample Tests was not found/));
 
+// Start times for morning and afternoon (owner, 23-Dec-2026)
+const at = (day, time, o = {}) => ({ ...plan(), date: '2027-01-' + day, cls: 'Class', title: 'RT-' + day, start: ist(day + '/01/2027 ' + time + ':00'), raw: Array(20).fill('').map((c, i) => i === 7 ? day + '/01/2027 ' + time + ':00' : c), ...o });
+const jobOf = (p, act = 'Would add a new listing') => ({ p, d: { act, why: '', seen: [] } });
+const jobs4 = [jobOf(at('04', '09:00')), jobOf(at('05', '09:00', { classId: A })), jobOf(at('04', '14:00', { classId: N })), jobOf(at('04', '09:00', { classId: N, title: 'Old' }), 'Already scheduled'), jobOf(at('05', '14:00', { title: 'No link' }), 'Fix the planner first')];
+const form4 = () => timeForm(jobs4, jobs4.slice(0, 3), 'Exams', 180), early = ist('02/01/2027 10:00:00');
+const pick4 = (o, f = form4()) => ({ ...f, slots: f.slots.map(s => ({ ...s, time: o[s.name] ?? s.time })) });
+t('start times: morning and afternoon are counted, scheduled exams are named but not asked about', () => {
+  const f = form4(); assert.deepEqual(f.slots.map(slotText), ['Morning: 3 exams (2 to schedule, 1 already scheduled)', 'Afternoon: 2 exams (1 to schedule, 1 cannot be scheduled yet)']);
+  assert.deepEqual(askable(f).map(timeText), ['9:00 AM', '2:00 PM']); assert.equal(f.tests.some(x => x.title === 'Old'), false);
+  assert.deepEqual(picked(pick4({ Morning: '10:30' })).map(x => x.time), ['10:30', '10:30', '14:00']);
+  const g = timeForm([jobs4[0], jobOf(at('05', '10:00'))], [jobs4[0], jobOf(at('05', '10:00'))], '', 30); assert.equal(g.slots[0].time, ''); assert.deepEqual(picked(g).map(x => x.time), ['09:00', '10:00']);
+  const late = jobOf(at('04', '19:00')); assert.deepEqual(timeForm([late], [late], '', 30).slots.map(s => s.name), ['Evening']); });
+t('start times: a time that has passed and two tests of one class at the same time are refused', () => {
+  assert.equal(timeError(form4(), early), ''); assert.match(timeError(form4(), ist('04/01/2027 09:00:00')), /RT-04 on 04\/01: 9:00 AM has already passed/); assert.match(timeError(pick4({ Morning: '25:00' }), early), /choose a time/);
+  assert.match(timeError(pick4({ Afternoon: '09:00' }), early), /Old and RT-04 on 04\/01 are for the same class/); });
+t('start times: typed messages are understood, or not taken at all', () => {
+  const r = (text, f = form4()) => { const x = readTimes(text, f); return x && [...askable(x).map(s => s.time), x.grace].join(' '); };
+  for (const [text, want] of [['9:30 AM, 2 PM', '09:30 14:00 180'], ['morning 9.30 afternoon 2', '09:30 14:00 180'], ['10', '10:00 14:00 180'], ['3:15', '09:00 15:15 180'], ['14:45', '09:00 14:45 180'], ['Morning: 8:00 a.m. grace 30', '08:00 14:00 30'], ['30', '09:00 14:00 30'], ['grace time 180 minutes', '09:00 14:00 180'],
+    ['afternoon 11 am', '09:00 11:00 180'], ['hello', null], ['9:75', null], ['10 am 11 am', null], ['9 am morning, 2 pm afternoon', null], ['28/12 9:00', null], ['grace 45', null], ['evening 7', null]]) assert.equal(r(text), want, text);
+  const one = timeForm([jobs4[0]], [jobs4[0]], '', 180); assert.equal(r('1 pm', one), '13:00 180'); assert.equal(form4().slots[0].time, '09:00'); });
+
 // Listing IDs into the sheet, on an imitated spreadsheet
 function fakeBook(tabs) {
   const make = (name, v) => { const sh = { name, v, notes: {}, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
@@ -243,6 +264,21 @@ t('CSV tab and Test Log: a cancelled one goes back to No, a scheduled one is not
   assert.deepEqual(fresh({ id: ID, done: true }).getSheetByName('Test Log').v[1], row); assert.deepEqual(fresh({ id: ID }).getSheetByName('Test Log').v[1], row);
   const w = bookOf({}, [['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', '', '', 'No', 'waiting for the link']]); csvTab(w, sent(P1, '')); assert.deepEqual(w.getSheetByName('Test Log').v.slice(1), [['2026-12-26', '28-Dec-2026', A, 'Name', 'Rev-10', T1, '', 'No', 'waiting for the link']]);
   const c = bookOf({}, []); csvTab(c, { ...sent(P1, ID), done: true }); assert.equal(c.getSheetByName('Test Log').v.length, 1); });
+t('chosen time: kept in the Test Log, wins in the plan with the right result time, ends when the sheet changes', () => {
+  const b = bookOf({}, [['2026-12-26', '28-Dec-2026', D, 'Name', 'RT-11', T2, ID, 'Yes', 'done']]), set = (r, time) => ctx.testingTimes_(b, [{ ...sent(r, ''), time }]), notes = () => b.getSheetByName('Test Log').v.slice(1).map(r => r[8]);
+  assert.equal(set(P1, '10:30').length, 0); assert.equal(set(P2, '18:00').length, 0); assert.deepEqual(notes(), ['done; Time chosen by the owner: 18:00 (sheet 09:00)', 'Time chosen by the owner: 10:30 (sheet 09:00)']);
+  assert.deepEqual(logged(b, 2).slice(4), ['Rev-10', T1, '', 'No']); assert.equal(logged(b, 1)[7], 'Yes');
+  ctx.b = b; const made = time => { ctx.v = [HEADS, row(A, 'JEE', 'Rev-10', '2026-12-28', time, L + T1), row(D, 'JEE', 'RT-11', '2026-12-28', '9:00 AM', L + T2)]; ctx.ss = { getSheetByName: () => ({ getDataRange: () => ({ getValues: () => ctx.v, getDisplayValues: () => ctx.v }) }) };
+    return vm.runInContext("buildRows_(ss, '2026-12-01', '2027-01-31', chosen_(b))", ctx).map(r => [r.csv[4], r.csv[6], r.notes.join()].join('|')); };
+  assert.deepEqual(made('9:00 AM'), ['28/12/2026 10:30:00|31/12/2026 20:00:00|Time chosen by the owner: 10:30 (sheet 09:00)', '28/12/2026 18:00:00|29/12/2026 01:00:00|Time chosen by the owner: 18:00 (sheet 09:00)']);
+  assert.match(made('11:00 AM')[0], /^28\/12\/2026 11:00:00\|31\/12\/2026 20:00:00\|$/);
+  // the plan now has the chosen time: change it again, then go back to the sheet's time
+  const now = b.getSheetByName('Upload Plan').v[5]; now[7] = '28/12/2026 10:30:00'; now[18] = 'Time chosen by the owner: 10:30 (sheet 09:00)';
+  assert.equal(set(now, '11:15').length, 0); assert.equal(notes()[1], 'Time chosen by the owner: 11:15 (sheet 09:00)');
+  write(b, sent(now, ID)); assert.match(notes()[1], /Scheduled; found in V-Tools .*; Time chosen by the owner: 11:15 \(sheet 09:00\)$/); assert.equal(logged(b, 2)[7], 'Yes');
+  csvTab(b, sent(now, '')); assert.match(notes()[1], /was cancelled.*; Time chosen by the owner: 11:15/);
+  assert.equal(set(now, '09:00').length, 0); assert.doesNotMatch(notes()[1], /chosen/);
+  const before = JSON.stringify(notes()); assert.equal(set(P1, '10:00')[0], T1); assert.equal(set(now, '=1')[0], 'Rev-10'); assert.equal(JSON.stringify(notes()), before); });
 t('CSV tab: a moved exam is not in twice; an exam that is over and another planned date stay', () => {
   const was = (start, id) => { const v = upload(P1, id); v[4] = start; return v; };
   let b = bookOf({ [TAB]: [['h'], ['h'], was('28/12/2026 14:00:00', ID)] }, []); assert.equal(csvTab(b, sent(P1, ID))[0].tab, TAB); assert.deepEqual(rowsIn(b, TAB), [inSheet(P1, ID)]);
@@ -291,7 +327,8 @@ globalThis.fetch = async (url, o) => {
   const now = updates.filter(u => u.update_id >= (body.offset || 0));
   return { status: 200, json: async () => ({ ok: true, result: { getMe: { username: 'test_bot' }, getWebhookInfo: { url: hook }, getUpdates: now, sendMessage: { message_id: 77 } }[method] ?? true }) };
 };
-const { tgCheck, tgPair, tgAsk, tgWait, tgEnd, tgSay } = require('../chrome-extension/telegram.js');
+Object.assign(globalThis, require('../chrome-extension/decide.js'));
+const { tgCheck, tgPair, tgAsk, tgForm, tgWait, tgEnd, tgSay } = require('../chrome-extension/telegram.js');
 const press = (id, data, from = 5, message_id = 77) => ({ update_id: id, callback_query: { id: 'c' + id, data, from: { id: from }, message: { message_id } } });
 const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].text;
 (async () => {
@@ -317,5 +354,22 @@ const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].t
     await tgEnd({ ...b, text: 'Done' }); assert.deepEqual(calls.at(-1), ['editMessageText', { chat_id: 5, message_id: 77, text: 'Done' }]);
     const c = await tgAsk('third?'); await tgEnd({ ...c, text: 'No' }); updates = [press(11, 'ok:' + c.key)];
     const d = await tgAsk('fourth?'); assert.equal((await tgWait(d)).answer, null); assert.match(said(), /over/); });
+  await ta('telegram: the question for the times: list, up and down, typing, grace time, confirm', async () => {
+    const f = await tgForm(form4()), sentOne = calls.at(-1)[1], K = f.key, keys = body => body.reply_markup.inline_keyboard, lastEdit = () => calls.filter(c => c[0] === 'editMessageText').at(-1)[1]; let id = 20;
+    assert.match(sentOne.text, /Morning: 3 exams[^]*Afternoon: 2 exams[^]*Joining Grace Time: 180 minutes/); assert.deepEqual(keys(sentOne).map(r => r.map(b => b.text).join('|')), ['🕘 Morning: 9:00 AM', '🕘 Afternoon: 2:00 PM', 'Grace 30 min|✅ Grace 180 min', '✅ Confirm|❌ Stop']);
+    for (const r of keys(sentOne)) for (const b of r) assert.ok(b.callback_data.length <= 64);
+    const go = async (...u) => { updates = u; const got = await tgWait({ ...f, form: f.form }); return got; }, tap = (op, from) => press(id++, `t:${K}:${op}`, from);
+    await go(tap('o0.8')); assert.deepEqual(keys(lastEdit()).map(r => r[0].text), ['▲ Earlier', '8:00 AM', '✅ 9:00 AM', '10:00 AM', '11:00 AM', '▼ Later', '↩ Back']);
+    let got = await go(tap('s0.0930')); assert.equal(got.form.slots[0].time, '09:30'); assert.equal(got.answer, null); assert.match(lastEdit().text, /Morning: 9:30 AM\nAfternoon: 2:00 PM/);
+    got = await go(tap('s0.1000', 9), tap('s7.1000'), tap('s0.2561'), tap('g45')); assert.equal(got.form.slots[0].time, '09:30'); assert.equal(got.form.grace, 180);
+    got = await go(tap('g30')); assert.equal(got.form.grace, 30);
+    const msg = (text, from = 5, type = 'private', date = 2e9) => ({ update_id: id++, message: { text, date, chat: { type }, from: { id: from } } });
+    got = await go(msg('8 AM', 9), msg('8 AM', 5, 'group')); assert.equal(got.form.slots[0].time, '09:30');
+    got = await go(msg('10:15, 3 PM')); assert.deepEqual(got.form.slots.map(s => s.time), ['10:15', '15:00']); assert.equal(got.form.grace, 30); assert.deepEqual(calls.at(-1), ['deleteMessage', { chat_id: 5, message_id: 77 }]);
+    await go(msg('what?')); assert.match(calls.at(-1)[1].text, /could not read/);
+    got = await go(tap('s1.0900')); got = await go(tap('ok')); assert.equal(got.answer, null); assert.match(said(), /same class/); assert.equal(calls.at(-1)[1].show_alert, true);
+    await go(tap('s1.1430')); got = await go(tap('ok'), tap('s0.0700')); assert.match(said(), /over/); assert.equal(got.answer, 'ok'); assert.deepEqual(got.form.slots.map(s => s.time), ['10:15', '14:30']);
+    await tgEnd({ ...f, text: 'Done' }); assert.equal(lastEdit().text, 'Done');
+    const g = await tgForm(form4()); updates = [press(id++, `t:${g.key}:no`)]; assert.equal((await tgWait(g)).answer, 'no'); });
   console.log(n + ' tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

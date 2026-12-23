@@ -153,6 +153,54 @@ function autoDue(a, now = Date.now()) {
   return !!(a && a.on) && a.last !== keyOf(now) && d >= Math.max(1, a.from) && d <= Math.min(6, a.to) && late >= 0 && late < 60;
 }
 
+// The start times, asked before anything is scheduled (owner, 23-Dec-2026): one time for the morning, one for the afternoon, and one for the evening when there are such exams.
+const SLOTS = [['Morning', 0], ['Afternoon', 12 * 60], ['Evening', 17 * 60]];
+const minsOf = at => Number(at.slice(0, 2)) * 60 + Number(at.slice(3)), slotOf = mins => SLOTS.findLast(s => mins >= s[1])[0];
+const hm = t => new Date(t + 198e5).toISOString().slice(11, 16); // 'HH:MM' in India
+// slots = what is shown; a slot with tests to schedule has a time, '' when its tests have different times (then each keeps its own)
+function timeForm(jobs, todo, title, grace) {
+  const tests = todo.map(({ p }) => ({ slot: slotOf(minsOf(hm(p.start))), classId: p.classId, testId: p.testId, start: p.raw[7], date: p.date, at: hm(p.start), title: p.title, name: testName(p) }));
+  const slots = SLOTS.map(([name]) => {
+    const all = jobs.filter(j => slotOf(minsOf(hm(j.p.start))) === name), mine = tests.filter(t => t.slot === name), times = [...new Set(mine.map(t => t.at))], ready = all.filter(j => /^(Already scheduled|Check the Test Log)/.test(j.d.act)).length;
+    return { name, all: all.length, todo: mine.length, ready, other: all.length - mine.length - ready, time: times.length === 1 ? times[0] : '' };
+  }).filter(s => s.all);
+  return { title, grace, slots, tests, busy: jobs.filter(j => j.d.act === 'Already scheduled').map(({ p }) => ({ classId: p.classId, date: p.date, at: hm(p.start), title: p.title })) };
+}
+const exams = n => n + (n === 1 ? ' exam' : ' exams');
+const slotText = s => `${s.name}: ${exams(s.all)}` + [[s.todo, 'to schedule'], [s.ready, 'already scheduled'], [s.other, 'cannot be scheduled yet']].filter(x => x[0]).map((x, i) => (i ? ', ' : ' (') + x.join(' ')).join('') + ')';
+const timeText = s => s.time ? clock(s.time) : 'as in the sheet';
+const askable = form => form.slots.filter(s => s.todo);
+const picked = form => form.tests.map(t => ({ ...t, time: form.slots.find(s => s.name === t.slot).time || t.at }));
+// What is wrong with the chosen times, or ''
+function timeError(form, now = Date.now()) {
+  const taken = new Map(form.busy.map(b => [[b.classId, b.date, b.at].join(), b.title]));
+  for (const t of picked(form)) {
+    const key = [t.classId, t.date, t.time].join(), day = t.date.split('-').reverse().slice(0, 2).join('/');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t.time)) return 'Please choose a time.';
+    if (Date.parse(`${t.date}T${t.time}:00+05:30`) <= now) return `${t.title} on ${day}: ${clock(t.time)} has already passed.`;
+    if (taken.has(key)) return `${taken.get(key)} and ${t.title} on ${day} are for the same class. Both cannot start at ${clock(t.time)}.`;
+    taken.set(key, t.title);
+  }
+  return '';
+}
+// "9:30 AM, 2 PM", "morning 9.30 afternoon 2", "grace 30" -> the form with these values, or null when it cannot be read
+function readTimes(text, form) {
+  let s = ' ' + String(text).toLowerCase().replace(/([ap])\.?\s?m\b\.?/g, '$1m') + ' ', grace = form.grace, found = false;
+  s = s.replace(/^\s*(30|180)\s*$|\bgrace\D{0,15}(30|180)\b(?:\s*min\w*)?|\b(30|180)\s*min\w*/, (m, a, b, c) => { grace = Number(a || b || c); found = true; return ' '; });
+  const slots = form.slots.map(x => ({ ...x })), open = slots.filter(x => x.todo), given = new Set();
+  s = s.replace(/(?:\b(morning|afternoon|evening)\b[^\d]{0,12})?(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?(?![\d:]|\.\d)/g, (m, word, h, min = '00', half) => {
+    h = Number(h);
+    if (half ? h < 1 || h > 12 : h > 23) return m;
+    if (half) h = h % 12 + (half === 'pm' ? 12 : 0);
+    else if (h < 12 && (word === 'evening' || word !== 'morning' && h < 7)) h += 12;
+    const at = String(h).padStart(2, '0') + ':' + min, to = open.find(x => x.name.toLowerCase() === (word || slotOf(minsOf(at)).toLowerCase())) || (!word && open.length === 1 && open[0]);
+    if (min > 59 || !to || given.has(to)) return m;
+    to.time = at; found = true; given.add(to);
+    return ' ';
+  });
+  return found && !/\d/.test(s) ? { ...form, slots, grace } : null;
+}
+
 // The next automatic run after today, in milliseconds, or null
 function nextRun(a, now = Date.now()) {
   for (let i = 1; a && a.on && i <= 7; i++) {
@@ -213,4 +261,4 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, readChoice, NOBODY };

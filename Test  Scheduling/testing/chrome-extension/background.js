@@ -45,6 +45,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   saved().then(book => sheet({ do: 'csv', book, tests: msg.rows })).then(reply);
   return true;
 });
+// Keeps the start times the owner chose (Test Log) and fills the Upload Plan again with them.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!Array.isArray(msg?.times)) return;
+  saved().then(book => sheet({ do: 'times', book, tests: msg.times })).then(reply);
+  return true;
+});
 // Fills the Upload Plan again from the test sheet, so that a run at any time works with today's sheet. The owner's own sheet is also filled at 10:00 and 17:00, so there a failed refresh is no reason to stop.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg !== 'fresh') return;
@@ -76,7 +82,7 @@ async function say(text) {
 
 // Telegram, for the panel on the V-Tools page. The panel never gets the token.
 const TG = {
-  ask: m => tgAsk(m.text), wait: tgWait, end: tgEnd, say: m => say(m.text),
+  ask: m => tgAsk(m.text), form: m => tgForm(m.form), wait: tgWait, end: tgEnd, say: m => say(m.text),
   state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
   settings: async (m, from) => { await openPage('#telegram', from); return {}; }
 };

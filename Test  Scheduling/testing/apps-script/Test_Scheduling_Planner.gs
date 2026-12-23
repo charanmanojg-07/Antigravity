@@ -80,7 +80,7 @@ function testingBuildPlan() {
   try {
     var ss = open_(T.SHEET_ID, 'work sheet'), sh = planTab_(ss);
     var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
-    var rows = buildRows_(readBook_(ss), today, addDays_(today, T.DAYS));
+    var rows = buildRows_(readBook_(ss), today, addDays_(today, T.DAYS), chosen_(ss));
     var log = logStatus_(ss);
     var out = rows.map(function (r) {
       var done = log[r.classId + '|' + r.name.toLowerCase() + '|' + r.key];
@@ -127,18 +127,18 @@ function cleanUp_(ss, today) {
 
 /** Rebuilds every row of the real VLC_Classroom_* tabs from the planner and compares them cell by cell. Changes nothing. */
 function testingCheckRules() {
-  var ss = open_(T.SHEET_ID, 'work sheet'), from = readBook_(ss), same = 0, bad = [];
+  var ss = open_(T.SHEET_ID, 'work sheet'), from = readBook_(ss), times = chosen_(ss), same = 0, bad = [];
   ss.getSheets().forEach(function (sh) {
     var m = sh.getName().match(/^VLC_Classroom_(\d\d)-(\d\d)-(\d{4})_to_(\d\d)-(\d\d)-(\d{4})_/);
     if (!m || sh.getLastRow() < 3) return;
     var mine = {};
-    buildRows_(from, m[3] + '-' + m[2] + '-' + m[1], m[6] + '-' + m[5] + '-' + m[4]).forEach(function (r) { mine[r.classId + '|' + r.csv[10]] = r.csv; });
+    buildRows_(from, m[3] + '-' + m[2] + '-' + m[1], m[6] + '-' + m[5] + '-' + m[4], times).forEach(function (r) { mine[r.classId + '|' + r.csv[10]] = r.csv; });
     sh.getRange(3, 1, sh.getLastRow() - 2, 15).getDisplayValues().forEach(function (v) {
       if (!v[1]) return;
       var r = mine[v[1].trim() + '|' + v[10].trim()];
       if (!r) { bad.push(v[2] + ': not found in the planner'); return; }
       var diff = [];
-      for (var i = 1; i < 15; i++) if (squash_(v[i]) !== squash_(r[i])) diff.push(HEAD[i + 3]);
+      for (var i = 1; i < 15; i++) if (squash_(v[i]) !== squash_(r[i]) && !(i === 5 && /^(30|180)$/.test(v[i].trim()))) diff.push(HEAD[i + 3]); // the grace time can be chosen
       if (diff.length) bad.push(v[2] + ': ' + diff.join(', ')); else same++;
     });
   });
@@ -236,7 +236,8 @@ function setup_(b) {
 
 /* ---------------------------------------------------------------- the rules */
 
-function buildRows_(ss, from, to) {
+/** times = the start times the owner chose, from chosen_(). They win over the time in the test sheet and over rules A, B and D. */
+function buildRows_(ss, from, to, times) {
   var range = tab_(ss, T.DUMP).getDataRange(), v = range.getValues(), shown = range.getDisplayValues(), rows = [];
   var h = heading_(shown);
   C = h.c;
@@ -253,6 +254,8 @@ function buildRows_(ss, from, to) {
   rows.forEach(function (r) {
     var k = r.classId + '|' + r.key;
     if (r.mins === 540) { if (nine[k]) { r.mins = 840; r.notes.push('Rule A: moved to 14:00'); } else nine[k] = true; }
+    var pick = times && times[r.classId + '|' + name_(r.name) + '|' + r.key];
+    if (pick && pick.sheet === hm_(r.mins)) { r.mins = Number(pick.time.slice(0, 2)) * 60 + Number(pick.time.slice(3)); r.notes.push(pick.text); } // the sheet's time has changed since: the choice is over
     if (taken[k + '|' + r.mins]) r.fix.push('two tests of this class at the same time'); else taken[k + '|' + r.mins] = true;
     r.csv = csv_(r);
   });
@@ -304,6 +307,41 @@ function stamp_(key, days, mins) {
 function dayKey_(s) {
   var d = String(s).trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/), m = d ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(d[2]) : -1;
   return m < 0 || m % 3 ? '' : d[3] + '-' + ('0' + (m / 3 + 1)).slice(-2) + '-' + ('0' + d[1]).slice(-2);
+}
+
+/**
+ * The start time the owner chose in the extension or in Telegram (owner, 23-Dec-2026) is kept in the remarks of the Test Log, so that every computer and every
+ * runner sees it: "Time chosen by the owner: 10:00 (sheet 09:00)". It counts as long as the test sheet still gives the time in brackets.
+ */
+var CHOSEN = /Time chosen by the owner: (\d\d:\d\d) \(sheet (\d\d:\d\d)\)/;
+function name_(s) { return String(s).trim().toLowerCase(); }
+function hm_(mins) { return ('0' + Math.floor(mins / 60)).slice(-2) + ':' + ('0' + mins % 60).slice(-2); }
+function chosen_(ss) {
+  var map = {};
+  rowsOf_(tab_(ss, T.LOG), 2, 9).forEach(function (v) {
+    var day = dayKey_(v[1]), m = v[8].match(CHOSEN);
+    if (day && m) map[v[2] + '|' + name_(v[4]) + '|' + day] = { time: m[1], sheet: m[2], text: m[0] };
+  });
+  return map;
+}
+/** A new remark that keeps the chosen time of the old one. */
+function remark_(note, old) { var m = String(old || '').match(CHOSEN); return m && !CHOSEN.test(note) ? note + '; ' + m[0] : note; }
+/** tests = [{ classId, testId, start, time }], start as in the Upload Plan now, time = 'HH:MM'. The sheet's own time takes the choice away. Returns the tests that are not in the plan. */
+function testingTimes_(ss, tests) {
+  var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), sh = tab_(ss, T.LOG);
+  var jobs = tests.map(function (t) { return { t: t, p: plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0] }; });
+  var bad = jobs.filter(function (j) { return !j.p || !HEX.test(j.t.testId) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(j.t.time); });
+  if (bad.length) return bad.map(function (j) { return j.p ? j.p[5] : String(j.t.testId); });
+  jobs.forEach(function (j) {
+    var t = j.t, p = j.p, m = p[18].match(CHOSEN), sheet = m ? m[2] : t.start.slice(11, 16), had = logRow_(ss, t, p);
+    var text = t.time === sheet ? '' : 'Time chosen by the owner: ' + t.time + ' (sheet ' + sheet + ')';
+    if (had) {
+      var rest = had.v[8].replace(CHOSEN, '').replace(/[;\s]+$/, '');
+      sh.getRange(had.row, 9).setNumberFormat('@').setValue(text ? (rest ? rest + '; ' : '') + text : rest);
+    } else if (text) addLog_(sh, t, p, now, ['', 'No', text]);
+  });
+  SpreadsheetApp.flush();
+  return [];
 }
 
 /** Listing ID of every Test Log row marked Yes: class | test name | yyyy-MM-dd */
@@ -427,6 +465,11 @@ function doPost(e) {
     if (!body.tests.length) return json_({ tests: [] }); // the extension only asks if writing works
     var lock = LockService.getUserLock(), out;
     if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
+    if (body.do === 'times') {
+      try { out = testingTimes_(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
+      if (out.length) return json_({ error: 'The upload plan has changed: ' + out.join(', ') + '. Please start again.' });
+      return json_(testingBuildPlan() ? { ok: true } : { error: 'The sheet is busy. Please try again.' });
+    }
     try { out = (body.do === 'csv' ? testingCsv_ : testingRecord_)(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
     if (body.do === 'csv') return json_({ tests: out });
     testingBuildPlan();
@@ -571,7 +614,7 @@ function logId_(ss, t, p, stamp, now) {
   if (had && had.v[6] === t.id && had.v[7] === 'Yes' && had.v[5] === t.testId) return; // already right: leave the remark alone
   var note = 'Scheduled; found in V-Tools by the Test Scheduling Planner ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
     (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');
-  if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', note]]); return; }
+  if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', remark_(note, had.v[8])]]); return; }
   addLog_(sh, t, p, now, [t.id, 'Yes', note]);
 }
 /**
@@ -581,7 +624,7 @@ function logId_(ss, t, p, stamp, now) {
 function logWait_(ss, t, p, now) {
   var sh = tab_(ss, T.LOG), had = logRow_(ss, t, p), note = 'Not scheduled yet; CSV made by the Test Scheduling Planner ' + Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm');
   if (!had) addLog_(sh, t, p, now, ['', 'No', note]);
-  else if (had.v[7] === 'Yes' && !t.id && HEX.test(had.v[6])) sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, '', 'No', 'The old one (' + had.v[6] + ') was cancelled, this will be scheduled as new. ' + note]]);
+  else if (had.v[7] === 'Yes' && !t.id && HEX.test(had.v[6])) sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, '', 'No', remark_('The old one (' + had.v[6] + ') was cancelled, this will be scheduled as new. ' + note, had.v[8])]]);
   else if (had.v[7] !== 'Yes' && had.v[5] !== t.testId) sh.getRange(had.row, 6).setNumberFormat('@').setValue(t.testId); // the test link came later
 }
 function addLog_(sh, t, p, now, end) {
