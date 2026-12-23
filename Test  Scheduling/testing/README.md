@@ -6,7 +6,7 @@ Started 22-Dec-2026 as a trial called TESTING; made official under this name the
 |---|---|---|
 | `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 10 days, writes them to the tab `Upload Plan` of the same sheet | No |
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Check test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
-| `tests/run.js` | 71 checks with tests scheduled in December 2026: `node tests/run.js` | - |
+| `tests/run.js` | 75 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
 The Apps Script project is called **Test Scheduling Planner**. It is separate from `Adilabad Test Automation` and from the sheet's `VLC CSV Generator`.
 
@@ -54,6 +54,14 @@ The same for **Check test scheduling**, **Test schedule** and **Automation**, al
 - Test schedule also does this for tests that are live in V-Tools but missing from the Test Log.
 - The extension cannot write to the sheet itself. It asks the Test Scheduling Planner Apps Script, published as a web app: **Execute as: Me**, **Who has access: Only myself**. Never choose wider access. The script accepts only tests of its own upload plan and wants a one-time key for each request. Its address is in `chrome-extension/writer.js` (`self.WRITER_URL = '...'`), which stays on the owner's laptop and is not in this repository. Without that file the panel says that the IDs are not in the sheet yet. After a change to the script: Deploy > Manage deployments > pencil > New version, so the address stays the same.
 - **Test sample** also asks the script whether writing works, without writing anything.
+
+## Joining Grace Time (1.8.0, owner, 23-Dec-2026)
+- **Test schedule** and **Automation** have the choice **Joining Grace Time (mins)**: 30 or 180. 180 is selected at first; each of the two remembers its own last choice.
+- Every test that the run schedules or corrects gets the chosen number, whatever its name (without a choice the Upload Plan's rule stays: UT, QT, HY, PF 30, others 180). The result time does not change.
+- A test that is already scheduled right keeps its 30 or 180, also when the other one is chosen (owner: leave them). Any other number, such as 10, counts as wrong and is corrected.
+- The number goes into the CSV tab of the work sheet and into the uploaded file. For new tests the review page must show it, otherwise nothing is confirmed. After Confirm the listing must have exactly this number, otherwise the panel says that not every test is right.
+- The report, the approval message and the Telegram report name it. **Check test scheduling** has no choice: it accepts 30 and 180, and its CSV tab shows the number V-Tools has, or the rule by test name for a test that is not scheduled yet.
+- Script side: the extension sends `grace` with every CSV row; `csvRow_` takes only 30 or 180.
 
 ## The pop-up (1.7.0, owner, 23-Dec-2026)
 - One thing at a time, always in the same place: the menu, a box, or the mini pop-up.
@@ -112,6 +120,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The owner says yes.
 
 ## Results so far
+- 23-Dec-2026, version 1.8.0 on the V-Tools page with upload and Confirm imitated: with 30 chosen, two tests of 28 December went into the file with 30 and the one of 24 December stayed at 180; choosing 180 afterwards uploaded nothing; a review page with the wrong number stopped it with 0 confirms; a wrong number after Confirm was reported; Automation saved and used 30. The published script changed one real CSV row to 30 and back to 180, all else the same. Not tried yet: a real upload, and how V-Tools words a grace change of an existing listing on the review page (the owner reads those lines before approving).
 - 23-Dec-2026, version 1.7.0 on the V-Tools page with upload and Confirm locked, today's real plan (11 tests to 28 December): 4 already scheduled, 5 to schedule, 2 without a test link. Dhristi RT-11 was a real case of a Listing ID without a Test ID and with the wrong time. Tried with imitated answers: a cancelled listing, approval No (0 confirms) and Yes (1 confirm), a sheet that does not answer, the three Telegram reports, and the logo, mini, Minimize and Maximize. The published script really made the tab for 28 December (5 tests) and 5 `No` rows in the `Test Log`; a second run added nothing. Not tried yet: the owner's own Chrome, the real bot, a real upload.
 - 22-Dec-2026, 21:18, version 1.2.0: with the planner as test sheet and no work sheet, a new sheet was made with all tabs; 3 imitated Listing IDs went into a new CSV tab and the Test Log (sheet deleted afterwards). On the owner's own sheet the result stayed the same: 8 rows identical. The set-up page was tried with imitated answers. Not tried yet: the page in the owner's own Chrome, a second person, a sheet with several centres in Google (only in the automatic tests).
 - 22-Dec-2026, 21:03, writing: the published script accepted the 4 live tests of 24 December and left the sheet as it was, refused a test that is not in the plan, and refused a used key. On a temporary copy of the planner sheet it made the new tab for 28 December with the right layout, notes and values, and 4 new Test Log rows (copy deleted afterwards). Not tried yet: the call from the owner's own Chrome (Test sample shows it) and a real upload.

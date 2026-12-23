@@ -33,7 +33,7 @@ Make your own bot with BotFather, paste its token on the same page and send the 
 
 ## Every day
 Open the V-Tools bulk test scheduling page, sign in, and press the round logo at the bottom right. Choose an option, then press **Start**. **Back** returns to the menu.
-Press **Test sample** first: it shows every step and changes nothing in V-Tools. **Test schedule** does the real work and always asks you before anything is confirmed.
+Press **Test sample** first: it shows every step and changes nothing in V-Tools. **Test schedule** does the real work and always asks you before anything is confirmed. There, and in **Automation**, you also choose the **Joining Grace Time**: 30 or 180 minutes. Tests that are already scheduled keep theirs. **Check test scheduling** only checks and never uploads.
 
 ## Headings the test sheet must have
 Center Name, Classroom Name, Classroom ID, Curriculum, Test Name, Test Date, Time, Test Link.
