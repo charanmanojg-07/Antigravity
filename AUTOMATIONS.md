@@ -22,7 +22,7 @@ Last checked: 23-Dec-2026. Start here, then open the SOP of the automation you n
 
 | Time (Mon-Sat, IST) | Runner | What it does |
 |---|---|---|
-| 10:00 and 18:00 | Apps Script | Checks Listing IDs and sends the 7-day list of upcoming tests to Telegram and Google Chat |
+| About 8:00 (also Sunday) and 13:00 | Exam Timetable Apps Script in the planner sheet | Posts the morning exam brief, and an afternoon alert only when an exam starts at 12:00 or later, to Google Chat |
 | Chosen by the owner | Chrome extension | Checks, asks start times and approval, then uploads to V-Tools. V-Tools must be open in Chrome |
 
 - **Only the extension schedules tests (owner, 23-Dec-2026).** The Antigravity, Claude cloud, Claude desktop and Windows schedulers were removed. `Automation Control` B3 must stay `Cloud only (no upload)`, or the extension does not upload; do not use `/uploader` in Telegram.

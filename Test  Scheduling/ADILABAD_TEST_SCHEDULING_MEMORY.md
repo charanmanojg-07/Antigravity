@@ -165,13 +165,14 @@
   - `🔐 Google Authentication` — `Continue with Google` auth / timeout alerts (and future Google approvals).
   - `🕒 Study Hour Attendance` — attendance chat with the bot (owned by the study-hour-attendance workflow).
 - **Config (local only, NEVER in git):** `C:\Users\Charanmanoj_VMDRE341\.gemini\config\telegram\telegram.json` (`bot_token`, `chat_id`, topic `thread_id`s, `retention_days` = 30). Sent-message list for cleanup: `sent_messages.csv` in the same folder.
-- The laptop scripts for this were removed on 23-Dec-2026. The 7-day list now comes only from the Apps Script (5c).
+- The laptop scripts for this were removed on 23-Dec-2026, and the 7-day list stopped on 24-Dec-2026 (5c).
 - **30-day retention:** the group's own **Auto-delete messages = 1 month** (Telegram setting).
 - **`Continue with Google` cannot be approved from Telegram:** Google blocks automated sign-in and V-Tools needs a real browser login; the alert only speeds up the human click. Real fix = ask Vedantu for an API key / service account for bulk scheduling.
 
 ---
 
 ## 5c. Cloud Automation (added 20-Dec-2026 - runs with the laptop OFF)
+- **STOPPED on 24-Dec-2026 (owner): `Adilabad Test Automation` is in the trash of the work account and its two triggers are deleted.** The 7-day list no longer goes to Google Chat or Telegram, and its Listing ID check no longer runs. Do not set it up again. The lines below on this script are history.
 - **Apps Script project `Adilabad Test Automation`** (standalone, owner gadarla.charanmanoj@vedantu.com, script id `1W4-rMstd5NSOxfIaf4jyqI3FrXqg3-qYNbT4zB5iyA1VRGRNtiNDOSuJ`; code in the Antigravity repo `Test  Scheduling/apps-script/`). Time triggers `runMorning` 10:00 and `runEvening` 18:00 IST; on Sunday both exit without doing anything (code check), so they effectively run Monday-Saturday.
   - Every run: Listing ID check (Test Log vs `VLC_Classroom_*` tabs ending today or later; fills one-sided gaps, reports the rest) -> 7-day upcoming-tests digest from `Test DUMP 2026` (Rules A/B/D, statuses from `Test Log`, "due within 2 days" bell) -> posts it to Telegram topic 4 **and** the `Adilabad Test Reminders` Google Chat space (user decision 20-Dec-2026: the digest goes to both) -> Telegram 30-day cleanup.
   - Failures: a Google access/permission problem goes to the **authentication** Chat space + Telegram topic 6 (fix: open the project, run `previewDigest`, approve access again); any other failure goes to Test Reminders + topic 4.
