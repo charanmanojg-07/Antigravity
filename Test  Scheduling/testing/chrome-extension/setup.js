@@ -5,6 +5,7 @@
   const idOf = link => (String(link).trim().match(/\/spreadsheets\/(?:u\/\d+\/)?d\/([\w-]{20,})/) || [])[1] || '';
   const linkOf = id => 'https://docs.google.com/spreadsheets/d/' + id + '/edit';
   const ask = async msg => { const got = await chrome.runtime.sendMessage(msg); if (!got || got.error) { $('allow').hidden = !got?.allow; throw new Error(got?.error || 'The extension did not answer. Reload this page.'); } $('allow').hidden = true; return got; };
+  let waiting = null; // a classroom list uploaded before Save: the work sheet may not exist yet
   let found = null; // { read, title, tabs } of the connected test sheet
   const busy = f => async e => {
     e?.preventDefault();
@@ -88,12 +89,14 @@
     const book = { read: found.read, tab: tab().tab, centre, pick, work }, got = await ask({ do: 'setup', book });
     await chrome.storage.local.set({ book: { ...book, work: got.work, control: got.control, readTitle: found.title, workTitle: got.title } });
     await show();
+    if (waiting) await addList(waiting);
     tell('Saved. Chosen: ' + centre + '. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
   }
   async function show() {
     const { book } = await chrome.storage.local.get('book');
     $('now').hidden = !book;
     form.hidden = !!book;
+    placeList(!book);
     $('list-said').textContent = '';
     if (!book) return;
     $('now-centre').textContent = book.pick?.centres ? list(book.pick.centres) : book.centre;
@@ -113,6 +116,20 @@
   // The classroom list, below the saved sheets: a sample, and an upload that goes into the work sheet at once.
   const SAMPLE = [['Classroom Name', 'Classroom ID'], ['Sankalp-JEE-WD-YourCentre-(26-27)-A', '68adxxxxxxxxxxxxxxxxxxxx'], ['Sankalp-JEE-WD-YourCentre-(26-27)-B', '69b1xxxxxxxxxxxxxxxxxxxx']];
   SAMPLE.forEach((r, i) => { const tr = $('sample-table').insertRow(); r.forEach(x => { const c = document.createElement(i ? 'td' : 'th'); c.textContent = x; tr.append(c); }); });
+  // Its place: the step after the centres while they are chosen (owner, 30-Dec-2026), below the saved sheets afterwards.
+  function placeList(choosing) {
+    if (choosing) $('sum').after($('list')); else $('now').append($('list'));
+    $('list-step').hidden = $('list-skip').hidden = !choosing;
+  }
+  const note = (text, cls = '') => { $('list-said').textContent = text; $('list-said').className = cls; };
+  async function addList(rows) {
+    waiting = null;
+    try {
+      note('Adding ' + rows.length + (rows.length === 1 ? ' classroom' : ' classrooms') + ' to your work sheet...');
+      const { book } = await chrome.storage.local.get('book'), got = await ask({ do: 'classes', book, list: rows }), old = rows.length - got.fresh;
+      note('Added to your work sheet, in the tab Batch List: ' + got.fresh + ' new' + (old ? ', ' + old + ' already there' : '') + '. The list now has ' + got.total + (got.total === 1 ? ' classroom.' : ' classrooms.') + (got.built ? ' The Upload Plan is updated too.' : ' The Upload Plan is updated at the next run.'), 'ok');
+    } catch (err) { note('The classroom list was not added: ' + err.message + ' Please press Upload CSV again.', 'stop'); }
+  }
   $('sample').onclick = () => { const open = $('sample-box').hidden; $('sample-box').hidden = !open; $('sample').setAttribute('aria-expanded', open); };
   $('sample-file').onclick = () => {
     const a = document.createElement('a'), url = URL.createObjectURL(new Blob([SAMPLE.map(r => r.join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }));
@@ -121,21 +138,20 @@
   };
   $('upload').onclick = () => $('file').click();
   $('file').onchange = async e => {
-    const f = e.target.files[0], note = (text, cls = '') => { $('list-said').textContent = text; $('list-said').className = cls; };
+    const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
+    waiting = null; // the new file takes the place of the one before
     $('upload').disabled = $('change').disabled = true;
     try {
       const { rows, bad } = batchList(await f.text());
       if (bad.length) throw new Error(bad.slice(0, 3).join('. ') + (bad.length > 3 ? ' and ' + (bad.length - 3) + ' more rows' : '') + '. Nothing was added.');
       if (!rows.length) throw new Error('This file has no classrooms. Nothing was added.');
-      note('Adding ' + rows.length + (rows.length === 1 ? ' classroom' : ' classrooms') + ' to your work sheet...');
-      const { book } = await chrome.storage.local.get('book'), got = await ask({ do: 'classes', book, list: rows }), old = rows.length - got.fresh;
-      note('Added to your work sheet, in the tab Batch List: ' + got.fresh + ' new' + (old ? ', ' + old + ' already there' : '') + '. The list now has ' + got.total + (got.total === 1 ? ' classroom.' : ' classrooms.') + (got.built ? ' The Upload Plan is updated too.' : ' The Upload Plan is updated at the next run.'), 'ok');
+      if (!form.hidden) { waiting = rows; note(f.name + ' is checked: ' + rows.length + (rows.length === 1 ? ' classroom.' : ' classrooms.') + ' It goes into your work sheet when you press Save.', 'ok'); } else await addList(rows);
     } catch (err) { note(err.message, 'stop'); }
     $('upload').disabled = $('change').disabled = false;
   };
   $('allow').onclick = async () => { await chrome.runtime.sendMessage('allow'); tell('Allow it in the new tab, then come back and press Connect again.'); };
-  $('change').onclick = async () => { const { book } = await chrome.storage.local.get('book'); $('now').hidden = true; form.hidden = false; await busy(() => connect(book))(); };
+  $('change').onclick = async () => { const { book } = await chrome.storage.local.get('book'); $('now').hidden = true; form.hidden = false; placeList(true); note(''); await busy(() => connect(book))(); };
   show();
 })();

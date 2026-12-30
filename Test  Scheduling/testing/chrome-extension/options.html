@@ -20,15 +20,6 @@
 <div id="now" hidden>
   <dl><dt>Your centres</dt><dd id="now-centre"></dd><dt>Test sheet</dt><dd><a id="now-read" target="_blank"></a></dd><dt>Work sheet</dt><dd><a id="now-work" target="_blank"></a></dd></dl>
   <button id="change" class="plain">Change</button>
-  <h2>Classroom list for APTS exams</h2>
-  <p>APTS exams are common to many centres, so the test sheet has no classroom ID for them. Upload your classrooms once, and the planner finds the right ones.</p>
-  <p><button type="button" id="sample" class="plain" aria-expanded="false" aria-controls="sample-box">Sample CSV</button> <button type="button" id="upload">Upload CSV</button><input id="file" type="file" accept=".csv,text/csv" aria-label="Classroom list as a CSV file" hidden></p>
-  <div id="sample-box" hidden>
-    <p>Your file needs these two columns, one row for each classroom. A classroom ID has 24 letters and numbers.</p>
-    <table id="sample-table"></table>
-    <p><button type="button" id="sample-file" class="plain">Download this sample</button></p>
-  </div>
-  <p id="list-said" role="status"></p>
 </div>
 <form id="sheets" novalidate>
   <h2><label for="read">1. Test sheet</label></h2>
@@ -51,7 +42,18 @@
   </fieldset>
   <div id="step-work" hidden>
     <p id="sum" class="ok" role="status"></p>
-    <h2><label for="work">4. Work sheet</label></h2>
+    <div id="list">
+  <h2><span id="list-step">4. </span>Classroom list for APTS exams</h2>
+  <p>APTS exams are common to many centres, so the test sheet has no classroom ID for them. Upload your classrooms once, and the planner finds the right ones. <span id="list-skip">Without APTS exams you can skip this step.</span></p>
+  <p><button type="button" id="sample" class="plain" aria-expanded="false" aria-controls="sample-box">Sample CSV</button> <button type="button" id="upload">Upload CSV</button><input id="file" type="file" accept=".csv,text/csv" aria-label="Classroom list as a CSV file" hidden></p>
+  <div id="sample-box" hidden>
+    <p>Your file needs these two columns, one row for each classroom. A classroom ID has 24 letters and numbers.</p>
+    <table id="sample-table"></table>
+    <p><button type="button" id="sample-file" class="plain">Download this sample</button></p>
+  </div>
+  <p id="list-said" role="status"></p>
+    </div>
+    <h2><label for="work">5. Work sheet</label></h2>
     <p>The planner writes the CSV, Test Log, Upload Plan and Sample Tests here. Leave it empty and it makes a new sheet for you. A separate work sheet for other centres keeps their tests apart from yours.</p>
     <input id="work" type="url" autocomplete="off" spellcheck="false" placeholder="https://docs.google.com/spreadsheets/d/...">
     <button>Save</button>
