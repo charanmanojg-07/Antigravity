@@ -168,7 +168,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - Version 0.3.0 (upload) was rehearsed on the V-Tools page with a stand-in test and all upload requests blocked, so nothing reached V-Tools. Version 0.3.1 took the testing out of `Automation Control`. Tried: another uploader chosen, an unexpected line on the review page, the choice changed before confirming, V-Tools changed before confirming, and a normal run. It stopped each time it should and pressed Confirm once. V-Tools' answers to the upload were imitated from its real wording of 22-Dec-2026.
 - Version 0.2.0 (check, CSV, cross-check) ran on the live V-Tools page with real and stand-in rows. Its CSV is byte for byte the same as the file V-Tools accepted on 22-Dec-2026.
 
-## Result date and time of each exam (1.11.0, owner, 30-Dec-2026, NOT live yet)
+## Result date and time of each exam (1.11.0, owner, live since 30-Dec-2026)
 
 - In the list of exams (Test schedule and Automation) every exam has its own result date and time beside its start time. In Telegram: Exams, then the button with the calendar; or typed, "same day 6 PM", "2 days 10 PM", "05/01 8:30 PM".
 - Not changed = the usual rule: from 5 PM and on Sundays 7 hours after the start, a UT 5 days later at 8 PM, all others 3 days later at 8 PM.
@@ -176,3 +176,4 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - The choice is kept in the remarks of the Test Log, "Result chosen by the owner: 04/01/2027 18:00", like a chosen start time, so a later check does not change it back. When the exam moves to another date the choice is over.
 - Exams that are already scheduled are not touched, and the test sheet gets no new column. The script and the extension must go live together: with the old script the extension stops before any upload.
 - Later dates (owner, 30-Dec-2026): Test schedule and Check test scheduling take any dates up to 90 days ahead (before 10). The daily runs still fill the Upload Plan for 10 days; when a later date is chosen, the extension asks the script to fill it that far for this run (`far`). If the plan does not reach the chosen date, the run stops and says so.
+- 30-Dec-2026: both scripts deployed and pushed on the owner's yes. Tried on a practice page with made-up exams only; not yet tried on the real V-Tools page or in Telegram.
