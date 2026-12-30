@@ -1,6 +1,8 @@
 // node tests/run.js - checks the planner rules and the extension's decisions with tests already scheduled in December 2026.
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
-const { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+// The tests live on 22 December 2026, 18:20 in India, so that they give the same result on every day.
+globalThis.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.parse('2026-12-22T18:20:00+05:30')); } static now() { return super.parse('2026-12-22T18:20:00+05:30'); } };
+const { timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, groups, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -9,8 +11,9 @@ const row = (cls, curr, name, date, time, link, o = {}) => {
   const r = Array(28).fill(''); r[2] = 'Class'; r[3] = cls; r[4] = curr; r[7] = name; r[12] = time; r[27] = link;
   r[10] = vm.runInContext(`new Date('${date}T00:00:00+05:30')`, ctx); r[13] = o.day || 'Mon'; r[16] = 'P'; r[17] = 'C'; r[18] = 'M'; r[19] = 'B'; r[20] = o.zoo === undefined ? 'Z' : o.zoo; return r; };
 const HEADS = 'Zone,Center Name,Classroom Name,Classroom ID,Curriculum,Grade Curriculum,Batch Type,Test Name,Test Pattern,Test Type,Test Date,Month,Time,Day,Test Category,Max Marks,Physics,Chemistry,Math,Botany/Biology,Zoology,English,SST,Subject,Standard Test Name,Test Mode,Set,Test Link'.split(',');
+const gridOf = (v, more) => ({ getLastRow: () => v.length, getLastColumn: () => v[0].length, getRange: (r, c, h, w) => { assert.ok(r > 0 && h > 0 && w > 0 && r - 1 + h <= v.length); const x = () => v.slice(r - 1, r - 1 + h).map(q => q.slice(c - 1, c - 1 + w)); return { getValues: x, getDisplayValues: x }; }, ...more });
 const build = rows => { const v = [HEADS].concat(rows);
-  ctx.ss = { getSheetByName: () => ({ getDataRange: () => ({ getValues: () => v, getDisplayValues: () => v }) }) };
+  ctx.ss = { getSheetByName: () => gridOf(v) };
   return vm.runInContext("buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); };
 const L = 'https://www.vedantu.com/test/';
 let n = 0; const t = (name, f) => { f(); n++; console.log('ok   ' + name); };
@@ -22,6 +25,21 @@ t('two 09:00 tests: second moves to 14:00 (24-Dec)', () => { const r = build([ro
 t('18:00 test moves to 19:00, result next day 02:00 (21-Dec)', () => is(build([row(D, 'JEE', 'RT-10(A)', '2026-12-21', '6:00 PM - 9:00 PM', L + '6b2389ff18ffae227a0b1d9b')])[0], '21/12/2026 19:00:00', '180', '22/12/2026 02:00:00'));
 t('Eklavya NEET afternoon moves to 09:00 (21-Dec)', () => { const r = build([row(N, 'NEET', 'Eklavya-NEET-2027-Revision Test-06', '2026-12-21', '2:00 PM - 5:00 PM', L + '6b2619cf908e3972b69ea0f3')])[0];
   is(r, '21/12/2026 09:00:00', '180', '24/12/2026 20:00:00'); assert.equal(r.csv[7], 'Chemistry,Physics,Biology'); assert.equal(r.csv[9], 'C; \nP; \nB,Z'); });
+const listed = (rows, tabs) => { const v = [HEADS].concat(rows), g = (name, x) => gridOf(x, { getName: () => name }), all = Object.entries(tabs).map(([k, x]) => g(k, x)), was = ctx.SpreadsheetApp;
+  ctx.ss = { getSheetByName: x => x === 'Test DUMP 2026' ? gridOf(v) : all.find(s => s.getName() === x) || null, getSheets: () => all }; ctx.SpreadsheetApp = { openById: () => ctx.ss };
+  try { return vm.runInContext("LIST = null; buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); } finally { ctx.SpreadsheetApp = was; vm.runInContext('LIST = null', ctx); } };
+const id24 = x => String(x).padStart(24, '0'), LH = ['Center', 'New Year Batches', 'Subject', 'Batch ID', 'Classroom ID'], LISTTAB = "Batch  wise Batch id's and Classroom Id";
+const LIST4 = [LH, ['X', 'Sankalp-JEE-X-A', 'Physics', id24(11), A], ['X', 'Sankalp-JEE-X-A', 'Mathematics ', id24(12), A], ['X', 'Sankalp-JEE-X-B', 'Mathematics', id24(13), D], ['X', 'Sankalp-NEET-X-A', 'Biology', id24(14), N], ['X', 'Sankalp-NEET-X-A', 'sanskrit', id24(15), N]];
+const exam = (cls, id, curr, name, topics = {}, day = '2026-12-28') => { const r = row(id, curr, name, day, '9:00 AM', L + 'a'.repeat(24)); r[0] = 'TS'; r[2] = cls; for (let i = 16; i <= 22; i++) r[i] = topics[i] || ''; return r; };
+t('APTS exam of a group becomes one row for each class of the batch list that fits; nothing fits = it needs fixing', () => {
+  const got = listed([exam('Manthan&Sankal JEE Batches', '', 'JEE', 'Eklavya-JEE-1', { 16: 'P' })], { [LISTTAB]: LIST4 }); assert.deepEqual(got.map(r => [r.cls, r.classId]), [['Sankalp-JEE-X-A', A], ['Sankalp-JEE-X-B', D]]); assert.equal(got[0].fix.length, 0);
+  assert.match(listed([exam('Dhristi JEE Batches', '', 'JEE', 'RT-1')], { [LISTTAB]: LIST4 })[0].fix.join(), /no class of the batch list fits/); assert.match(listed([exam('Manthan&Sankal JEE Batches', '', 'JEE', 'RT-1')], {})[0].fix.join(), /no valid Classroom ID/);
+  assert.deepEqual(listed([exam('Sankalp-JEE-X-A', '', 'JEE', 'RT-1')], { 'Batch List': LIST4 }).map(r => r.classId), [A]); });
+t('batch list of the set-up page: pasted from a sheet or from a CSV file, columns by their headings', () => {
+  const { batchList } = require('../chrome-extension/decide.js');
+  assert.deepEqual(batchList('Center\tNew Year Batches\tSubject\tBatch ID\tClassroom ID\r\nX\tK-A\tPhysics \t' + id24(1) + '\t' + id24(2) + '\r\n'), { rows: [['K-A', id24(1), id24(2)]], bad: [] });
+  assert.deepEqual(batchList('"K, A",' + id24(1) + ',' + id24(2) + '\n').rows, [['K, A', id24(1), id24(2)]]); assert.deepEqual(batchList(' \n'), { rows: [], bad: [] });
+  assert.deepEqual(batchList('Classroom Name,Batch ID,Classroom ID\nK,12,' + id24(2) + '\nK2,,5\n,,' + id24(3)).bad, ['Row 2 (K): the batch ID is not correct', 'Row 3 (K2): no correct classroom ID', 'Row 4: no classroom name']); });
 t('UT: 30 minutes and +5 days, over the month end', () => is(build([row(A, 'JEE', 'UT-05', '2026-12-28', '9:00 AM - 10:00 AM', L + '6b2619cf908e3972b69ea0f3')])[0], '28/12/2026 09:00:00', '30', '02/01/2027 20:00:00'));
 t('missing link, unreadable time and Sunday all need fixing', () => { const r = build([row(A, 'JEE', 'RT-1', '2026-12-28', 'morning', 'soon'), row(A, 'JEE', 'RT-2', '2026-12-27', '9:00 AM', L + '6b2619cf908e3972b69ea0f3')]);
   assert.equal(r[0].fix.length, 2); assert.equal(r[0].csv[10], ''); assert.match(r[1].fix.join(), /Sunday/); });
@@ -43,8 +61,7 @@ t('the centre column is found by its heading, in another column and another row,
   const mixed = [2, 27, 10, 1, 12, 3, 4, 7, 13, 16, 17, 18, 19, 20], mix = r => mixed.map(i => r[i]);
   const one = (centre, name) => { const r = row(A, 'JEE', name, '2026-12-28', '9:00 AM', 'soon'); r[1] = centre; return mix(r); };
   const v = [['Test planner 2027'], [], mix(HEADS).map(h => h === 'Center Name' ? 'CENTRE NAME ' : h), one('Adilabad', 'RT-1'), one(' adilabad ', 'RT-2'), one('Warangal', 'RT-3')].map(r => mixed.map((_, i) => r[i] ?? ''));
-  const sh = { getName: () => 'Tests 2027', isSheetHidden: () => false, getLastRow: () => v.length, getLastColumn: () => 14, getDataRange: () => ({ getValues: () => v, getDisplayValues: () => v }),
-    getRange: (r, c, h, w) => { const x = () => v.slice(r - 1, r - 1 + h).map(q => q.slice(c - 1, c - 1 + w)); return { getValues: x, getDisplayValues: x }; } };
+  const sh = gridOf(v, { getName: () => 'Tests 2027', isSheetHidden: () => false });
   ctx.SpreadsheetApp = { openById: () => ({ getName: () => 'My tests', getSheets: () => [sh] }) };
   const got = JSON.parse(JSON.stringify(vm.runInContext("connect_({ read: 'x' })", ctx)));
   assert.deepEqual([got.tabs[0].tab, got.tabs[0].column, got.tabs[0].row, got.tabs[0].centres], ['Tests 2027', 'D', 3, [{ name: 'Adilabad', tests: 2 }, { name: 'Warangal', tests: 1 }]]);
@@ -52,6 +69,30 @@ t('the centre column is found by its heading, in another column and another row,
   const names = centre => { ctx.centre = centre; const r = vm.runInContext("T.CENTRE = centre; buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); vm.runInContext("T.CENTRE = ''", ctx); return r; };
   assert.equal(names('Adilabad').map(r => r.name).join(), 'RT-1,RT-2'); const w = names('Warangal'); assert.equal(w[0].name, 'RT-3'); assert.match(w[0].fix.join(), /AB|link in B6/); assert.equal(names('').length, 3);
   v[2][3] = 'Zone'; assert.throws(() => vm.runInContext("connect_({ read: 'x' })", ctx), /has no column Center Name/); });
+// Zones and centres (owner, 30-Dec-2026)
+const placed = (zone, centre, name, date = '2026-12-28') => { const r = row(A, 'JEE', name, date, '9:00 AM', 'soon'); r[0] = zone; r[1] = centre; return r; };
+const many = () => [HEADS, placed('TS', 'Adilabad', 'RT-1'), placed('TS', 'Warangal', 'RT-2'), placed('APTS', 'APTS', 'RT-3'), placed('AP', 'Nellore', 'RT-4'), placed(' ts ', 'ADILABAD ', 'RT-5'), placed('', 'Pune', 'RT-6')];
+t('zones and centres: all or some zones, and in them all or some centres', () => {
+  const v = many(), took = b => { ctx.b = b; ctx.ss = { getSheetByName: () => gridOf(v) }; try { return vm.runInContext("choose_(b); buildRows_(ss, '2026-12-01', '2027-01-31')", ctx).map(r => r.name.slice(3) + r.centre[0]).join(' '); } finally { vm.runInContext("choose_({})", ctx); } };
+  assert.equal(took({ pick: { zones: null, centres: null } }), '1A 2W 3A 4N 5A 6P'); assert.equal(took({ pick: { zones: ['TS'], centres: null } }), '1A 2W 5A'); assert.equal(took({ pick: { zones: ['TS', 'APTS'], centres: ['Adilabad', 'APTS'] } }), '1A 3A 5A');
+  assert.equal(took({ pick: { zones: null, centres: ['Nellore'] } }), '4N'); assert.equal(took({ pick: { zones: ['AP'], centres: ['Adilabad'] } }), ''); assert.equal(took({ centre: 'Adilabad' }), '1A 5A'); assert.equal(took({}), '1A 2W 3A 4N 5A 6P');
+  assert.equal(took({ pick: { zones: ['constructor'], centres: ['toString'] } }), ''); });
+t('connect: every centre comes with its zone and its number of tests', () => {
+  const sh = gridOf(many(), { getName: () => 'Testwise details', isSheetHidden: () => false }); ctx.SpreadsheetApp = { openById: () => ({ getName: () => 'Big', getSheets: () => [sh] }) };
+  assert.deepEqual(JSON.parse(JSON.stringify(vm.runInContext("connect_({ read: 'x' })", ctx))).tabs[0].centres, [{ name: 'APTS', tests: 1, zone: 'APTS' }, { name: 'Adilabad', tests: 2, zone: 'TS' }, { name: 'Nellore', tests: 1, zone: 'AP' }, { name: 'Pune', tests: 1, zone: '' }, { name: 'Warangal', tests: 1, zone: 'TS' }]); });
+t('Test Sample tab: every row is as wide as the headings and ends with the centre', () => {
+  const v = many().map((r, i) => { r = r.slice(); if (i) { r[10] = new Date('2026-12-10T00:00:00+05:30'); r[27] = 'https://x.vedantu.com/v/' + '5'.repeat(24); } return r; }), wrote = [], cell = (r, c, h, w) => { const x = new Proxy({}, { get: (t, k) => k === 'getValue' ? () => 'SAMPLE ONLY - made by Set up. For the button Test sample in V-Tools. Nothing in this tab is ever uploaded.' : k === 'setValues' ? y => { assert.ok(y.length === h && y.every(q => q.length === w), 'the size of the values'); wrote.push(y); return x; } : () => x }); return x; };
+  ctx.big = { getSheetByName: () => gridOf(v) }; ctx.ss = { getSheetByName: () => ({ getRange: cell, setRowHeightsForced: () => {} }) }; vm.runInContext('sampleTab_(ss, big)', ctx);
+  assert.equal(wrote.length, 2, 'the headings and the rows'); assert.equal(wrote[0][0].at(-1), 'Centre'); assert.ok(wrote[1].length > 0 && wrote[1].every(r => ['Adilabad', 'Warangal', 'APTS', 'Nellore', 'Pune'].includes(r.at(-1)))); });
+t('a set-up without zones and centres is refused, an old one with one centre still works', () => {
+  const use = b => { ctx.b = { read: 'r'.repeat(30), work: 'w'.repeat(30), tab: 'Tests', ...b }; const keep = vm.runInContext('JSON.stringify(T)', ctx); try { return vm.runInContext('useBook_(b); JSON.stringify([T.CENTRE, T.PICK])', ctx); } finally { ctx.keep = keep; vm.runInContext('T = JSON.parse(keep)', ctx); } };
+  assert.throws(() => use({}), /not complete/); assert.equal(use({ centre: 'Adilabad' }), '["Adilabad",null]'); assert.equal(use({ centre: 'Zone TS', pick: { zones: ['TS'], centres: null } }), '["Zone TS",{"zones":{"ts":true},"centres":null}]'); });
+t('a sheet with 24,000 rows: only the needed rows are read whole, and the sheet row in the notes is right', () => {
+  const v = [['title'], HEADS]; for (let i = 0; i < 24000; i++) v.push(placed(i % 9 ? 'TN' : 'TS', i % 9 ? 'Salem' : 'Adilabad', 'RT-' + i, i % 3000 < 50 ? '2026-12-28' : '2026-05-01'));
+  v[0] = v[1].map((h, i) => i ? '' : h && 'title'); let cells = 0; const g = gridOf(v), get = g.getRange; g.getRange = (r, c, h, w) => { cells += h * w; return get(r, c, h, w); };
+  ctx.b = { pick: { zones: ['TS'], centres: null } }; ctx.ss = { getSheetByName: () => g }; const r = vm.runInContext("choose_(b); buildRows_(ss, '2026-12-28', '2026-12-28')", ctx);
+  assert.equal(r.length, v.filter(x => x[0] === 'TS' && +x[10] === +v[2][10]).length); assert.ok(r.every(x => x.centre === 'Adilabad' && x.fix[0] === 'no valid test link in AB' + (Number(x.name.slice(3)) + 3))); assert.ok(cells < 24000 * 6);
+  const n0 = cells; vm.runInContext("buildRows_(ss, '2026-12-01', '2026-12-31')", ctx); assert.ok(cells - n0 < 24000); vm.runInContext('choose_({})', ctx); });
 t('no dangling comma when Zoology is none', () => assert.equal(build([row(N, 'NEET', 'RT-3', '2026-12-28', '9:00 AM', L + 'a'.repeat(24), { zoo: 'None' })])[0].csv[9], 'C; \nP; \nB'));
 
 const plan = o => ({ status: 'Ready', classId: D, title: 'RT-11', start: ist('04/01/2027 09:00:00'), grace: 180, result: ist('07/01/2027 20:00:00'), testId: 'a'.repeat(24), listingId: '', notes: '', ...o });
@@ -240,12 +281,33 @@ t('start times: typed messages are understood, or not taken at all', () => {
     ['afternoon 11 am', '09:00 11:00 180'], ['hello', null], ['9:75', null], ['10 am 11 am', null], ['9 am morning, 2 pm afternoon', null], ['28/12 9:00', null], ['grace 45', null], ['evening 7', null]]) assert.equal(r(text), want, text);
   const one = timeForm([jobs4[0]], [jobs4[0]], '', 180); assert.equal(r('1 pm', one), '13:00 180'); assert.equal(form4().slots[0].time, '09:00'); });
 
+// Which exams are scheduled, and a time for one exam only (owner, 30-Dec-2026)
+t('exams: an ignored one is not picked, is not checked for its time and is remembered for the next time', () => {
+  const f = form4(); f.tests[0].skip = true; assert.deepEqual(picked(f).map(x => x.classId), [A, N]); assert.equal(chosenText(f), 'Chosen: 2 of 3 exams');
+  const left = keepLeft(f, { old: '2026-12-01', other: '2027-01-08' }); assert.deepEqual(left, { other: '2027-01-08', [leftKey(jobs4[0].p)]: '2027-01-04' });
+  const again = timeForm(jobs4, jobs4.slice(0, 3), 'Exams', 180, left); assert.deepEqual(again.tests.map(x => x.skip), [true, false, false]); again.tests[0].skip = false; assert.deepEqual(keepLeft(again, left), { other: '2027-01-08' });
+  f.tests.forEach(x => { x.skip = true; }); assert.equal(timeError(f, ist('10/01/2027 10:00:00')), ''); assert.equal(picked(f).length, 0); });
+t('exams: a time for one exam only wins, the others follow morning and afternoon', () => {
+  const f = pick4({ Morning: '10:00' }); f.tests[1].own = '11:15'; assert.deepEqual(picked(f).map(x => x.time), ['10:00', '11:15', '14:00']); assert.match(examLine(f, f.tests[1]), /^RT-05, Class, 05\/01, 11:15 AM$/);
+  f.tests[2].own = '09:00'; assert.match(timeError(f, early), /Old and RT-04 on 04\/01 are for the same class/); f.tests[2].skip = true; assert.equal(timeError(f, early), ''); });
+t('exams: an ignored exam is never uploaded, is not in the CSV, and the report names it', () => {
+  const p = planOf(full(), full({ title: 'RT-12', test: T2, id: A })), left = new Set([leftKey(p[1])]), jobs = p.map(x => ({ p: x, d: leaveOut(x, decide(x, [], p, NOW), left) }));
+  assert.deepEqual(jobs.map(j => j.d.act), ['Would add a new listing', LEFT]); assert.equal(toUpload(jobs[1].p, jobs[1].d, NOW, [0, 10]), false); assert.equal(inCsv(jobs[1].d), false);
+  const r = { jobs, up: [testKey(p[0])], confirmed: true }; assert.equal(tally(r), '0 already scheduled, 1 scheduled now, 0 not scheduled, 1 left out by you'); const text = runReport('Run', r, NOW); assert.match(text, /LEFT OUT BY YOU \(1\)\n- RT-12/); assert.doesNotMatch(text, /NOT SCHEDULED/);
+  const has = [live()], d = decide(p[0], has, p, NOW); assert.equal(leaveOut(p[0], d, new Set([leftKey(p[0])])).act, 'Already scheduled'); });
+t('several centres: every test is shown with its centre; with one centre nothing changes', () => {
+  const at = (centre, o) => full(o) + ',"' + centre + '"', two = planOf(at('Adilabad', { cls: 'Sankalp-JEE-WD-Adilabad-(26-27)-A' }), at('Warangal', { cls: 'Sankalp-JEE-WD-Warangal-(26-27)-A', id: A, test: T2 }));
+  assert.deepEqual(two.map(p => p.place), ['Adilabad', 'Warangal']); const f = timeForm(two.map(p => jobOf(p)), two.map(p => jobOf(p)), '', 180); assert.deepEqual(f.tests.map(x => x.name), ['RT-11, Sankalp-JEE-A (Adilabad), 04/01 09:00', 'RT-11, Sankalp-JEE-A (Warangal), 04/01 09:00']);
+  assert.deepEqual(planOf(at('Adilabad'), at('Adilabad', { id: A })).map(p => p.place), ['', '']); assert.equal(planOf(full())[0].place, ''); });
+t('an exam that another centre scheduled with other values is marked as a correction', () => { const p = plan({ date: '2027-01-04', cls: 'Class', raw: Array(20).fill('') }), d = decide(p, [live({ testStartTime: ist('04/01/2027 10:00:00') })]);
+  assert.match(examLine(timeForm([{ p, d }], [{ p, d }], '', 180), timeForm([{ p, d }], [{ p, d }], '', 180).tests[0]), /already in V-Tools with other values, will be corrected/); });
+
 // Listing IDs into the sheet, on an imitated spreadsheet
 function fakeBook(tabs) {
-  const make = (name, v) => { const sh = { name, v, notes: {}, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
+  const make = (name, v) => { const sh = { name, v, notes: {}, max: 1000, reads: 0, getDataRange: () => sh.getRange(1, 1, Math.max(1, v.length), Math.max(1, ...v.map(r => r.length))), getMaxRows: () => sh.max, insertRowsAfter: (at, n) => { assert.equal(at, sh.max); sh.max += n; }, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
     copyTo: b => { const c = make('Copy of ' + sh.name, v.map(r => r.slice())); b.list.push(c); return c; },
-    getRange: (r, c, h = 1, w = 1) => { const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
-      const range = { getDisplayValues: () => { const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
+    getRange: (r, c, h = 1, w = 1) => { assert.ok(r - 1 + h <= sh.max, 'below the end of the tab'); const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
+      const range = { getDisplayValues: () => { sh.reads++; const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
         setValues: x => { assert.equal(x.length, h); assert.equal(x[0].length, w); return each((i, j, row) => { row[c - 1 + j] = x[i][j]; }); }, setValue: x => range.setValues([[x]]),
         clearContent: () => each((i, j, row) => { row[c - 1 + j] = ''; }), clearNote: () => range, setNote: x => { sh.notes[r] = x; return range; }, setNumberFormat: () => range, copyTo: () => range };
       for (const look of ['setFontWeight', 'setBackground', 'setFontColor', 'setFontStyle', 'setFontSize', 'setWrap']) range[look] = () => range; return range; }, setFrozenRows: () => {}, setColumnWidth: () => {} }; return sh; };
@@ -284,6 +346,12 @@ t('CSV tab: the chosen grace time is written as a number, changed later, and any
   const b = bookOf({}, []), as = g => rowsIn(b, csvTab(b, { ...sent(P1, ''), grace: g })[0].tab)[0], want = n => inSheet(P1).map((c, i) => i === 5 ? String(n) : c);
   assert.deepEqual(as(30), want(30)); const tab = b.list.find(x => /^VLC_/.test(x.name)); assert.strictEqual(tab.v[2][5], 30);
   assert.deepEqual(as(180), want(180)); assert.deepEqual(as(30), want(30)); assert.deepEqual(as(45), want(180)); assert.deepEqual(as(undefined), want(180)); assert.equal(rowsIn(b, tab.name).length, 1); });
+t('hundreds of tests: every tab is read a few times only, a full tab is made longer, and all tests are in one CSV tab', () => {
+  const hex = i => i.toString(16).padStart(24, '0'), rows = Array.from({ length: 1100 }, (_, i) => plannedRow('RT-' + i, hex(i + 1), hex(i + 5000), i < 600 ? '2026-12-28' : '2026-12-30')), b = bookOf({}, []);
+  b.getSheetByName('Upload Plan').max = 3000; b.getSheetByName('Upload Plan').v.splice(5, 2, ...rows); const send = (from, to) => JSON.parse(JSON.stringify(ctx.testingCsv_(b, rows.slice(from, to).map(r => sent(r, '')), ['2026-12-28', '2026-12-30'])));
+  const got = send(0, 600).concat(send(600, 1100)); assert.ok(got.every(x => x.ok)); assert.deepEqual([...new Set(got.map(x => x.tab))], ['VLC_Classroom_28-12-2026_to_30-12-2026_22-12-2026']);
+  const log = b.getSheetByName('Test Log'); assert.equal(log.v.length, 1101); assert.ok(log.max > 1100); assert.equal(rowsIn(b, got[0].tab).length, 1100); assert.ok(b.list.every(x => x.reads < 12), b.list.map(x => x.reads).join());
+  const done = JSON.parse(JSON.stringify(ctx.testingRecord_(b, rows.slice(0, 300).map((r, i) => sent(r, hex(i + 9000)))))); assert.ok(done.every(x => x.ok)); assert.equal(log.v.filter(r => r[7] === 'Yes').length, 300); assert.equal(log.v.length, 1101); assert.ok(b.list.every(x => x.reads < 18)); });
 t('CSV tab: a cancelled listing is taken out of column A, a wrong value is corrected from the plan', () => {
   const wrong = upload(P1, ID); wrong[6] = 'other result'; const b = bookOf({ [TAB]: [['h'], ['h'], wrong] }, []);
   assert.ok(csvTab(b, sent(P1, ''))[0].ok); assert.deepEqual(rowsIn(b, TAB), [inSheet(P1)]); });
@@ -298,7 +366,7 @@ t('chosen time: kept in the Test Log, wins in the plan with the right result tim
   const b = bookOf({}, [['2026-12-26', '28-Dec-2026', D, 'Name', 'RT-11', T2, ID, 'Yes', 'done']]), set = (r, time) => ctx.testingTimes_(b, [{ ...sent(r, ''), time }]), notes = () => b.getSheetByName('Test Log').v.slice(1).map(r => r[8]);
   assert.equal(set(P1, '10:30').length, 0); assert.equal(set(P2, '18:00').length, 0); assert.deepEqual(notes(), ['done; Time chosen by the owner: 18:00 (sheet 09:00)', 'Time chosen by the owner: 10:30 (sheet 09:00)']);
   assert.deepEqual(logged(b, 2).slice(4), ['Rev-10', T1, '', 'No']); assert.equal(logged(b, 1)[7], 'Yes');
-  ctx.b = b; const made = time => { ctx.v = [HEADS, row(A, 'JEE', 'Rev-10', '2026-12-28', time, L + T1), row(D, 'JEE', 'RT-11', '2026-12-28', '9:00 AM', L + T2)]; ctx.ss = { getSheetByName: () => ({ getDataRange: () => ({ getValues: () => ctx.v, getDisplayValues: () => ctx.v }) }) };
+  ctx.b = b; const made = time => { ctx.v = [HEADS, row(A, 'JEE', 'Rev-10', '2026-12-28', time, L + T1), row(D, 'JEE', 'RT-11', '2026-12-28', '9:00 AM', L + T2)]; ctx.ss = { getSheetByName: () => gridOf(ctx.v) };
     return vm.runInContext("buildRows_(ss, '2026-12-01', '2027-01-31', chosen_(b))", ctx).map(r => [r.csv[4], r.csv[6], r.notes.join()].join('|')); };
   assert.deepEqual(made('9:00 AM'), ['28/12/2026 10:30:00|31/12/2026 20:00:00|Time chosen by the owner: 10:30 (sheet 09:00)', '28/12/2026 18:00:00|29/12/2026 01:00:00|Time chosen by the owner: 18:00 (sheet 09:00)']);
   assert.match(made('11:00 AM')[0], /^28\/12\/2026 11:00:00\|31\/12\/2026 20:00:00\|$/);
@@ -386,7 +454,7 @@ const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].t
     const d = await tgAsk('fourth?'); assert.equal((await tgWait(d)).answer, null); assert.match(said(), /over/); });
   await ta('telegram: the question for the times: list, up and down, typing, grace time, confirm', async () => {
     const f = await tgForm(form4()), sentOne = calls.at(-1)[1], K = f.key, keys = body => body.reply_markup.inline_keyboard, lastEdit = () => calls.filter(c => c[0] === 'editMessageText').at(-1)[1]; let id = 20;
-    assert.match(sentOne.text, /Morning: 3 exams[^]*Afternoon: 2 exams[^]*Joining Grace Time: 180 minutes/); assert.deepEqual(keys(sentOne).map(r => r.map(b => b.text).join('|')), ['🕘 Morning: 9:00 AM', '🕘 Afternoon: 2:00 PM', 'Grace 30 min|✅ Grace 180 min', '✅ Confirm|❌ Stop']);
+    assert.match(sentOne.text, /Morning: 3 exams[^]*Afternoon: 2 exams[^]*Joining Grace Time: 180 minutes/); assert.deepEqual(keys(sentOne).map(r => r.map(b => b.text).join('|')), ['🕘 Morning: 9:00 AM', '🕘 Afternoon: 2:00 PM', '📋 Exams: 3 of 3', 'Grace 30 min|✅ Grace 180 min', '✅ Confirm|❌ Stop']);
     for (const r of keys(sentOne)) for (const b of r) assert.ok(b.callback_data.length <= 64);
     const go = async (...u) => { updates = u; const got = await tgWait({ ...f, form: f.form }); return got; }, tap = (op, from) => press(id++, `t:${K}:${op}`, from);
     await go(tap('o0.8')); assert.deepEqual(keys(lastEdit()).map(r => r[0].text), ['▲ Earlier', '8:00 AM', '✅ 9:00 AM', '10:00 AM', '11:00 AM', '▼ Later', '↩ Back']);
@@ -401,5 +469,19 @@ const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].t
     await go(tap('s1.1430')); got = await go(tap('ok'), tap('s0.0700')); assert.match(said(), /over/); assert.equal(got.answer, 'ok'); assert.deepEqual(got.form.slots.map(s => s.time), ['10:15', '14:30']);
     await tgEnd({ ...f, text: 'Done' }); assert.equal(lastEdit().text, 'Done');
     const g = await tgForm(form4()); updates = [press(id++, `t:${g.key}:no`)]; assert.equal((await tgWait(g)).answer, 'no'); });
+  await ta('telegram: exams are chosen by a press, one by one, by centre or all; one exam gets its own time', async () => {
+    const jobs = Array.from({ length: 20 }, (_, i) => jobOf(at('04', i % 2 ? '14:00' : '09:00', { classId: String(i).padStart(24, '0'), title: 'CT-' + i, testId: String(i + 500).padStart(24, '0'), place: i < 11 ? 'Adilabad' : 'Warangal' })));
+    const f = await tgForm(timeForm([...jobs, jobOf(at('04', '09:00', { classId: A, title: 'Done-1' }), 'Already scheduled')], jobs, 'Exams', 180)), K = f.key, keys = b => b.reply_markup.inline_keyboard, edit = () => calls.filter(c => c[0] === 'editMessageText').at(-1)[1]; let id = 200;
+    const go = async (...u) => { updates = u; return tgWait({ ...f, form: f.form }); }, tap = (op, from) => press(id++, 't:' + K + ':' + op, from), names = () => keys(edit()).map(r => r.map(b => b.text).join('|'));
+    const first = calls.at(-1)[1]; assert.match(first.text, /ALREADY SCHEDULED IN V-TOOLS, will not be changed \(1\)\n☑️ Done-1/); assert.ok(first.text.length <= 4000); assert.ok(names.length === 0 && keys(first).some(r => r.map(b => b.text).join('|') === '📋 Exams: 20 of 20|🏫 Centres'));
+    await go(tap('l0')); assert.equal(names()[0], '✅ 1. CT-0|🕘 9:00 AM'); assert.deepEqual(names().slice(8), ['Next ▶', '✅ All|⬜ None', '🏫 Centres|↩ Back']); assert.match(edit().text, /1\. ✅ CT-0, Class \(Adilabad\), 04\/01, 9:00 AM/);
+    await go(tap('l2')); assert.equal(names().length, 7); let got = await go(tap('x1'), tap('x99'), tap('x2', 9)); assert.deepEqual(got.form.tests.map(t => t.skip).filter(Boolean).length, 1); assert.equal(got.form.tests[1].skip, true); assert.match(names()[1], /^⬜ 2\./);
+    await go(tap('e8.8')); assert.match(edit().text, /this exam only/); assert.equal(names()[1], '8:00 AM|8:15 AM|8:30 AM|8:45 AM'); got = await go(tap('w8.1015')); assert.equal(got.form.tests[8].own, '10:15'); assert.match(names()[0], /9\. CT-8\|🕘 10:15 AM/);
+    got = await go(tap('e8.9'), { update_id: id++, message: { text: '9:20', date: 2e9, chat: { type: 'private' }, from: { id: 5 } } }); assert.equal(got.form.tests[8].own, '09:20'); assert.equal(got.form.slots[0].time, '09:00');
+    await go(tap('e8.8')); assert.ok(names().includes('Same time as the morning')); got = await go(tap('d8')); assert.equal(got.form.tests[8].own, '');
+    await go(tap('c0')); assert.deepEqual(names().slice(0, 2), ['➖ Adilabad: 10 of 11 exams', '✅ Warangal: 9 of 9 exams']); got = await go(tap('y1')); assert.equal(got.form.tests.filter(t => !t.skip).length, 10);
+    got = await go(tap('a1')); assert.equal(picked(got.form).length, 20); got = await go(tap('a0'), tap('x3')); assert.equal(picked(got.form).length, 1);
+    for (const c of calls.filter(x => x[1].reply_markup)) { assert.ok(c[1].text.length <= 4000); for (const r of keys(c[1])) for (const b of r) assert.ok(b.callback_data.length <= 64 && b.text); }
+    got = await go(tap('ok')); assert.equal(got.answer, 'ok'); assert.deepEqual(picked(got.form).map(t => t.title), ['CT-3']); await tgEnd({ ...f, text: 'Done' }); });
   console.log(n + ' tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

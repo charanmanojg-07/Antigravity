@@ -3,11 +3,11 @@ importScripts('decide.js', 'telegram.js');
 try { importScripts('writer.js'); } catch {}
 const WRITER = self.WRITER_URL || '';
 
-// The sheets and the centre from the Set up page: { read, tab, centre, work, control }. Without a set-up: the owner's own sheet, or nothing.
+// The sheets and the centre from the Set up page: { read, tab, centre (as shown), pick: { zones, centres }, work, control }. Without a set-up: the owner's own sheet, or nothing.
 const myBook = async () => (await chrome.storage.local.get('book')).book || self.MINE || null;
 
 // Reads the work sheet with the person's own Google sign-in. This part only reads.
-const PLACES = { plan: ['Upload Plan', 'A5:T500'], choice: ['Automation Control', 'A1:B3'], built: ['Upload Plan', 'C2:C3'], sample: ['Sample Tests', 'A4:T20'] };
+const PLACES = { plan: ['Upload Plan', 'A5:U6000'], choice: ['Automation Control', 'A1:B3'], built: ['Upload Plan', 'C2:C3'], sample: ['Sample Tests', 'A4:T20'] };
 async function read(what) {
   const book = await myBook(), [tab, range] = PLACES[what];
   if (!book) throw new Error('Not set up yet. Click the logo, then Sheets and centre.');
@@ -26,6 +26,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 async function sheet(body) {
   if (!WRITER) return { off: true, error: 'This copy has no connection to Google Sheets.' };
   const json = async (...x) => { const r = await fetch(WRITER, ...x); return JSON.parse(await r.text()); };
+  const awake = setInterval(() => chrome.runtime.getPlatformInfo(), 20000); // a large sheet takes a while, and Chrome stops a part that looks idle for 30 seconds
+  try { return await askSheet(json, body); } finally { clearInterval(awake); }
+}
+async function askSheet(json, body) {
   let key;
   try { ({ key } = await json({ credentials: 'include', cache: 'no-store' })); } catch { return { allow: true, error: 'Google is not connected yet. Press Allow Google, then try again.' }; }
   try { return await json({ method: 'POST', credentials: 'include', body: JSON.stringify({ key, ...body }) }); } catch { return { error: 'The sheet did not answer. Please try again.' }; }
@@ -36,13 +40,13 @@ const saved = async () => (await chrome.storage.local.get('book')).book;
 // Writes the Listing IDs into the VLC_Classroom_* tab and the Test Log.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!Array.isArray(msg?.record)) return;
-  saved().then(book => sheet({ book, tests: msg.record })).then(reply);
+  saved().then(book => sheet({ book, tests: msg.record, span: msg.span, more: msg.more })).then(reply);
   return true;
 });
 // Makes the CSV as a tab VLC_Classroom_* in the work sheet, before any upload (owner, 23-Dec-2026).
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!Array.isArray(msg?.rows)) return;
-  saved().then(book => sheet({ do: 'csv', book, tests: msg.rows })).then(reply);
+  saved().then(book => sheet({ do: 'csv', book, tests: msg.rows, span: msg.span })).then(reply);
   return true;
 });
 // Keeps the start times the owner chose (Test Log) and fills the Upload Plan again with them.

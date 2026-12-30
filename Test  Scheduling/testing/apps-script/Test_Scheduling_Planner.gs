@@ -14,6 +14,7 @@
  *
  * Since version 1.2 it also works with other people's sheets: the extension sends the link of the TEST SHEET (tests are read
  * there, never written) and of the WORK SHEET (Upload Plan, Test Log, Sample Tests, CSV tabs) and the centre. See useBook_.
+ * Since version 1.10 it can be several centres: all or some zones, and in them all or some centres (owner, 30-Dec-2026). See wanted_.
  *
  * All dates, times and Test IDs come from fixed rules (SOP sections 4 and 7). AI is optional: it only
  * suggests what an unreadable time cell could mean, in its own column. It never changes a row.
@@ -34,18 +35,20 @@ var T = {
   KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
+  BATCHES: 'Batch List', // classroom name, batch ID, classroom ID: for exams that the test sheet gives to many centres at once (APTS)
   READ_ID: '',   // another test sheet; empty = the tests are in SHEET_ID too
   CENTRE: '',    // empty = every centre in the sheet
+  PICK: null,    // { zones, centres }: lists of names, null = all; it counts instead of CENTRE
   BOOK: false    // true = the sheets came from the extension's set-up page
 };
 // Columns of the test sheet, found by their heading, in any column and in any of the first 20 rows (the sheet differs every year): [name in this file, heading for messages, accepted headings]. The first 8 must be there.
 var COLUMNS = [['CENTRE', 'Center Name', 'centername|centrename|center|centre|centernames|centrenames|centers|centres|nameofcenter|nameofcentre|nameofthecenter|nameofthecentre|branchname|branch'], ['CLASS', 'Classroom Name', 'classroomname'], ['CLASS_ID', 'Classroom ID', 'classroomid'],
   ['CURR', 'Curriculum', 'curriculum'], ['NAME', 'Test Name', 'testname'], ['DATE', 'Test Date', 'testdate'], ['TIME', 'Time', 'time|testtime'], ['LINK', 'Test Link', 'testlink'],
-  ['DAY', 'Day', 'day'], ['PHY', 'Physics', 'physics'], ['CHEM', 'Chemistry', 'chemistry'], ['MATH', 'Math', 'math|maths|mathematics'], ['BOT', 'Botany/Biology', 'botanybiology|botany|biology'], ['ZOO', 'Zoology', 'zoology']];
+  ['DAY', 'Day', 'day'], ['PHY', 'Physics', 'physics'], ['CHEM', 'Chemistry', 'chemistry'], ['MATH', 'Math', 'math|maths|mathematics'], ['BOT', 'Botany/Biology', 'botanybiology|botany|biology'], ['ZOO', 'Zoology', 'zoology'], ['ZONE', 'Zone', 'zone|zonename|zones|region']];
 var C = {};
 var HEAD = ['Status', 'Exam Date', 'Class', 'Listing ID', 'Classroom Ids*', 'Test Title*', 'Test Type*', 'Test Start Date Time',
   'Joining Grace Time(mins)*', 'Result Date Time', 'Subjects*', 'Syllabus Type*', 'Syllabus', 'Test Id', 'Test Cancelled?',
-  'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?', 'Notes', 'AI suggestion (check it yourself)'];
+  'Number of Days Test is Valid', 'tags', 'Jumbling Allowed?', 'Notes', 'AI suggestion (check it yourself)', 'Centre'];
 var LOG_HEAD = ['Logged Date', 'Exam Date', 'Classroom ID', 'Classroom Name', 'Test Name', 'Test ID', 'Listing ID', 'Scheduled?', 'Remarks / Status'];
 var HEX = /^[0-9a-f]{24}$/;
 
@@ -80,15 +83,18 @@ function testingBuildPlan() {
   try {
     var ss = open_(T.SHEET_ID, 'work sheet'), sh = planTab_(ss);
     var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
-    var rows = buildRows_(readBook_(ss), today, addDays_(today, T.DAYS), chosen_(ss));
-    var log = logStatus_(ss);
+    var from = readBook_(ss), rows = buildRows_(from, today, addDays_(today, T.DAYS), chosen_(ss));
+    var log = logStatus_(ss), asked = 0;
     var out = rows.map(function (r) {
       var done = log[r.classId + '|' + r.name.toLowerCase() + '|' + r.key];
       var status = r.fix.length ? 'Needs fixing' : 'Ready';
       if (done && HEX.test(done)) { r.csv[0] = done; status = 'Scheduled'; }
-      return [status, r.key, r.cls].concat(r.csv, [r.fix.concat(r.notes).join('; '), r.timeBad ? suggestTime_(r.timeRaw) : '']);
+      return [status, r.key, r.cls].concat(r.csv, [r.fix.concat(r.notes).join('; '), r.timeBad && asked++ < 5 ? suggestTime_(r.timeRaw) : '', r.centre]);
     });
     out.sort(function (a, b) { return a[1] + a[2] + a[7] < b[1] + b[2] + b[7] ? -1 : 1; });
+    if (sh.getMaxColumns() < HEAD.length) sh.insertColumnsAfter(sh.getMaxColumns(), HEAD.length - sh.getMaxColumns());
+    sh.getRange(T.FIRST_ROW - 1, HEAD.length).setValue(HEAD[HEAD.length - 1]).setFontWeight('bold').setBackground('#fff2cc'); // plans made before version 1.10 do not have it
+    room_(sh, T.FIRST_ROW + out.length);
     var last = sh.getLastRow();
     if (last >= T.FIRST_ROW) sh.getRange(T.FIRST_ROW, 1, last - T.FIRST_ROW + 1, HEAD.length).clearContent();
     if (out.length) {
@@ -99,7 +105,7 @@ function testingBuildPlan() {
     sh.getRange('C2').setValue('Built ' + Utilities.formatDate(new Date(), T.TZ, 'dd-MMM-yyyy HH:mm') + ' for ' + today + ' to ' + addDays_(today, T.DAYS) +
       ': ' + n('Scheduled') + ' scheduled, ' + n('Ready') + ' ready, ' + n('Needs fixing') + ' need fixing');
     var gone = cleanUp_(ss, today);
-    sh.getRange('C3').setValue(testingCheckRules() + (gone ? '. ' + gone : ''));
+    sh.getRange('C3').setValue(testingCheckRules(ss, from) + (gone ? '. ' + gone : ''));
     Logger.log(sh.getRange('C2').getValue());
     return true;
   } finally { lock.releaseLock(); }
@@ -126,13 +132,17 @@ function cleanUp_(ss, today) {
 }
 
 /** Rebuilds every row of the real VLC_Classroom_* tabs from the planner and compares them cell by cell. Changes nothing. */
-function testingCheckRules() {
-  var ss = open_(T.SHEET_ID, 'work sheet'), from = readBook_(ss), times = chosen_(ss), same = 0, bad = [];
+function testingCheckRules(ss, from) {
+  ss = ss || open_(T.SHEET_ID, 'work sheet');
+  var same = 0, bad = [], tabs = [], rows = [];
   ss.getSheets().forEach(function (sh) {
     var m = sh.getName().match(/^VLC_Classroom_(\d\d)-(\d\d)-(\d{4})_to_(\d\d)-(\d\d)-(\d{4})_/);
-    if (!m || sh.getLastRow() < 3) return;
-    var mine = {};
-    buildRows_(from, m[3] + '-' + m[2] + '-' + m[1], m[6] + '-' + m[5] + '-' + m[4], times).forEach(function (r) { mine[r.classId + '|' + r.csv[10]] = r.csv; });
+    if (m && sh.getLastRow() >= 3) tabs.push({ sh: sh, from: m[3] + '-' + m[2] + '-' + m[1], to: m[6] + '-' + m[5] + '-' + m[4] });
+  });
+  if (tabs.length) rows = buildRows_(from || readBook_(ss), tabs.map(function (x) { return x.from; }).sort()[0], tabs.map(function (x) { return x.to; }).sort().pop(), chosen_(ss));
+  tabs.forEach(function (x) {
+    var mine = {}, sh = x.sh;
+    rows.forEach(function (r) { if (r.key >= x.from && r.key <= x.to) mine[r.classId + '|' + r.csv[10]] = r.csv; });
     sh.getRange(3, 1, sh.getLastRow() - 2, 15).getDisplayValues().forEach(function (v) {
       if (!v[1]) return;
       var r = mine[v[1].trim() + '|' + v[10].trim()];
@@ -142,19 +152,32 @@ function testingCheckRules() {
       if (diff.length) bad.push(v[2] + ': ' + diff.join(', ')); else same++;
     });
   });
-  var text = 'Rule check against the real upload tabs: ' + same + ' rows identical, ' + bad.length + ' different' + (bad.length ? ' (' + bad.join(' | ') + ')' : '');
+  var text = 'Rule check against the real upload tabs: ' + same + ' rows identical, ' + bad.length + ' different' + (bad.length ? ' (' + bad.slice(0, 20).join(' | ') + (bad.length > 20 ? ' and ' + (bad.length - 20) + ' more' : '') + ')' : '');
   Logger.log(text);
   return text;
 }
 
 /* ---------------------------------------------------------------- whose sheets */
 
-/** b = { read, tab, centre, work } from the extension's set-up page. Without it: the owner's own planner sheet, as above. */
+/** b = { read, tab, centre, pick, work } from the extension's set-up page. Without it: the owner's own planner sheet, as above. Set-ups made before version 1.10 have no pick: one centre. */
 function useBook_(b) {
   if (!b) return;
   var id = /^[\w-]{20,100}$/;
-  if (!id.test(b.read) || !id.test(b.work) || !b.tab || !b.centre) throw new Error('The set-up is not complete. Open Set up in the extension.');
-  T.BOOK = true; T.READ_ID = b.read; T.SHEET_ID = b.work; T.DUMP = String(b.tab); T.CENTRE = String(b.centre);
+  if (!id.test(b.read) || !id.test(b.work) || !b.tab || !(b.centre || b.pick)) throw new Error('The set-up is not complete. Open Set up in the extension.');
+  T.BOOK = true; T.READ_ID = b.read; T.SHEET_ID = b.work; T.DUMP = String(b.tab);
+  choose_(b);
+}
+/** pick = { zones, centres }: lists of names, or null for all of them. */
+function choose_(b) {
+  var set = function (list) { if (!list) return null; var o = {}; list.forEach(function (n) { o[plain_(n)] = true; }); return o; };
+  T.CENTRE = String(b.centre || '');
+  T.PICK = b.pick ? { zones: set(b.pick.zones), centres: set(b.pick.centres) } : null;
+}
+function plain_(x) { return squash_(x).toLowerCase(); }
+/** Is this row of a chosen centre? */
+function wanted_(zone, centre) {
+  if (!T.PICK) return !T.CENTRE || same_(centre, T.CENTRE);
+  return (!T.PICK.zones || T.PICK.zones[plain_(zone)] === true) && (!T.PICK.centres || T.PICK.centres[plain_(centre)] === true);
 }
 
 function open_(id, what) {
@@ -162,7 +185,8 @@ function open_(id, what) {
     throw new Error('The ' + what + ' cannot be opened. Check the link, and that your Google account may open it. If it is an Excel file (.xlsx), open it in Google Sheets first and choose File > Save as Google Sheets.');
   }
 }
-function readBook_(ss) { return T.READ_ID && T.READ_ID !== T.SHEET_ID ? open_(T.READ_ID, 'test sheet') : ss; }
+var OPENED = {}; // the test sheet is opened and read once in a run
+function readBook_(ss) { return T.READ_ID && T.READ_ID !== T.SHEET_ID ? OPENED[T.READ_ID] = OPENED[T.READ_ID] || open_(T.READ_ID, 'test sheet') : ss; }
 function tab_(ss, name) {
   var sh = ss.getSheetByName(name);
   if (!sh) throw new Error('The tab ' + name + ' was not found in ' + ss.getName() + '.' + (T.BOOK ? ' Open Set up in the extension and save again.' : ''));
@@ -182,21 +206,26 @@ function heading_(rows) {
   return best;
 }
 function letter_(i) { return (i > 25 ? String.fromCharCode(64 + Math.floor(i / 26)) : '') + String.fromCharCode(65 + i % 26); }
-function same_(a, b) { return squash_(a).toLowerCase() === squash_(b).toLowerCase(); }
+function same_(a, b) { return plain_(a) === plain_(b); }
 
-/** Which tabs of this sheet hold tests, newest first, and the centres in each. Changes nothing. */
+/** Which tabs of this sheet hold tests, newest first, and the centres in each, with their zone if the tab has such a column. Changes nothing. */
 function connect_(b) {
   var ss = open_(b.read, 'test sheet'), tabs = [], near = null;
   ss.getSheets().forEach(function (sh) {
     var last = sh.getLastRow();
     if (last < 2 || sh.isSheetHidden()) return;
-    var h = heading_(sh.getRange(1, 1, Math.min(last, 20), sh.getLastColumn()).getDisplayValues()), c = h.c, gone = h.gone, top = h.row + 2, n = last - top + 1, latest = 0, centres = [];
+    var h = heading_(sh.getRange(1, 1, Math.min(last, 20), sh.getLastColumn()).getDisplayValues()), c = h.c, gone = h.gone, top = h.row + 2, n = last - top + 1, latest = 0, centres = [], had = {};
     if (n < 1) return;
     if (gone.length) { if (!near || gone.length < near.gone.length) near = { tab: sh.getName(), gone: gone }; return; }
     sh.getRange(top, c.DATE + 1, n, 1).getValues().forEach(function (v) { if (v[0] instanceof Date && +v[0] > latest) latest = +v[0]; });
-    sh.getRange(top, c.CENTRE + 1, n, 1).getDisplayValues().forEach(function (v) {
-      var name = squash_(v[0]), had = centres.filter(function (x) { return same_(x.name, name); })[0];
-      if (had) had.tests++; else if (name) centres.push({ name: name, tests: 1 });
+    var zones = c.ZONE === undefined ? null : sh.getRange(top, c.ZONE + 1, n, 1).getDisplayValues();
+    sh.getRange(top, c.CENTRE + 1, n, 1).getDisplayValues().forEach(function (v, i) {
+      var name = squash_(v[0]), zone = zones ? squash_(zones[i][0]) : '', k = plain_(zone) + '|' + plain_(name);
+      if (!name) return;
+      if (had[k]) { had[k].tests++; return; }
+      had[k] = { name: name, tests: 1 };
+      if (zones) had[k].zone = zone;
+      centres.push(had[k]);
     });
     centres.sort(function (x, y) { return x.name < y.name ? -1 : 1; });
     if (centres.length) tabs.push({ tab: sh.getName(), latest: latest, column: letter_(c.CENTRE), row: h.row + 1, centres: centres });
@@ -208,7 +237,7 @@ function connect_(b) {
 
 /** The planner's tabs that are already in the work sheet; they are used as they are. One with the same name but another layout stops the set-up, so nothing in it is lost. */
 function already_(ss) {
-  var must = [[T.PLAN, T.FIRST_ROW - 1, HEAD], [T.LOG, 1, LOG_HEAD], [T.SAMPLE, 4, HEAD.slice(0, 19)]];
+  var must = [[T.PLAN, T.FIRST_ROW - 1, HEAD.slice(0, 20)], [T.LOG, 1, LOG_HEAD], [T.SAMPLE, 4, HEAD.slice(0, 19)]];
   var had = must.filter(function (m) { return ss.getSheetByName(m[0]); });
   had.forEach(function (m) {
     var is = ss.getSheetByName(m[0]).getRange(m[1], 1, 1, m[2].length).getDisplayValues()[0];
@@ -220,36 +249,66 @@ function already_(ss) {
 
 /** Saves nothing here: it only gets the work sheet ready and builds the first plan. Without a work sheet it makes a new one. */
 function setup_(b) {
-  var from = open_(b.read, 'test sheet'), v = tab_(from, b.tab).getDataRange().getValues(), h = heading_(v), c = h.c;
-  var mine = v.slice(h.row + 1).filter(function (r) { return same_(r[c.CENTRE], b.centre) && String(r[c.NAME]).trim(); });
-  if (h.gone.length || !mine.length) throw new Error('No tests of ' + b.centre + ' were found in the tab ' + b.tab + '. Connect the test sheet again.');
-  var fresh = !b.work, ss = fresh ? SpreadsheetApp.create('Test Scheduling Planner - ' + b.centre) : open_(b.work, 'work sheet'), first = ss.getSheets()[0];
-  useBook_({ read: b.read, tab: b.tab, centre: b.centre, work: ss.getId() });
+  T.READ_ID = b.read; T.DUMP = String(b.tab);
+  choose_(b);
+  var from = readBook_(null), s = source_(from), mine = s.date.filter(function (d, i) { return wanted_(s.zone[i], s.centre[i]) && String(s.name[i]).trim(); });
+  if (!mine.length) throw new Error('No tests of ' + b.centre + ' were found in the tab ' + b.tab + '. Connect the test sheet again.');
+  var fresh = !b.work, ss = fresh ? SpreadsheetApp.create('Test Scheduling Planner - ' + String(b.centre).slice(0, 80)) : open_(b.work, 'work sheet'), first = ss.getSheets()[0];
+  useBook_({ read: b.read, tab: b.tab, centre: b.centre, pick: b.pick, work: ss.getId() });
   var had = already_(ss);
-  planTab_(ss); logTab_(ss); sampleTab_(ss, from);
+  planTab_(ss); logTab_(ss); batchTab_(ss, b.batches); sampleTab_(ss, from);
   if (fresh) ss.deleteSheet(first);
   if (!testingBuildPlan()) throw new Error('The sheet is busy. Please save again.');
-  return { work: T.SHEET_ID, title: ss.getName(), control: !!ss.getSheetByName('Automation Control'), had: had,
+  return { work: T.SHEET_ID, title: ss.getName(), control: !!ss.getSheetByName('Automation Control'), had: had, batches: batches_().length,
     made: [T.PLAN, T.LOG, T.SAMPLE].filter(function (n) { return had.indexOf(n) < 0; }), built: String(ss.getSheetByName(T.PLAN).getRange('C2').getValue()),
-    undated: mine.filter(function (r) { return !(r[c.DATE] instanceof Date); }).length };
+    undated: mine.filter(function (d) { return !(d instanceof Date); }).length };
 }
 
 /* ---------------------------------------------------------------- the rules */
 
+/**
+ * The test sheet can have more than 20,000 rows. So only these columns are read in full, once in a run; whole rows only for the tests that are needed (rowsAt_).
+ * { sh, c, top (first row below the headings), width, zone, centre, name, date, time (as shown) }
+ */
+var SOURCE = null;
+function source_(ss) {
+  if (SOURCE && SOURCE.ss === ss && SOURCE.tab === T.DUMP) return SOURCE;
+  var sh = tab_(ss, T.DUMP), last = sh.getLastRow(), h = heading_(sh.getRange(1, 1, Math.max(1, Math.min(last, 20)), Math.max(1, sh.getLastColumn())).getDisplayValues()), c = h.c, top = h.row + 2, n = last - top + 1;
+  if (h.gone.length) throw new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
+  var col = function (name, shown) {
+    if (n < 1 || c[name] === undefined) return [];
+    var r = sh.getRange(top, c[name] + 1, n, 1);
+    return (shown ? r.getDisplayValues() : r.getValues()).map(function (v) { return v[0]; });
+  };
+  SOURCE = { ss: ss, tab: T.DUMP, sh: sh, c: c, top: top, width: Math.max.apply(null, Object.keys(c).map(function (k) { return c[k]; })) + 1,
+    zone: col('ZONE'), centre: col('CENTRE'), name: col('NAME'), date: col('DATE'), time: col('TIME', true) };
+  SOURCE.usual = usual_(SOURCE.time);
+  return SOURCE;
+}
+/** Whole rows of the test sheet: { index: values }. Rows close together are read in one go. */
+function rowsAt_(s, list) {
+  var out = {}, from = 0;
+  list.forEach(function (x, j) {
+    if (j + 1 < list.length && list[j + 1] - x <= 100) return;
+    s.sh.getRange(s.top + list[from], 1, x - list[from] + 1, s.width).getValues().forEach(function (v, i) { out[list[from] + i] = v; });
+    from = j + 1;
+  });
+  return out;
+}
+
 /** times = the start times the owner chose, from chosen_(). They win over the time in the test sheet and over rules A, B and D. */
 function buildRows_(ss, from, to, times) {
-  var range = tab_(ss, T.DUMP).getDataRange(), v = range.getValues(), shown = range.getDisplayValues(), rows = [];
-  var h = heading_(shown);
-  C = h.c;
-  if (h.gone.length) throw new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
-  var usual = usual_(shown.slice(h.row + 1));
-  for (var i = h.row + 1; i < v.length; i++) {
-    var name = String(v[i][C.NAME]).trim(), d = v[i][C.DATE];
-    if (!name || !(d instanceof Date) || (T.CENTRE && !same_(v[i][C.CENTRE], T.CENTRE))) continue;
-    var key = Utilities.formatDate(d, T.TZ, 'yyyy-MM-dd');
-    if (key < from || key > to) continue;
-    rows.push(oneRow_(v[i], name, key, String(shown[i][C.TIME]).trim(), i + 1, usual));
-  }
+  var s = source_(ss), keys = {}, list = [];
+  C = s.c;
+  s.date.forEach(function (d, i) {
+    if (!(d instanceof Date) || isNaN(d)) return;
+    var key = new Date(+d + 198e5).toISOString().slice(0, 10); // the day in India (T.TZ)
+    if (key < from || key > to || !String(s.name[i]).trim() || !wanted_(s.zone[i], s.centre[i])) return;
+    keys[i] = key;
+    list.push(i);
+  });
+  var v = rowsAt_(s, list), rows = [];
+  list.forEach(function (i) { ofBatches_(v[i]).forEach(function (row) { rows.push(oneRow_(row, String(row[C.NAME]).trim(), keys[i], String(s.time[i]).trim(), s.top + i, s.usual)); }); });
   // Rule A: second 09:00 test of the same class on the same day moves to 14:00 (sheet order)
   var nine = {}, taken = {};
   rows.forEach(function (r) {
@@ -263,8 +322,58 @@ function buildRows_(ss, from, to, times) {
   return rows;
 }
 
+/** The batch list of the work sheet: [{ name, id }], every class once. The tab Batch List, or a tab the owner has with "batch" and "classroom id" in its name. */
+var LIST = null;
+function batches_() {
+  if (LIST && LIST.of === T.SHEET_ID) return LIST.list;
+  var ss = open_(T.SHEET_ID, 'work sheet'), seen = {}, list = [];
+  var sh = ss.getSheetByName(T.BATCHES) || ss.getSheets().filter(function (x) { return /batch/i.test(x.getName()) && /classroom id/i.test(x.getName()); })[0];
+  var v = sh && sh.getLastRow() > 1 ? sh.getRange(1, 1, sh.getLastRow(), sh.getLastColumn()).getDisplayValues() : [];
+  var c = { top: -1 };
+  v.slice(0, 3).forEach(function (r, i) {
+    var h = r.map(function (x) { return x.toLowerCase().replace(/[^a-z]/g, ''); }), at = function (names) { return names.reduce(function (n, x) { return n >= 0 ? n : h.indexOf(x); }, -1); };
+    var name = at(['newyearbatches', 'classroomname', 'batchname', 'classname']), id = at(['classroomid', 'classroomids']);
+    if (c.top < 0 && name >= 0 && id >= 0) c = { top: i, name: name, id: id };
+  });
+  if (c.top >= 0) v.slice(c.top + 1).forEach(function (r) {
+    var name = squash_(r[c.name]), id = r[c.id].trim().toLowerCase();
+    if (name && HEX.test(id) && !seen[id]) { seen[id] = true; list.push({ name: name, id: id }); }
+  });
+  LIST = { of: T.SHEET_ID, list: list };
+  return list;
+}
+/**
+ * An exam without a Classroom ID, given to a group like "Manthan&Sankal JEE Batches" (zone and centre APTS), becomes one row for each class of the batch list that belongs to the group.
+ * The same rule as in the owner's CSV Generator: the group's name is in the class name, and the curriculum too. Nothing fits = the row stays as it is and needs fixing.
+ */
+function ofBatches_(row) {
+  var group = String(row[C.CLASS]).toLowerCase(), curr = String(row[C.CURR]).toLowerCase().replace(/[^a-z0-9]/g, ''), words = [];
+  if (clean_(row[C.CLASS_ID]) || !group.trim() || !curr) return [row];
+  [['sankal', 'sankalp'], ['manthan', 'manthan'], ['dhristi', 'dhristi'], ['drishti', 'dhristi']].forEach(function (x) { if (group.indexOf(x[0]) >= 0) words.push(x[1]); });
+  if (!words.length) words = group.split(/[^a-z0-9]+/).filter(function (x) { return x.length >= 4 && !/^(batch|batches|neet|eapcet|apts|adilabad)$/.test(x); });
+  var fits = batches_().filter(function (b) {
+    var name = b.name.toLowerCase();
+    return words.some(function (w) { return name.indexOf(w) >= 0; }) && name.split(/[^a-z0-9]+/).indexOf(curr) >= 0;
+  });
+  var mine = batches_().filter(function (b) { return same_(b.name, row[C.CLASS]); }); // the row names one class, only its ID is empty
+  if (mine.length) fits = mine;
+  return !fits.length ? [row] : fits.map(function (b) { var copy = row.slice(); copy[C.CLASS] = b.name; copy[C.CLASS_ID] = b.id; copy.group = squash_(row[C.CLASS]); return copy; });
+}
+/** The list from the set-up page: [[classroom name, batch ID, classroom ID]]. Only the tab Batch List is ever written; a list the owner made in another tab stays as it is. */
+function batchTab_(ss, list) {
+  if (!list || !list.length) return;
+  var rows = list.slice(0, 5000).map(function (r) { return [squash_(r[0]), String(r[1] || '').trim(), String(r[2] || '').trim()]; });
+  if (rows.some(function (r) { return !r[0] || !HEX.test(r[2].toLowerCase()); })) throw new Error('The batch list has a row without a classroom name or without a correct classroom ID.');
+  var sh = ss.getSheetByName(T.BATCHES) || ss.insertSheet(T.BATCHES, ss.getNumSheets());
+  sh.clearContents();
+  room_(sh, rows.length + 1);
+  sh.getRange(1, 1, 1, 3).setValues([['Classroom Name', 'Batch ID', 'Classroom ID']]).setFontWeight('bold').setBackground('#f4b400');
+  sh.getRange(2, 1, rows.length, 3).setNumberFormat('@').setValues(rows);
+  LIST = null;
+}
+
 function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
-  var r = { name: name, key: key, cls: String(row[C.CLASS]).trim(), classId: String(row[C.CLASS_ID]).trim(), timeRaw: timeRaw, notes: [], fix: [] };
+  var r = { name: name, key: key, cls: String(row[C.CLASS]).trim(), classId: String(row[C.CLASS_ID]).trim(), centre: squash_(row[C.CENTRE]), timeRaw: timeRaw, notes: [], fix: [] };
   var curr = String(row[C.CURR]);
   var start = start_(timeRaw, usual);
   r.timeBad = start === null;
@@ -278,7 +387,8 @@ function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
   if (r.sunday) r.fix.push('exam is on a Sunday');
   r.testId = testId_(row[C.LINK]);
   if (!HEX.test(r.testId)) r.fix.push('no valid test link in ' + letter_(C.LINK) + sheetRow); // Rule C
-  if (!HEX.test(r.classId)) r.fix.push('no valid Classroom ID in ' + letter_(C.CLASS_ID) + sheetRow);
+  if (!HEX.test(r.classId)) r.fix.push('no valid Classroom ID in ' + letter_(C.CLASS_ID) + sheetRow + (r.classId ? '' : ', and no class of the batch list fits'));
+  if (row.group) r.notes.push('exam for ' + row.group + ', class from the batch list');
   var bio = [clean_(row[C.BOT]), clean_(row[C.ZOO])].filter(String).join(',');
   var parts = /neet/i.test(curr)
     ? [['Chemistry', clean_(row[C.CHEM])], ['Physics', clean_(row[C.PHY])], ['Biology', bio]]
@@ -294,9 +404,9 @@ var CLEAN_TIME = /^(\d{1,2}):(\d{2})\s*(AM|PM)(?= - |$)/i;
 /** "09:00 AM - 12:00 PM" -> 540, or null when it is written in another way */
 function cleanTime_(raw) { var m = raw.match(CLEAN_TIME); return m ? (Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]) : null; }
 /** How often each start time is clearly written in the test sheet: { 540: 256, 840: 32 } */
-function usual_(shown) {
+function usual_(times) {
   var n = {};
-  shown.forEach(function (r) { var t = cleanTime_(String(r[C.TIME]).trim()); if (t !== null) n[t] = (n[t] || 0) + 1; });
+  times.forEach(function (x) { var t = cleanTime_(String(x).trim()); if (t !== null) n[t] = (n[t] || 0) + 1; });
   return n;
 }
 /**
@@ -355,7 +465,8 @@ function chosen_(ss) {
 /** A new remark that keeps the chosen time of the old one. */
 function remark_(note, old) { var m = String(old || '').match(CHOSEN); return m && !CHOSEN.test(note) ? note + '; ' + m[0] : note; }
 /** tests = [{ classId, testId, start, time }], start as in the Upload Plan now, time = 'HH:MM'. The sheet's own time takes the choice away. Returns the tests that are not in the plan. */
-function testingTimes_(ss, tests) {
+function testingTimes_(ss, tests) { return once_(function () { return times_(ss, tests); }); }
+function times_(ss, tests) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), sh = tab_(ss, T.LOG);
   var jobs = tests.map(function (t) { return { t: t, p: plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0] }; });
   var bad = jobs.filter(function (j) { return !j.p || !HEX.test(j.t.testId) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(j.t.time); });
@@ -365,7 +476,7 @@ function testingTimes_(ss, tests) {
     var text = t.time === sheet ? '' : 'Time chosen by the owner: ' + t.time + ' (sheet ' + sheet + ')';
     if (had) {
       var rest = had.v[8].replace(CHOSEN, '').replace(/[;\s]+$/, '');
-      sh.getRange(had.row, 9).setNumberFormat('@').setValue(text ? (rest ? rest + '; ' : '') + text : rest);
+      put_(sh, 2, had.row, 9, [text ? (rest ? rest + '; ' : '') + text : rest]);
     } else if (text) addLog_(sh, t, p, now, ['', 'No', text]);
   });
   SpreadsheetApp.flush();
@@ -415,7 +526,7 @@ function sampleTab_(ss, from) {
   if (!sh) sh = ss.insertSheet(T.SAMPLE, ss.getNumSheets());
   var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
   var rows = buildRows_(from, addDays_(today, -30), addDays_(today, -1)).filter(function (r) { return !r.fix.length; });
-  rows = rows.sort(function (a, b) { return a.key < b.key ? 1 : -1; }).slice(0, 4).map(function (r) { return ['Ready', r.key, r.cls].concat(r.csv, [r.notes.join('; '), '']); });
+  rows = rows.sort(function (a, b) { return a.key < b.key ? 1 : -1; }).slice(0, 4).map(function (r) { return ['Ready', r.key, r.cls].concat(r.csv, [r.notes.join('; '), '', r.centre]); });
   sh.getRange('A1').setValue(mark).setFontWeight('bold');
   sh.getRange(4, 1, 1, HEAD.length).setValues([HEAD]).setFontWeight('bold').setBackground('#f4b400');
   sh.getRange(5, 1, 4, HEAD.length).clearContent();
@@ -498,9 +609,9 @@ function doPost(e) {
       if (out.length) return json_({ error: 'The upload plan has changed: ' + out.join(', ') + '. Please start again.' });
       return json_(testingBuildPlan() ? { ok: true } : { error: 'The sheet is busy. Please try again.' });
     }
-    try { out = (body.do === 'csv' ? testingCsv_ : testingRecord_)(open_(T.SHEET_ID, 'work sheet'), body.tests); } finally { lock.releaseLock(); }
+    try { out = (body.do === 'csv' ? testingCsv_ : testingRecord_)(open_(T.SHEET_ID, 'work sheet'), body.tests, body.span); } finally { lock.releaseLock(); }
     if (body.do === 'csv') return json_({ tests: out });
-    testingBuildPlan();
+    if (!body.more) testingBuildPlan(); // more = the next part of the same list is coming
     return json_({ tests: out });
   } catch (err) { return json_({ error: String(err.message || err) }); }
 }
@@ -513,20 +624,53 @@ function csvRow_(o) {
   return v;
 }
 
-/** tests = [{ classId, testId, start, id, grace }]. Only tests of the upload plan are accepted. Returns [{ title, ok, tab, why }]. */
-function testingRecord_(ss, tests) {
+/**
+ * With many centres there can be hundreds of tests. Inside once_ every tab is read once (rowsOf_), and put_ keeps in mind what it writes.
+ * Without this each test would read all tabs again, and Google stops a script after 6 minutes.
+ */
+var MEMO = null;
+function once_(f) { MEMO = {}; try { return f(); } finally { MEMO = null; } }
+/** Writes cells of one row as text. first = the first row that rowsOf_ reads in this tab. */
+function put_(sh, first, row, col, cells) {
+  sh.getRange(row, col, 1, cells.length).setNumberFormat('@').setValues([cells]);
+  var had = MEMO && MEMO[sh.getName() + '|' + first];
+  if (!had) return;
+  while (had.length <= row - first) had.push(['', '', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+  cells.forEach(function (c, i) { had[row - first][col - 1 + i] = String(c).trim(); });
+}
+/** The first empty row below the rows of a tab. */
+function next_(sh, first, cols) {
+  if (!MEMO) return Math.max(sh.getLastRow() + 1, first);
+  var row = first + rowsOf_(sh, first, cols).length, k = sh.getName() + '|max';
+  if (!MEMO[k] || MEMO[k] < row) { room_(sh, row); MEMO[k] = sh.getMaxRows(); }
+  return row;
+}
+/** Makes the tab longer when this row does not fit. */
+function room_(sh, row) { var max = sh.getMaxRows(); if (max < row) sh.insertRowsAfter(max, row - max + 200); }
+/** The VLC_Classroom_* tabs. */
+function uploads_(ss) {
+  if (MEMO && MEMO.uploads) return MEMO.uploads;
+  var list = ss.getSheets().map(function (sh) { return { sh: sh, name: sh.getName() }; }).filter(function (x) { return /^VLC_Classroom_/.test(x.name); });
+  if (MEMO) MEMO.uploads = list;
+  return list;
+}
+
+/** tests = [{ classId, testId, start, id, grace }]. Only tests of the upload plan are accepted. Returns [{ title, ok, tab, why }]. span = [first, last] exam date of the whole run, for the name of a new tab. */
+function testingRecord_(ss, tests, span) { return once_(function () { return record_(ss, tests, span); }); }
+function record_(ss, tests, span) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date();
   var stamp = Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm'), fresh = [];
   var out = tests.map(function (t) {
     var p = plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0];
     if (!p || !HEX.test(t.id) || !HEX.test(t.testId)) return { title: String(t.testId), ok: false, why: 'not in the upload plan' };
     var at = findUpload_(ss, t);
-    if (at) at.sheet.getRange(at.row, 1).setNumberFormat('@').setValue(t.id); else fresh.push({ t: t, p: p });
+    if (at) put_(at.sheet, 3, at.row, 1, [t.id]); else fresh.push({ t: t, p: p });
     logId_(ss, t, p, stamp, now);
     return { title: p[5], t: t, p: p };
   });
-  if (fresh.length) newUpload_(ss, fresh, now);
+  if (fresh.length) newUpload_(ss, fresh, now, span);
   SpreadsheetApp.flush();
+  MEMO = {};
   return out.map(function (o) { // read back
     if (!o.t) return o;
     var at = findUpload_(ss, o.t), row = logRow_(ss, o.t, o.p), ok = !!at && at.id === o.t.id && !!row && row.v[6] === o.t.id && row.v[7] === 'Yes';
@@ -535,15 +679,19 @@ function testingRecord_(ss, tests) {
 }
 
 function rowsOf_(sh, first, cols) {
-  var n = sh.getLastRow() - first + 1;
-  return n < 1 ? [] : sh.getRange(first, 1, n, cols).getDisplayValues().map(function (r) { return r.map(function (c) { return c.trim(); }); });
+  var k = MEMO && sh.getName() + '|' + first;
+  if (MEMO && MEMO[k]) return MEMO[k];
+  var n = sh.getLastRow() - first + 1, rows = n < 1 ? [] : sh.getRange(first, 1, n, cols).getDisplayValues().map(function (r) { return r.map(function (c) { return c.trim(); }); });
+  if (MEMO) MEMO[k] = rows;
+  return rows;
 }
 
 /** The row of this test in a VLC_Classroom_* tab: same Classroom ID, Test ID and start time. */
 function findUpload_(ss, t) {
   var hit = null;
-  ss.getSheets().forEach(function (sh) {
-    if (hit || !/^VLC_Classroom_/.test(sh.getName())) return;
+  uploads_(ss).forEach(function (x) {
+    var sh = x.sh;
+    if (hit) return;
     rowsOf_(sh, 3, 15).forEach(function (r, i) { if (!hit && r[1] === t.classId && r[10] === t.testId && r[4] === t.start) hit = { sheet: sh, row: i + 3, id: r[0], v: r }; });
   });
   return hit;
@@ -555,7 +703,8 @@ function findUpload_(ss, t) {
  * done = already scheduled in V-Tools. The others get a row in the Test Log that says No (see logWait_), like the other runners do.
  * Returns [{ title, ok, tab, why }], after reading everything back.
  */
-function testingCsv_(ss, tests) {
+function testingCsv_(ss, tests, span) { return once_(function () { return makeCsv_(ss, tests, span); }); }
+function makeCsv_(ss, tests, span) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), fresh = [], moved = [];
   var equal = function (a, b) { return a.map(squash_).join('|') === b.map(squash_).join('|'); };
   var out = tests.map(function (t) {
@@ -567,9 +716,10 @@ function testingCsv_(ss, tests) {
     if (!t.done) logWait_(ss, t, p, now);
     return { title: p[5], t: t, p: p };
   });
-  if (fresh.length) newUpload_(ss, fresh, now);
-  moved.forEach(function (o) { var old = findUpload_(ss, o.t) && findMoved_(ss, o.t, o.p, plan, now); if (old) old.sheet.deleteRow(old.row); }); // only after the new row is there
+  if (fresh.length) newUpload_(ss, fresh, now, span);
+  moved.forEach(function (o) { var old = findUpload_(ss, o.t) && findMoved_(ss, o.t, o.p, plan, now); if (old) { old.sheet.deleteRow(old.row); MEMO = {}; } }); // only after the new row is there
   SpreadsheetApp.flush();
+  MEMO = {};
   return out.map(function (o) { // read back
     if (!o.t) return o;
     var at = findUpload_(ss, o.t), ok = !!at && equal(at.v, csvRow_(o));
@@ -580,8 +730,8 @@ function testingCsv_(ss, tests) {
 /** The same class and Test ID with another start time that the plan does not have any more, and that is not over: the exam was moved. fits = its tab covers the new day. */
 function findMoved_(ss, t, p, plan, now) {
   var hit = null, today = Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), key = function (s) { var d = s.match(/^(\d\d).(\d\d).(\d{4})/); return d ? d[3] + '-' + d[2] + '-' + d[1] : ''; };
-  ss.getSheets().forEach(function (sh) {
-    var m = sh.getName().match(/^VLC_Classroom_(\d\d-\d\d-\d{4})_to_(\d\d-\d\d-\d{4})_/);
+  uploads_(ss).forEach(function (u) {
+    var sh = u.sh, m = u.name.match(/^VLC_Classroom_(\d\d-\d\d-\d{4})_to_(\d\d-\d\d-\d{4})_/);
     if (hit || !m) return;
     rowsOf_(sh, 3, 15).forEach(function (r, i) {
       if (hit || r[1] !== t.classId || r[10] !== t.testId || r[4] === t.start || key(r[4]) < today) return;
@@ -593,14 +743,14 @@ function findMoved_(ss, t, p, plan, now) {
 }
 
 function putUpload_(sh, row, v, cls) {
-  sh.getRange(row, 1, 1, 15).setNumberFormat('@').setValues([v]);
+  put_(sh, 3, row, 1, v);
   sh.getRange(row, 6).setNumberFormat('0').setValue(Number(v[5]));
   sh.getRange(row, 2).setNote(cls);
 }
 
 /** No tab has these tests yet: make one from the newest VLC_Classroom_* tab, so it looks the same (SOP section 4). */
-function newUpload_(ss, fresh, now) {
-  var dmy = function (k) { return k.split('-').reverse().join('-'); }, days = fresh.map(function (x) { return x.p[1]; }).sort();
+function newUpload_(ss, fresh, now, span) {
+  var dmy = function (k) { return k.split('-').reverse().join('-'); }, days = fresh.map(function (x) { return x.p[1]; }).concat((span || []).filter(function (d) { return /^\d{4}-\d\d-\d\d$/.test(d); })).sort();
   var name = 'VLC_Classroom_' + dmy(days[0]) + '_to_' + dmy(days[days.length - 1]) + '_' + Utilities.formatDate(now, T.TZ, 'dd-MM-yyyy');
   var old = ss.getSheets().filter(function (x) { return /^VLC_Classroom_/.test(x.getName()); })[0], sh = ss.getSheetByName(name);
   if (!sh && !old) sh = firstUpload_(ss, name);
@@ -611,8 +761,9 @@ function newUpload_(ss, fresh, now) {
     ss.setActiveSheet(sh);
     ss.moveActiveSheet(old.getIndex());
   }
+  if (MEMO) MEMO.uploads = null; // there may be a new tab
   fresh.forEach(function (x) {
-    var row = Math.max(sh.getLastRow() + 1, 3), to = sh.getRange(row, 1, 1, 15);
+    var row = next_(sh, 3, 15), to = sh.getRange(row, 1, 1, 15);
     if (row > 4) sh.getRange(row % 2 ? 3 : 4, 1, 1, 15).copyTo(to, { formatOnly: true });
     putUpload_(sh, row, csvRow_(x), x.p[2]);
   });
@@ -633,8 +784,9 @@ function firstUpload_(ss, name) {
 
 function logDay_(key) { return Utilities.formatDate(new Date(key + 'T12:00:00+05:30'), T.TZ, 'dd-MMM-yyyy'); }
 function logRow_(ss, t, p) {
-  var day = logDay_(p[1]), all = rowsOf_(tab_(ss, T.LOG), 2, 9).map(function (v, i) { return { row: i + 2, v: v }; });
-  all = all.filter(function (x) { return x.v[2] === t.classId && ('0' + x.v[1]).slice(-11) === day; });
+  var day = logDay_(p[1]), all = [];
+  rowsOf_(tab_(ss, T.LOG), 2, 9).forEach(function (v, i) { if (v[2] === t.classId) all.push({ row: i + 2, v: v }); });
+  all = all.filter(function (x) { return ('0' + x.v[1]).slice(-11) === day; });
   return all.filter(function (x) { return x.v[5].toLowerCase() === t.testId; })[0] || all.filter(function (x) { return x.v[4].toLowerCase() === p[5].toLowerCase(); })[0];
 }
 function logId_(ss, t, p, stamp, now) {
@@ -642,7 +794,7 @@ function logId_(ss, t, p, stamp, now) {
   if (had && had.v[6] === t.id && had.v[7] === 'Yes' && had.v[5] === t.testId) return; // already right: leave the remark alone
   var note = 'Scheduled; found in V-Tools by the Test Scheduling Planner ' + stamp + ' (Linked=Yes, Cancelled=No; start ' + t.start + ')' +
     (had && HEX.test(had.v[6]) && had.v[6] !== t.id ? '; replaces Listing ID ' + had.v[6] : '');
-  if (had) { sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, t.id, 'Yes', remark_(note, had.v[8])]]); return; }
+  if (had) { put_(sh, 2, had.row, 6, [t.testId, t.id, 'Yes', remark_(note, had.v[8])]); return; }
   addLog_(sh, t, p, now, [t.id, 'Yes', note]);
 }
 /**
@@ -652,11 +804,11 @@ function logId_(ss, t, p, stamp, now) {
 function logWait_(ss, t, p, now) {
   var sh = tab_(ss, T.LOG), had = logRow_(ss, t, p), note = 'Not scheduled yet; CSV made by the Test Scheduling Planner ' + Utilities.formatDate(now, T.TZ, 'dd-MMM HH:mm');
   if (!had) addLog_(sh, t, p, now, ['', 'No', note]);
-  else if (had.v[7] === 'Yes' && !t.id && HEX.test(had.v[6])) sh.getRange(had.row, 6, 1, 4).setNumberFormat('@').setValues([[t.testId, '', 'No', remark_('The old one (' + had.v[6] + ') was cancelled, this will be scheduled as new. ' + note, had.v[8])]]);
-  else if (had.v[7] !== 'Yes' && had.v[5] !== t.testId) sh.getRange(had.row, 6).setNumberFormat('@').setValue(t.testId); // the test link came later
+  else if (had.v[7] === 'Yes' && !t.id && HEX.test(had.v[6])) put_(sh, 2, had.row, 6, [t.testId, '', 'No', remark_('The old one (' + had.v[6] + ') was cancelled, this will be scheduled as new. ' + note, had.v[8])]);
+  else if (had.v[7] !== 'Yes' && had.v[5] !== t.testId) put_(sh, 2, had.row, 6, [t.testId]); // the test link came later
 }
 function addLog_(sh, t, p, now, end) {
-  var row = sh.getLastRow() + 1, to = sh.getRange(row, 1, 1, 9);
-  if (row > 2) sh.getRange(row - 1, 1, 1, 9).copyTo(to, { formatOnly: true });
-  to.setNumberFormat('@').setValues([[Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), logDay_(p[1]), t.classId, p[2], p[5], t.testId].concat(end)]);
+  var row = next_(sh, 2, 9);
+  if (row > 2) sh.getRange(row - 1, 1, 1, 9).copyTo(sh.getRange(row, 1, 1, 9), { formatOnly: true });
+  put_(sh, 2, row, 1, [Utilities.formatDate(now, T.TZ, 'yyyy-MM-dd'), logDay_(p[1]), t.classId, p[2], p[5], t.testId].concat(end));
 }

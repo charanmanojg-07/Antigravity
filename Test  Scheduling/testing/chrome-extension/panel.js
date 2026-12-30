@@ -12,14 +12,15 @@
     button:disabled{opacity:.6;cursor:default} button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
     [hidden],#win:has(section:empty){display:none!important}
     #win{box-sizing:border-box;display:flex;flex-direction:column;width:min(860px,calc(100vw - 48px));max-height:min(70vh,calc(100vh - 100px));background:#fff;border:2px solid #f4b400;border-radius:10px;margin-bottom:10px;box-shadow:0 6px 24px #0003} #win:has(section.live){width:min(380px,calc(100vw - 48px))}
-    #win.max,#win.max:has(section.live){width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none}
+    #win.max,#win.max:has(section.live){width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none} #win:has(section.ask){width:min(1100px,calc(100vw - 48px));max-height:calc(100vh - 100px)}
     header{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;border-bottom:1px solid #dde3e8;color:#8a5300} header b{flex:1;font-size:13px} header button{width:32px;height:28px;padding:0;background:none;color:#1f2933;font-size:16px} header button:hover{background:#fdf1e6}
     #mini{box-sizing:border-box;width:280px;max-width:calc(100vw - 48px);text-align:left;background:#fff;color:#8a5300;border:2px solid #f4b400;margin-bottom:10px;box-shadow:0 6px 24px #0003} #mini small{font-weight:400;max-height:4.4em;overflow:hidden}
     section{min-height:0;overflow:auto;padding:14px} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
     th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid #dde3e8} th{border:0;color:#52606d;font-weight:600} td:first-child{white-space:nowrap}
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
-    .foot{position:sticky;bottom:-14px;margin:0 -14px -14px;padding:10px 14px;background:#fff;border-top:1px solid #dde3e8} .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slot ul{margin:8px 0 0;padding-left:18px} .slot li{color:#1f2933}
+    .foot{position:sticky;bottom:-14px;margin:0 -14px -14px;padding:10px 14px;background:#fff;border-top:1px solid #dde3e8} .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slots{display:flex;flex-wrap:wrap;gap:12px} .slots .slot{flex:1 1 260px} .ask h3{font-size:15px;margin:4px 0 8px} .pick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin-bottom:8px} .pick label,.exams label{display:inline-flex;align-items:center;gap:8px;font-weight:600;min-height:32px;cursor:pointer}
+    .ask input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#8a5300} .ask input:focus-visible{outline:3px solid #1a73e8;outline-offset:2px} .exams{overflow-x:auto;margin-bottom:12px;border:1px solid #dde3e8;border-radius:8px} .exams td{vertical-align:middle} .exams td:nth-child(2){min-width:130px} .exams input[type=time]{box-sizing:border-box;width:130px;height:36px;font:15px system-ui,sans-serif;padding:6px 8px;border:1px solid #9aa5b1;border-radius:8px} .exams tr.off td{color:#7b8794;background:#f5f7fa} .exams tr.place td{background:#fdf6ec} .exams small{white-space:normal}
     .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{overflow-x:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} 
     nav{width:270px;max-width:calc(100vw - 48px);max-height:calc(100vh - 100px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -52,14 +53,14 @@
     }
   }
 
-  // Every listing of the planned classes, 8 days either side: { classId: [listings] }
+  // Every listing of the planned classes, 8 days either side: { classId: [listings] }. Four classes at a time, because with several centres there can be hundreds.
   async function search(plan, say) {
-    const found = {};
-    for (const [i, p] of plan.entries()) {
-      say?.(i + 1, plan.length);
-      const mine = plan.filter(x => x.classId === p.classId && x.start).map(x => x.start);
-      if (p.classId && mine.length) found[p.classId] ??= await listings(p.classId, Math.min(...mine) - 8 * DAY, Math.max(...mine) + 8 * DAY);
-    }
+    const found = {}, times = {};
+    for (const p of plan) if (/^[0-9a-f]{24}$/.test(p.classId) && p.start) (times[p.classId] ??= []).push(p.start);
+    const ids = Object.keys(times), all = ids.length;
+    let done = 0;
+    const next = async () => { for (let id; (id = ids.shift());) { found[id] = await listings(id, Math.min(...times[id]) - 8 * DAY, Math.max(...times[id]) + 8 * DAY); say?.(++done, all); } };
+    await Promise.all([next(), next(), next(), next()]);
     return found;
   }
 
@@ -152,40 +153,57 @@
     return { yes, end: async said => { const m = await sent; if (m.id) await tg({ tg: 'end', key: m.key, id: m.id, text: said }).catch(() => {}); } };
   }
 
-  // Which time shall the exams start? Asked before anything is scheduled, here and in Telegram; the first answer counts (owner, 23-Dec-2026).
-  // Here only the times, because the grace time was chosen before Start; in Telegram both. Nobody answers until midnight = nothing is scheduled.
-  async function askTimes(form, keep) {
-    const place = el('div', '', 'ask'), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('div', '', 'foot');
+  // Which time shall the exams start, and which exams are scheduled? Asked before anything is scheduled, here and in Telegram; the first answer counts (owner, 23 and 30-Dec-2026).
+  // On top the times of the morning and the afternoon, below them every exam with a tick and its own time. An exam whose time is not changed has the time of its session.
+  // Here without the grace time, because it was chosen before Start; in Telegram with it. Nobody answers until midnight = nothing is scheduled.
+  async function askTimes(first, top) {
+    const form = structuredClone(first), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('div', '', 'foot');
     let settle, over = false;
-    const answer = new Promise(r => { settle = r; }), day = keyOf(Date.now());
-    const inputs = form.slots.map(s => {
-      const block = el('div', '', 'slot'), mine = form.tests.filter(t => t.slot === s.name), list = el('ul');
+    const answer = new Promise(r => { settle = r; }), day = keyOf(Date.now()), draw = [], times = [];
+    const show_ = () => { draw.forEach(f => f()); wrong.textContent = ''; };
+    const tick = (text, tests, hint) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; if (hint) x.setAttribute('aria-label', hint); l.append(x, text); x.onchange = () => { tests.forEach(t => { t.skip = !x.checked; }); show_(); }; draw.push(() => { const on = tests.filter(t => !t.skip).length; x.checked = on === tests.length; x.indeterminate = on > 0 && on < tests.length; }); return l; };
+    const clockField = (hint, get, set) => { const x = el('input'); x.type = 'time'; if (hint) x.setAttribute('aria-label', hint); x.onchange = () => { set(x.value); show_(); }; draw.push(() => { if (!x.validity.badInput) x.value = get(); }); times.push(x); return x; };
+
+    const slots = el('div', '', 'slots');
+    for (const s of form.slots) {
+      const block = el('div', '', 'slot'), l = el('label', `${s.name} start time`);
       block.append(el('b', slotText(s)));
-      if (s.todo) {
-        const l = el('label', `${s.name} start time`), x = el('input');
-        x.type = 'time'; x.value = s.time; l.append(x); block.append(l);
-        if (!s.time) block.append(el('small', 'These exams have different times in the sheet. Leave it empty to keep them.'));
-        for (const t of mine) list.append(el('li', t.name));
-        block.append(list);
-        place.append(block);
-        return { name: s.name, x };
+      if (s.todo) { l.append(clockField('', () => s.time, v => { s.time = v; })); block.append(l); if (!s.time) block.append(el('small', 'These exams have different times in the sheet. Leave it empty to keep them.')); }
+      slots.append(block);
+    }
+    const table = el('table'), head = table.insertRow(), wrap = el('div', '', 'exams'), places = [...new Set([...form.tests, ...form.busy].map(t => t.place))].sort();
+    ['Schedule', 'Batch', 'Exam', 'Date', 'Session', 'Start time'].forEach(h => head.append(el('th', h)));
+    for (const place of places) {
+      const mine = form.tests.filter(t => t.place === place), busy = form.busy.filter(t => t.place === place);
+      if (places.length > 1 && !mine.length) { const tr = table.insertRow(), td = el('td', `${place || 'No centre'}: all scheduled already`); tr.className = 'place'; td.colSpan = 6; tr.append(td); }
+      else if (places.length > 1) { const tr = table.insertRow(), td = el('td'); tr.className = 'place'; td.colSpan = 6; td.append(tick(`${place || 'No centre'}: ${exams(mine.length)}`, mine)); tr.append(td); }
+      for (const t of mine) {
+        const tr = table.insertRow(), cell = (...x) => { const td = el('td'); td.append(...x); tr.append(td); }, time = clockField(`Start time of ${t.title}, ${who(t)}`, () => timeOf(form, t), v => { t.own = v && v !== (form.slots.find(s => s.name === t.slot).time || t.at) ? v : ''; }), own = el('small');
+        cell(tick('', [t], `Schedule ${t.title}, ${who(t)}`)); cell(t.batch); cell(el('b', t.title)); cell(t.date.split('-').reverse().join('-')); cell(t.slot); cell(time, own);
+        const before = t.skip;
+        draw.push(() => { tr.className = t.skip ? 'off' : ''; time.disabled = t.skip; own.textContent = t.skip ? before ? 'Ignored, as last time' : 'Ignored' : [t.own && 'Only this exam', t.fix && 'Already in V-Tools, will be corrected: ' + t.fix].filter(Boolean).join('. '); });
       }
-      place.append(block);
-    }).filter(Boolean);
+      for (const t of busy) { const tr = table.insertRow(); tr.className = 'off'; for (const x of ['Already scheduled', t.batch, t.title, t.date.split('-').reverse().join('-'), t.slot, clock(t.at)]) tr.append(el('td', x)); tr.cells[0].className = 'ok'; }
+    }
+    wrap.append(table);
+    const count = el('span'), pick = el('div', '', 'pick');
+    draw.push(() => { count.textContent = chosenText(form); });
+    pick.append(tick('All exams', form.tests), count);
     confirm.onclick = () => {
-      const now = { ...form, slots: form.slots.map(s => ({ ...s, time: inputs.find(i => i.name === s.name)?.x.value ?? s.time })) }, bad = inputs.some(i => i.x.validity.badInput) ? 'Please type the whole time.' : timeError(now);
+      const bad = times.some(x => !x.disabled && x.validity.badInput) ? 'Please type the whole time.' : timeError(form);
       wrong.textContent = bad;
-      if (!bad) settle({ go: true, form: now });
+      if (!bad) settle({ go: true, form });
     };
     stop.onclick = () => settle({ why: 'You pressed Stop' });
     foot.append(wrong, confirm, ' ', stop, note);
-    box.className = 'live';
-    box.replaceChildren(...keep, el('p', 'Do you want to change the start time?', 'do'), place, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before.`), foot);
-    now('Waiting for the start times. Click to answer.');
+    box.className = 'ask';
+    box.replaceChildren(top, el('h3', '1. Do you want to change the start time?'), slots, el('h3', '2. Which exams shall be scheduled?'), el('p', 'Take the tick away to ignore an exam. Change a time in the list to change only that exam.'), pick, wrap, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before. Exams that are already scheduled in V-Tools are not changed.`), foot);
+    show_();
+    now('Waiting for the start times and the exams. Click to answer.');
     see('box');
-    box.scrollTop = keep.reduce((h, e) => h + e.offsetHeight, 0); // the question first, the steps above it
+    box.scrollTop = 0;
     const late = setInterval(() => { if (keyOf(Date.now()) !== day) settle({ why: 'Nobody confirmed the start times until midnight' }); }, 30000);
-    const sent = tg({ tg: 'form', form }).catch(e => { note.textContent = `${e.message} Please answer here.`; return {}; });
+    const sent = tg({ tg: 'form', form: first }).catch(e => { note.textContent = `${e.message} Please answer here.`; return {}; });
     sent.then(async m => {
       if (m.off) note.textContent = 'Telegram is not connected, so please answer here.';
       if (!m.id) return;
@@ -199,15 +217,16 @@
     const got = await answer;
     over = true;
     clearInterval(late);
-    const said = got.go ? `Confirmed.\n${askable(got.form).map(s => `${s.name}: ${timeText(s)}\n`).join('')}Joining Grace Time: ${got.form.grace} minutes\n\nNow I check and make the CSV. I ask you once more before Confirm changes.` : `${got.why}. Nothing was scheduled.`;
+    const own = got.go ? picked(got.form).filter(t => t.own) : [], ignored = got.go ? got.form.tests.filter(t => t.skip) : [], few = (name, list) => list.length ? `\n\n${name} (${list.length})\n${list.slice(0, 20).map(t => '- ' + examLine(got.form, t)).join('\n')}${list.length > 20 ? `\nand ${list.length - 20} more` : ''}` : '';
+    const said = got.go ? `Confirmed.\n${askable(got.form).map(s => `${s.name}: ${timeText(s)}\n`).join('')}Joining Grace Time: ${got.form.grace} minutes\n${chosenText(got.form)}${few('Own time', own)}${few('Ignored', ignored)}\n\n${picked(got.form).length ? 'Now I check and make the CSV. I ask you once more before Confirm changes.' : 'No exam is scheduled.'}` : `${got.why}. Nothing was scheduled.`;
     sent.then(m => m.id && tg({ tg: 'end', key: m.key, id: m.id, text: `${form.title}\n\n${said}` })).catch(() => {});
     return got;
   }
 
-  // The tests of the chosen days -> V-Tools -> what to do -> CSV. grace = the chosen 30 or 180, or nothing
-  async function prepare(days, grace, say) {
+  // The tests of the chosen days -> V-Tools -> what to do -> CSV. grace = the chosen 30 or 180, or nothing. left = the exams the owner left out
+  async function prepare(days, grace, say, left) {
     const plan = withGrace(readPlan(await ask('plan')), grace), mine = plan.filter(p => inWindow(p, Date.now(), days)), found = await search(mine, say);
-    const jobs = mine.map(p => ({ p, d: decide(p, found[p.classId] || [], plan) })), todo = jobs.filter(j => toUpload(j.p, j.d, Date.now(), days));
+    const jobs = mine.map(p => ({ p, d: leaveOut(p, decide(p, found[p.classId] || [], plan), left) })), todo = jobs.filter(j => toUpload(j.p, j.d, Date.now(), days));
     return { plan, jobs, todo, csv: todo.length ? makeCsv(todo) : '' };
   }
   // The finished CSV against the planner and a second V-Tools search
@@ -227,7 +246,7 @@
     ['Exam', 'Class', 'Test', 'In V-Tools now', 'Result'].forEach(h => head.append(el('th', h)));
     for (const { p, d } of jobs) {
       const tr = table.insertRow(), now = el('td'), res = el('td');
-      [p.date, shortClass(p.cls), p.title].forEach(t => tr.append(el('td', t)));
+      [p.date, who(p), p.title].forEach(t => tr.append(el('td', t)));
       for (const l of d.seen) now.append(el('small', `Listing ${l.id}: linked ${yes(l.testId)}, cancelled ${yes(l.isTestCancelled)}, ${show(l.testStartTime)}`));
       if (!d.seen.length) now.append(el('small', 'No listing'));
       res.append(el('div', d.act, /^Already sch/.test(d.act) ? 'ok' : /^Would/.test(d.act) ? 'do' : 'stop'), el('small', d.why + '.'));
@@ -238,19 +257,32 @@
 
   // Puts Listing IDs that V-Tools shows as live, linked and right into the sheet. Says in one line what happened; never stops the run.
   async function writeIds(jobs) {
-    const got = await chrome.runtime.sendMessage({ record: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id, grace: d.grace })) }).catch(() => null);
+    const got = await inParts(jobs, (part, more) => chrome.runtime.sendMessage({ record: part.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id, grace: d.grace })), span: spanOf(jobs), more }));
     if (got?.off) return { cls: 'do', text: 'The Listing IDs are not in the sheet yet. Please copy them into the Test Log.' };
     const bad = got?.tests ? got.tests.filter(t => !t.ok) : null;
     if (!bad || bad.length) return { cls: 'stop', text: 'Not written to the sheet: ' + (bad ? bad.map(t => `${t.title} (${t.why})`).join(', ') : got?.error || 'No answer.') + ' Please copy them into the Test Log yourself.' };
     return { cls: 'ok', text: `${jobs.length} Listing ID(s) written to the Test Log and to column A of ${[...new Set(got.tests.map(t => t.tab))].join(', ')}.` };
   }
 
+  // Long lists go to the sheet in parts of 150 tests, because Google stops a script that works too long. The first part that fails ends it. Returns one answer for all.
+  async function inParts(jobs, send) {
+    const tests = [];
+    for (let i = 0; i < jobs.length; i += 150) {
+      if (jobs.length > 150) now(`Writing to the work sheet: ${i} of ${jobs.length} tests`);
+      const got = await send(jobs.slice(i, i + 150), i + 150 < jobs.length).catch(() => null);
+      if (!got?.tests) return got;
+      tests.push(...got.tests);
+    }
+    return { tests };
+  }
+  const spanOf = jobs => { const days = jobs.map(j => j.p.date).sort(); return [days[0], days.at(-1)]; };
+
   // The CSV as a tab in the work sheet, before any upload (owner, 23-Dec-2026). Three tries. Returns the names of the tabs.
   async function writeCsv(jobs) {
     let got;
     for (let i = 0; i < 3; i++) {
       if (i) await new Promise(r => setTimeout(r, 4000));
-      got = await chrome.runtime.sendMessage({ rows: jobs.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '', done: !/^Would/.test(d.act), grace: d.grace || p.grace })) }).catch(() => null);
+      got = await inParts(jobs, part => chrome.runtime.sendMessage({ rows: part.map(({ p, d }) => ({ classId: p.classId, testId: p.testId, start: p.raw[7], id: d.id || '', done: !/^Would/.test(d.act), grace: d.grace || p.grace })), span: spanOf(jobs) }));
       if (got?.off || got?.tests?.every(t => t.ok)) break;
     }
     if (got?.off) throw new Error('The CSV was not made in the work sheet: this copy has no connection to Google Sheets.');
@@ -267,13 +299,14 @@
       const live = d.seen.filter(l => !l.isTestCancelled), gone = d.seen.filter(l => l.isTestCancelled), tr = table.insertRow();
       const cell = (text, cls, ...small) => { const td = el('td'); td.append(el('div', text, cls), ...small.map(t => el('small', t))); tr.append(td); };
       const each = f => live.map(f).join('; ') || nothing, same = l => l.testStartTime === p.start && GRACE.includes(graceOf(l)) && l.resultDateTime === p.result;
-      cell(p.title, '', shortClass(p.cls), show(p.start));
+      cell(p.title, '', who(p), show(p.start));
       cell(each(l => l.id).replace(nothing, 'None'));
       cell(live.length ? 'No' : gone.length ? 'Yes' : nothing, '', ...gone.map(l => `Old listing ${l.id} is cancelled, not used`));
       cell(each(l => l.testId === p.testId ? 'Yes, ours' : l.testId ? 'Yes, another one' : 'No'));
       cell(each(l => same(l) ? `Same as the sheet, ${graceText(graceOf(l))}` : `Different: ${show(l.testStartTime)}, late joining until ${show(l.joiningGraceTime)}, result ${show(l.resultDateTime)}`));
       if (d.act === 'Already scheduled') cell('Already scheduled, no upload', 'ok');
       else if (/^Would/.test(d.act)) cell('This test should be scheduled', 'do', d.act.replace('Would', 'Upload will') + '. ' + d.why, `Joining grace time: ${p.grace} minutes`);
+      else if (d.act === LEFT) cell('Ignored, as you chose', '', 'It will not be scheduled');
       else { const x = facts(p, d); cell('Not scheduled. ' + d.act, 'stop', ...(x.missing ? ['Missing in the sheet: ' + x.missing] : []), d.why); }
     }
     wrap.append(table);
@@ -306,36 +339,39 @@
     done('ok', count + ' test(s) on these days');
     if (old) add('Upload Plan')('stop', old + 'check again.');
     done = add('Check V-Tools');
-    const count_ = (n, all) => now(`Checking V-Tools: ${n} of ${all} tests`);
+    const count_ = (n, all) => now(`Checking V-Tools: ${n} of ${all} classes`);
     let x = await prepare(days, grace, count_);
     r.jobs = x.jobs;
     if (upload && x.todo.length) {
       done('ok', `${x.todo.length} of ${x.jobs.length} test(s) to schedule`);
-      done = add('Start times');
-      const today = keyOf(Date.now()), got = await askTimes(timeForm(x.jobs, x.todo, title, grace), [top, steps]);
+      done = add('Start times and exams');
+      const today = keyOf(Date.now()), before = (await chrome.storage.local.get('left')).left, got = await askTimes(timeForm(x.jobs, x.todo, title, grace, before), top);
+      box.className = 'live';
       box.replaceChildren(top, steps);
       if (!got.go) throw new Error(`Stopped. ${got.why}. Nothing was scheduled.`);
       if (keyOf(Date.now()) !== today) throw new Error('Stopped. A new day has started. Please start again.');
       r.grace = grace = got.form.grace;
       top.textContent = heading();
+      await chrome.storage.local.set({ left: keepLeft(got.form, before) }); // next time these exams come without a tick
+      r.left = new Set(got.form.tests.filter(t => t.skip).map(leftKey));
       const changed = picked(got.form).filter(t => t.time !== t.at);
       if (changed.length) {
         now('Writing the new times to the work sheet...');
         const wrote = await chrome.runtime.sendMessage({ times: changed.map(t => ({ classId: t.classId, testId: t.testId, start: t.start, time: t.time })) }).catch(() => null);
         if (!wrote?.ok) throw new Error('The new times could not be written to the work sheet, so nothing was scheduled. ' + (wrote?.error || 'No answer.'));
       }
-      done('ok', askable(got.form).map(s => `${s.name} ${timeText(s)}`).join(', ') + `, grace time ${grace} minutes`);
+      done('ok', askable(got.form).map(s => `${s.name} ${timeText(s)}`).join(', ') + `, grace time ${grace} minutes. ${chosenText(got.form)}`);
       done = add('Check V-Tools again');
-      x = await prepare(days, grace, count_);
+      x = await prepare(days, grace, count_, r.left);
       r.jobs = x.jobs;
       const wrong = changed.filter(t => !x.plan.some(p => p.classId === t.classId && p.testId === t.testId && p.date === t.date && hm(p.start) === t.time));
       if (wrong.length) throw new Error('The new time is not in the Upload Plan: ' + wrong.map(t => t.title).join(', ') + '. Nothing was scheduled. Please start again.');
     }
     const { jobs, todo } = x;
-    const ready = jobs.filter(j => j.d.act === 'Already scheduled'), other = jobs.filter(j => !todo.includes(j) && !ready.includes(j));
+    const ready = jobs.filter(j => j.d.act === 'Already scheduled'), ignored = jobs.filter(j => j.d.act === LEFT).length, other = jobs.filter(j => !todo.includes(j) && !ready.includes(j) && j.d.act !== LEFT);
     const keep = [top, steps, report(jobs)];
     r.keep = keep;
-    done('ok', `${ready.length} already scheduled, ${todo.length} should be scheduled` + (other.length ? `, ${other.length} for you to look at` : ''));
+    done('ok', `${ready.length} already scheduled, ${todo.length} should be scheduled` + (ignored ? `, ${ignored} ignored as you chose` : '') + (other.length ? `, ${other.length} for you to look at` : ''));
     done = add('Make the CSV in the work sheet');
     const rows = jobs.filter(j => inCsv(j.d));
     let bad = [];
@@ -345,7 +381,7 @@
     if (todo.length) bad = await compare(x, days);
     if (bad.length && upload) throw new Error('The CSV does not match, so nothing was uploaded. ' + bad.join('. '));
     if (bad.length) done('stop', bad.join('. ')); else done('ok', todo.length ? `${todo.length} test(s) to schedule, all correct` : 'nothing to schedule');
-    return { ...x, ready, other, bad, keep, add, grace };
+    return { ...x, ready, other, ignored, bad, keep, add, grace };
   }
 
   // "Check test scheduling": shows what is scheduled and what is not. It never uploads (owner, 23-Dec-2026).
@@ -417,13 +453,13 @@
     try {
       const x = await examine(days, title, r, true, grace);
       if (!x) return r.text;
-      const { todo, csv, ready, other, keep, add } = x;
+      const { todo, csv, ready, other, ignored, keep, add } = x;
       grace = x.grace; // it can be changed in Telegram
       const lost = ready.filter(j => j.p.status !== 'Scheduled' || j.p.listingId !== j.d.id); // scheduled in V-Tools, but not yet in the Test Log, or there with its cancelled Listing ID
       if (lost.length) { const done = add('Write missing Listing IDs'), wrote = await writeIds(lost); done(wrote.cls, wrote.text); }
       if (!todo.length) {
         box.className = '';
-        box.replaceChildren(keep[0], el('p', other.length ? 'Nothing else to upload.' : 'Nothing to upload. Every test of these days is already scheduled.', other.length ? 'do' : 'ok'), ...keep.slice(1));
+        box.replaceChildren(keep[0], el('p', other.length ? 'Nothing else to upload.' : ignored ? 'Nothing to upload. The other exams are ignored, as you chose.' : 'Nothing to upload. Every test of these days is already scheduled.', other.length ? 'do' : 'ok'), ...keep.slice(1));
         return 'Finished: ' + tally(r);
       }
       return await review(csv, days, grace, keep, other.map(({ p, d }) => `Not scheduled: ${testName(p)}. ${d.act}. ${d.why}`), r);
@@ -447,7 +483,7 @@
   async function review(before, days, grace, keep, more, r) {
     const again = async () => {
       if (readChoice(await ask('choice')) !== NOBODY) throw new Error('Stopped: another automation is now set to upload the tests.');
-      const x = await prepare(days, grace), bad = await compare(x, days);
+      const x = await prepare(days, grace, null, r.left), bad = await compare(x, days);
       if (bad.length || x.csv !== before) throw new Error('Stopped: the planner or V-Tools changed in the meantime. Nothing was confirmed. Please check again.');
       return x;
     };

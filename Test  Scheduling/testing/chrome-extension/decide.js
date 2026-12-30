@@ -19,9 +19,11 @@ function parseCsv(text) {
 function readPlan(csv, tab = "Upload Plan") {
   const rows = parseCsv(csv);
   if (!rows.length || rows[0][0] !== "Status" || rows[0][13] !== "Test Id") throw new Error(`The tab ${tab} was not found in the planner sheet.`);
-  return rows.slice(1).filter(r => r[0]).map(planRow);
+  const plan = rows.slice(1).filter(r => r[0]).map(planRow);
+  if (new Set(plan.map(p => p.centre)).size > 1) for (const p of plan) p.place = p.centre; // with several centres every test is shown with its centre
+  return plan;
 }
-const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '', raw: r });
+const planRow = r => ({ status: r[0], date: r[1], cls: r[2], listingId: r[3], classId: r[4], title: r[5], start: ist(r[7]), grace: Number(r[8]), result: ist(r[9]), testId: r[13], notes: r[18] || '', centre: r[20] || '', place: '', raw: r });
 
 // Joining Grace Time (mins), chosen in "Test schedule" and "Automation" for every test that run schedules (owner, 23-Dec-2026). Without a choice the Upload Plan's own rule by test name stays.
 const GRACE = [30, 180];
@@ -172,19 +174,35 @@ const SLOTS = [['Morning', 0], ['Afternoon', 12 * 60], ['Evening', 17 * 60]];
 const minsOf = at => Number(at.slice(0, 2)) * 60 + Number(at.slice(3)), slotOf = mins => SLOTS.findLast(s => mins >= s[1])[0];
 const hm = t => new Date(t + 198e5).toISOString().slice(11, 16); // 'HH:MM' in India
 // slots = what is shown; a slot with tests to schedule has a time, '' when its tests have different times (then each keeps its own)
-function timeForm(jobs, todo, title, grace) {
-  const tests = todo.map(({ p }) => ({ slot: slotOf(minsOf(hm(p.start))), classId: p.classId, testId: p.testId, start: p.raw[7], date: p.date, at: hm(p.start), title: p.title, name: testName(p) }));
+// Since 30-Dec-2026 also which exams are scheduled (skip = left out) and a time for one exam only (own); without it the exam has the time of its slot.
+// left = the exams that were left out before: { leftKey: date }. They come without a tick.
+const leftKey = p => [p.classId, p.testId, p.date].join();
+function timeForm(jobs, todo, title, grace, left = {}) {
+  const tests = todo.map(({ p, d }) => ({ fix: /^Would correct/.test(d.act) ? d.why : '', batch: shortClass(p.cls), place: p.place || '', skip: !!left[leftKey(p)], own: '', slot: slotOf(minsOf(hm(p.start))), classId: p.classId, testId: p.testId, start: p.raw[7], date: p.date, at: hm(p.start), title: p.title, name: testName(p) })).sort((a, b) => a.place < b.place ? -1 : a.place > b.place ? 1 : 0);
   const slots = SLOTS.map(([name]) => {
     const all = jobs.filter(j => slotOf(minsOf(hm(j.p.start))) === name), mine = tests.filter(t => t.slot === name), times = [...new Set(mine.map(t => t.at))], ready = all.filter(j => /^(Already scheduled|Check the Test Log)/.test(j.d.act)).length;
     return { name, all: all.length, todo: mine.length, ready, other: all.length - mine.length - ready, time: times.length === 1 ? times[0] : '' };
   }).filter(s => s.all);
-  return { title, grace, slots, tests, busy: jobs.filter(j => j.d.act === 'Already scheduled').map(({ p }) => ({ classId: p.classId, date: p.date, at: hm(p.start), title: p.title })) };
+  return { title, grace, slots, tests, busy: jobs.filter(j => j.d.act === 'Already scheduled').map(({ p }) => ({ classId: p.classId, date: p.date, at: hm(p.start), title: p.title, batch: shortClass(p.cls), place: p.place || '', slot: slotOf(minsOf(hm(p.start))) })) };
 }
 const exams = n => n + (n === 1 ? ' exam' : ' exams');
 const slotText = s => `${s.name}: ${exams(s.all)}` + [[s.todo, 'to schedule'], [s.ready, 'already scheduled'], [s.other, 'cannot be scheduled yet']].filter(x => x[0]).map((x, i) => (i ? ', ' : ' (') + x.join(' ')).join('') + ')';
 const timeText = s => s.time ? clock(s.time) : 'as in the sheet';
 const askable = form => form.slots.filter(s => s.todo);
-const picked = form => form.tests.map(t => ({ ...t, time: form.slots.find(s => s.name === t.slot).time || t.at }));
+const timeOf = (form, t) => t.own || form.slots.find(s => s.name === t.slot).time || t.at;
+const picked = form => form.tests.filter(t => !t.skip).map(t => ({ ...t, time: timeOf(form, t) }));
+const dayOf = t => t.date.split('-').reverse().slice(0, 2).join('/');
+const examLine = (form, t) => [t.title, who(t), dayOf(t), clock(timeOf(form, t))].join(', ') + (t.fix ? ' (already in V-Tools with other values, will be corrected)' : '');
+const busyLine = b => [b.title, who(b), dayOf(b), clock(b.at)].join(', ');
+const chosenText = form => 'Chosen: ' + form.tests.filter(t => !t.skip).length + ' of ' + exams(form.tests.length);
+// What was left out this time, kept for the next one. Exams that are over are forgotten.
+function keepLeft(form, left = {}, now = Date.now()) {
+  const all = { ...left };
+  for (const t of form.tests) if (t.skip) all[leftKey(t)] = t.date; else delete all[leftKey(t)];
+  return Object.fromEntries(Object.entries(all).filter(([, date]) => date >= keyOf(now)));
+}
+const LEFT = 'Left out by you'; // d.act of an exam that was not chosen
+const leaveOut = (p, d, left) => left?.has(leftKey(p)) && /^Would/.test(d.act) ? { ...d, act: LEFT, why: 'You chose not to schedule this exam' } : d;
 // What is wrong with the chosen times, or ''
 function timeError(form, now = Date.now()) {
   const taken = new Map(form.busy.map(b => [[b.classId, b.date, b.at].join(), b.title]));
@@ -227,7 +245,8 @@ function nextRun(a, now = Date.now()) {
 // Tests that belong into the CSV tab of the work sheet: scheduled ones with their Listing ID and those that can be scheduled. Not the ones a person has to look at first.
 const inCsv = d => /^(Would|Already scheduled|Check the Test Log)/.test(d.act);
 const shortClass = cls => cls.replace(/-WD-[A-Za-z .]+-\(\d+-\d+\)/, '');
-const testName = p => `${p.title}, ${shortClass(p.cls)}, ${show(p.start)}`;
+const who = p => (p.batch || shortClass(p.cls)) + (p.place ? ' (' + p.place + ')' : ''); // the class, and its centre when there are several
+const testName = p => `${p.title}, ${who(p)}, ${show(p.start)}`;
 const testKey = p => [p.classId, p.title, p.start].join('|');
 // What a test has and what it lacks, first in the test sheet, then in V-Tools
 function facts(p, d) {
@@ -238,17 +257,18 @@ function facts(p, d) {
 }
 // r = { jobs, up: [testKey of what this run scheduled], confirmed, stop } -> the three lists of the report
 function groups(r) {
-  const up = new Set(r.up || []), is = { already: [], now: [], not: [] };
-  for (const j of r.jobs) is[up.has(testKey(j.p)) ? 'now' : /^(Already scheduled|Check the Test Log)/.test(j.d.act) ? 'already' : 'not'].push(j);
+  const up = new Set(r.up || []), is = { already: [], now: [], not: [], left: [] };
+  for (const j of r.jobs) is[j.d.act === LEFT ? 'left' : up.has(testKey(j.p)) ? 'now' : /^(Already scheduled|Check the Test Log)/.test(j.d.act) ? 'already' : 'not'].push(j);
   return is;
 }
-const tally = r => { const g = groups(r); return `${g.already.length} already scheduled, ${g.now.length} scheduled now, ${g.not.length} not scheduled`; };
+const tally = r => { const g = groups(r); return `${g.already.length} already scheduled, ${g.now.length} scheduled now, ${g.not.length} not scheduled` + (g.left.length ? `, ${g.left.length} left out by you` : ''); };
 // The message after an automatic run (owner, 23-Dec-2026): already scheduled, scheduled now, not scheduled with what is missing, and the next attempt
 function runReport(title, r, next) {
   const g = groups(r), out = [title, tally(r) + '.' + (r.stop ? '\nThe run stopped: ' + r.stop : '')], list = (name, jobs, line) => { if (jobs.length) out.push([`${name} (${jobs.length})`, ...jobs.map(line)].join('\n')); };
   list('ALREADY SCHEDULED, nothing missing', g.already.filter(j => j.d.act === 'Already scheduled'), j => `- ${testName(j.p)}, joining grace time ${j.d.grace} minutes`);
   list('ALREADY SCHEDULED, but look at the Test Log', g.already.filter(j => j.d.act !== 'Already scheduled'), j => `- ${testName(j.p)}. ${j.d.why}`);
   list('SCHEDULED NOW, nothing missing', g.now, j => '- ' + testName(j.p));
+  list('LEFT OUT BY YOU', g.left, j => '- ' + testName(j.p));
   let again = false;
   list('NOT SCHEDULED', g.not, ({ p, d }) => {
     const x = facts(p, d), up = /^Would/.test(d.act), late = next && p.start > next;
@@ -275,4 +295,26 @@ function readChoice(csv) {
   return row ? row[1].trim() : '';
 }
 
-if (typeof module !== 'undefined') module.exports = { timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
+/**
+ * The batch list, pasted from a sheet or read from a CSV file: { rows: [[classroom name, batch ID, classroom ID]], bad: [text] }.
+ * The columns are found by their headings, in any order. Without headings the order is as above.
+ */
+function batchList(text) {
+  const cells = [[]], tab = text.includes('\t');
+  let cell = '', quoted = false;
+  for (const c of text.replace(/\r\n?/g, '\n').replace(/^\ufeff/, '') + '\n') {
+    if (quoted ? c === '"' : c === '"' && !cell.trim()) { quoted = !quoted; if (quoted) cell = ''; }
+    else if (!quoted && (c === '\n' || c === (tab ? '\t' : ','))) { cells.at(-1).push(cell.replace(/\s+/g, ' ').trim()); cell = ''; if (c === '\n') cells.push([]); }
+    else cell += c;
+  }
+  const lines = cells.filter(r => r.some(Boolean)), hex = /^[0-9a-f]{24}$/i, names = [['newyearbatches', 'classroomname', 'batchname', 'classname'], ['batchid', 'batchids'], ['classroomid', 'classroomids']];
+  const heads = r => { const h = r.map(x => x.toLowerCase().replace(/[^a-z]/g, '')); return names.map(n => n.reduce((i, x) => i >= 0 ? i : h.indexOf(x), -1)); };
+  const top = lines.slice(0, 3).findIndex(r => { const h = heads(r); return h[0] >= 0 && h[2] >= 0; }), at = top < 0 ? [0, 1, 2] : heads(lines[top]), rows = [], bad = [];
+  lines.slice(top + 1).forEach((r, i) => {
+    const row = at.map(j => r[j] || ''), line = 'Row ' + (top + i + 2) + (row[0] ? ' (' + row[0] + ')' : '') + ': ';
+    if (!row[0]) bad.push(line + 'no classroom name'); else if (!hex.test(row[2])) bad.push(line + 'no correct classroom ID'); else if (row[1] && !hex.test(row[1])) bad.push(line + 'the batch ID is not correct'); else rows.push(row);
+  });
+  return { rows, bad };
+}
+
+if (typeof module !== 'undefined') module.exports = { batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
