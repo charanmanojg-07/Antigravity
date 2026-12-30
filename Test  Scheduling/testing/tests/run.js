@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm'), assert = require('assert');
 // The tests live on 22 December 2026, 18:20 in India, so that they give the same result on every day.
 globalThis.Date = class extends Date { constructor(...a) { if (a.length) super(...a); else super(Date.parse('2026-12-22T18:20:00+05:30')); } static now() { return super.parse('2026-12-22T18:20:00+05:30'); } };
-const { resultOf, setResult, resultText, resultError, readResult, forSheet, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, groups, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY } = require('../chrome-extension/decide.js');
+const { planTooShort, resultOf, setResult, resultText, resultError, readResult, forSheet, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, groups, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, decide, code, readPlan, ist, toUpload, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, tally, runReport, parts, inWindow, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY } = require('../chrome-extension/decide.js');
 const ctx = vm.createContext({ Utilities: { formatDate: d => new Date(+d + 198e5).toISOString().slice(0, 10) }, Date, console });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../apps-script/Test_Scheduling_Planner.gs'), 'utf8'), ctx);
 
@@ -197,11 +197,12 @@ t('the automatic run: chosen weekdays only, 18:00 to 19:00, once a day, never Su
   assert.equal(at('21/12/2026 18:10:00', { ...a, on: false }), false);
   assert.equal(at('21/12/2026 18:10:00', null), false); });
 t('only exams 1-2 days ahead go into the CSV', () => { const [p] = planOf(full()); const at = d => inWindow(p, ist(d + ' 10:00:00')); assert.deepEqual([at('01/01/2027'), at('02/01/2027'), at('03/01/2027'), at('04/01/2027')], [false, true, true, false]); });
-t('Test schedule: the chosen dates, today to 10 days ahead, as far as the plan goes', () => {
+t('Test schedule: the chosen dates, today to 90 days ahead, as far as the plan goes', () => {
   const now = ist('30/12/2026 23:30:00'), at = (a, b) => chosenDays(a, b, now);
   assert.deepEqual([at('2026-12-30', '2026-12-30'), at('2026-12-30', '2027-01-09'), at('2027-01-02', '2027-01-04')], [[0, 0], [0, 10], [3, 5]]);
-  assert.match(at('2026-12-29', '2026-12-30'), /today or later/); assert.match(at('2027-01-04', '2027-01-02'), /not be before/); assert.match(at('2026-12-30', '2027-01-10'), /at most 10 days/); assert.match(at('', '2027-01-02'), /both dates/);
-  assert.equal(vm.runInContext('T.DAYS', ctx), FAR); });
+  assert.match(at('2026-12-29', '2026-12-30'), /today or later/); assert.match(at('2027-01-04', '2027-01-02'), /not be before/); assert.match(at('2026-12-30', '2027-03-31'), /at most 90 days/); assert.match(at('', '2027-01-02'), /both dates/);
+  assert.deepEqual([at('2027-03-15', '2027-03-15'), at('2027-01-29', '2027-02-15')], [[75, 75], [30, 47]]); assert.equal(vm.runInContext('T.FAR', ctx), FAR);
+  const line = to => 'Built 30-Dec-2026 23:29 for 2026-12-30 to ' + to + ': 4 scheduled, 20 ready\n2 rows same'; assert.equal(planTooShort(line('2027-01-09'), 10, now), ''); assert.match(planTooShort(line('2027-01-09'), 47, now), /only goes up to 09-01-2027/); assert.equal(planTooShort(line('2027-02-15'), 47, now), ''); });
 t('Test schedule takes exams from today up to 4 days ahead, and the cross-check agrees', () => {
   const [p] = planOf(full()), at = d => inWindow(p, ist(d + ' 07:00:00'), NEXT4);
   assert.deepEqual([at('30/12/2026'), at('31/12/2026'), at('03/01/2027'), at('04/01/2027'), at('05/01/2027')], [false, true, true, true, false]);
@@ -500,6 +501,10 @@ t('the web app wants its one-time key', () => {
   const b = bookOf({ VLC_Classroom_1: [['h'], ['h'], upload(P1)] }, []); ctx.SpreadsheetApp.openById = () => b; ctx.testingBuildPlan = () => true;
   const post = key => ctx.doPost({ postData: { contents: JSON.stringify({ key, tests: [sent(P1, ID)] }) } });
   assert.match(post('k1').error, /not valid/); ctx.doGet(); assert.deepEqual(JSON.parse(JSON.stringify(ctx.doPost({ postData: { contents: '{"key":"k1","tests":[]}' } }))), { tests: [] }); assert.equal(ctx.doGet().key, 'k1'); assert.equal(post('k1').tests[0].ok, true); assert.match(post('k1').error, /not valid/); });
+
+t('a later date fills the plan further, only for that call, never beyond 90 days', () => {
+  const run = more => { vm.runInContext('T.DAYS = 10', ctx); let days; ctx.testingBuildPlan = () => { days = vm.runInContext('T.DAYS', ctx); return true; }; ctx.doGet(); assert.equal(ctx.doPost({ postData: { contents: JSON.stringify({ key: 'k1', do: 'build', ...more }) } }).ok, true); return days; };
+  assert.deepEqual([{}, { far: 3 }, { far: 47 }, { far: 5000 }, { far: 'x' }, { far: -5 }, { far: null }].map(run), [10, 10, 47, 90, 10, 10, 10]); vm.runInContext('T.DAYS = 10', ctx); });
 
 // Telegram, imitated: nothing is sent
 const TOKEN = '1234567890:' + 'x'.repeat(35), store = {}, calls = []; let updates = [], hook = '';

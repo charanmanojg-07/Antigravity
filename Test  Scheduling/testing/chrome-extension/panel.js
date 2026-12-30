@@ -108,17 +108,18 @@
     const { span } = await chrome.storage.local.get('span'), row = el('div', '', 'days'), key = n => keyOf(Date.now() + n * DAY);
     const field = (text, x) => { const l = el('label', text); l.append(x); row.append(l); return x; };
     const many = field('How many days', el('select')), from = field('From', el('input')), to = field('To', el('input'));
-    for (let n = 1; n <= FAR; n++) many.append(new Option(n === 1 ? '1 day' : n + ' days', n));
-    many.append(new Option('Only this date', 0));
+    for (let n = 1; n <= 10; n++) many.append(new Option(n === 1 ? '1 day' : n + ' days', n));
+    many.append(new Option('Only this date', 0), new Option('My own dates', 'own'));
     for (const x of [from, to]) { x.type = 'date'; x.min = key(0); x.max = key(FAR); }
-    const count = () => { many.value = from.value && to.value ? ahead(to.value) - ahead(from.value) : ''; };
-    const move = () => { if (from.value) { to.value = key(Math.min(ahead(from.value) + Number(many.value), FAR)); count(); } };
+    const count = () => { const n = from.value && to.value ? ahead(to.value) - ahead(from.value) : -1; many.value = n >= 0 && n <= 10 ? n : 'own'; };
+    const move = () => { if (many.value === 'own') to.focus(); else if (from.value) { to.value = key(Math.min(ahead(from.value) + Number(many.value), FAR)); count(); } };
     many.value = span ?? NEXT4[1];
     from.value = key(0);
     move();
     many.onchange = move;
-    from.onchange = to.onchange = count;
-    return { row, value: () => { const days = chosenDays(from.value, to.value); if (typeof days !== 'string') chrome.storage.local.set({ span: days[1] - days[0] }); return days; } };
+    from.onchange = () => { if (from.value > to.value) to.value = from.value; count(); }; // To is never before From
+    to.onchange = count;
+    return { row, value: () => { const days = chosenDays(from.value, to.value); if (typeof days !== 'string' && days[1] - days[0] <= 10) chrome.storage.local.set({ span: days[1] - days[0] }); return days; } };
   }
   // Joining Grace Time (mins): 30 or 180 (owner, 23-Dec-2026)
   const gracePick = value => { const l = el('label', 'Joining Grace Time (mins)'), x = el('select'); GRACE.forEach(n => x.append(new Option(n, n))); x.value = graceOr(value); l.append(x); return { label: l, get: () => Number(x.value) }; };
@@ -324,7 +325,10 @@
     box.className = 'live';
     box.replaceChildren(top, steps);
     let done = add('Read the sheet');
+    await chrome.storage.local.set({ far: days[1] }); // so that the plan is filled up to the last chosen day, in every step of this run
     await ask('fresh');
+    const short = planTooShort(await ask('built'), days[1]);
+    if (short) throw new Error(short);
     const old = await oldPlan();
     if (upload) {
       if (old) throw new Error(old + 'start again.');

@@ -4,7 +4,7 @@ Started 22-Dec-2026 as a trial called TESTING; made official under this name the
 
 | Part | What it does | Laptop needed |
 |---|---|---|
-| `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 10 days, writes them to the tab `Upload Plan` of the same sheet | No |
+| `apps-script/Test_Scheduling_Planner.gs` | Reads `Test DUMP 2026` and `Test Log`, prepares the upload rows for the next 10 days (further when a later date is chosen in the extension, up to 90 days), writes them to the tab `Upload Plan` of the same sheet | No |
 | `chrome-extension/` | Adds a Vedantu logo to the V-Tools bulk scheduling page; its menu has **Check test scheduling**, **Test schedule**, **Automation**, **Telegram** and **Test sample**. It checks V-Tools first, makes the CSV, cross-checks it, sends it to the review page and asks the owner to approve (see below). | Yes, Chrome signed in to Vedantu |
 | `tests/run.js` | 80 checks with tests scheduled in December 2026: `node tests/run.js` | - |
 
@@ -39,7 +39,7 @@ The same for **Check test scheduling**, **Test schedule** and **Automation**, al
 7. **Write the Listing IDs into the sheet** (0.12.0, see below).
 
 ## Test schedule and Automation (version 0.10.0, owner, 22-Dec-2026)
-- **Test schedule (manual):** before Start the owner chooses how many days (1 to 10, normally 4) or a From and a To date, at most 10 days from today (since 1.6.0). Then it does all the steps above for the exams of those dates. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
+- **Test schedule (manual):** before Start the owner chooses how many days (1 to 10, normally 4) or a From and a To date, at most 90 days from today (since 1.11.0, before 10). Then it does all the steps above for the exams of those dates. First it shows a report of every test: Listing ID, cancelled, Test ID linked, date and times, and what happens with it. The CSV is made from that report. It stops at Confirm changes and asks for approval.
 - **Automation:** the owner chooses from which weekday to which weekday (Monday to Saturday, never Sunday), the **time** (India time, 6 PM if nothing is chosen) and **how many days ahead** (1 to 5, normally 3; since 1.5.0) and presses **Turn on**. It is off until then. On those days, once within an hour from that time, it fills the Upload Plan again and does the same as Test schedule for those exams, and waits at Confirm changes for the approval. The V-Tools bulk scheduling page must be open and signed in. It leaves the page alone when someone is working on it. The choice is kept in that Chrome (`chrome.storage`).
 - **Report after every automatic run (1.7.0, owner, 23-Dec-2026):** Already scheduled, Scheduled now, Not scheduled (what is missing in the sheet and in V-Tools, and what is there) and the next attempt. When the exam starts before the next run: `No next attempt before the exam. Please schedule it yourself.` It goes to Telegram, or to a Windows notification without Telegram. With Automation off there is no automatic message.
 - No exam in those days: it only reads the planner, changes nothing and says so in Telegram. Without Telegram the message comes as a Windows notification (1.5.0).
@@ -175,3 +175,4 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - Refused: a result before the exam is over (3 hours after the start, 1 hour for a UT) or more than 59 days later.
 - The choice is kept in the remarks of the Test Log, "Result chosen by the owner: 04/01/2027 18:00", like a chosen start time, so a later check does not change it back. When the exam moves to another date the choice is over.
 - Exams that are already scheduled are not touched, and the test sheet gets no new column. The script and the extension must go live together: with the old script the extension stops before any upload.
+- Later dates (owner, 30-Dec-2026): Test schedule and Check test scheduling take any dates up to 90 days ahead (before 10). The daily runs still fill the Upload Plan for 10 days; when a later date is chosen, the extension asks the script to fill it that far for this run (`far`). If the plan does not reach the chosen date, the run stops and says so.

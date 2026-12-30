@@ -80,14 +80,19 @@ function decide(p, listings, plan = [], now = Date.now(), exact = false) {
   return l.testId ? out('Would correct the listing', diff.join('; '), l.id) : out('Would use the empty listing', ['The Test ID is missing in V-Tools and will be added'].concat(diff).join('; '), l.id);
 }
 
-// Which exams are taken, in days from today (owner's rules): "Check test scheduling" and "Test schedule" the dates chosen before Start (chosenDays), at most 10 days ahead, the automatic run as chosen (autoDays). SOON is the older 1-2 days rule, still the default here.
-const SOON = [1, 2], NEXT4 = [0, 4], FAR = 10; // FAR = how many days the Upload Plan covers (DAYS in the Apps Script)
+// Which exams are taken, in days from today (owner's rules): "Check test scheduling" and "Test schedule" the dates chosen before Start (chosenDays), at most 90 days ahead (owner, 30-Dec-2026; before it was 10), the automatic run as chosen (autoDays). SOON is the older 1-2 days rule, still the default here.
+const SOON = [1, 2], NEXT4 = [0, 4], FAR = 90; // FAR = the last day that can be chosen (FAR in the Apps Script). The Upload Plan has 10 days, and more when a later date is chosen.
 const ahead = (key, now = Date.now()) => Math.round((Date.parse(key) - Date.parse(keyOf(now))) / DAY); // days from today, for 'yyyy-MM-dd'
 // The dates chosen before Start -> [first, last] in days from today, or a sentence that says what is wrong
 function chosenDays(from, to, now = Date.now()) {
   if (!from || !to) return 'Please choose both dates.';
   const days = [ahead(from, now), ahead(to, now)];
   return days[0] < 0 ? 'From must be today or later.' : days[1] < days[0] ? 'To must not be before From.' : days[1] > FAR ? `To can be at most ${FAR} days from today.` : days;
+}
+// The line of the plan, "Built ... for 2026-12-30 to 2027-01-09: ..." -> '' when it goes up to the last chosen day, otherwise what is wrong
+function planTooShort(built, last, now = Date.now()) {
+  const to = String(built).match(/ for \d{4}-\d\d-\d\d to (\d{4}-\d\d-\d\d)/)?.[1];
+  return to && ahead(to, now) < last ? `The Upload Plan only goes up to ${to.split('-').reverse().join('-')}, so I cannot see the exams after it. Please start again. If this comes again, the Apps Script needs its update.` : '';
 }
 const inWindow = (p, now = Date.now(), days = SOON) => { const d = (Date.parse(p.date) - Date.parse(keyOf(now))) / DAY; return d >= days[0] && d <= days[1]; };
 const toUpload = (p, d, now, days) => /^Would/.test(d.act) && inWindow(p, now, days);
@@ -362,4 +367,4 @@ function batchList(text) {
   return { rows, bad };
 }
 
-if (typeof module !== 'undefined') module.exports = { DAY, resultOf, setResult, resultText, resultError, resultFrom, readResult, forSheet, plusDays, batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { planTooShort, DAY, resultOf, setResult, resultText, resultError, resultFrom, readResult, forSheet, plusDays, batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };

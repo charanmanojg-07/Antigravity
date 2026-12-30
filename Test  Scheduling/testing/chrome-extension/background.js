@@ -7,7 +7,7 @@ const WRITER = self.WRITER_URL || '';
 const myBook = async () => (await chrome.storage.local.get('book')).book || self.MINE || null;
 
 // Reads the work sheet with the person's own Google sign-in. This part only reads.
-const PLACES = { plan: ['Upload Plan', 'A5:U6000'], choice: ['Automation Control', 'A1:B3'], built: ['Upload Plan', 'C2:C3'], sample: ['Sample Tests', 'A4:T20'] };
+const PLACES = { plan: ['Upload Plan', 'A5:U30000'], choice: ['Automation Control', 'A1:B3'], built: ['Upload Plan', 'C2:C3'], sample: ['Sample Tests', 'A4:T20'] };
 async function read(what) {
   const book = await myBook(), [tab, range] = PLACES[what];
   if (!book) throw new Error('Not set up yet. Click the logo, then Sheets and centre.');
@@ -32,7 +32,7 @@ async function sheet(body) {
 async function askSheet(json, body) {
   let key;
   try { ({ key } = await json({ credentials: 'include', cache: 'no-store' })); } catch { return { allow: true, error: 'Google is not connected yet. Press Allow Google, then try again.' }; }
-  try { return await json({ method: 'POST', credentials: 'include', body: JSON.stringify({ key, ...body }) }); } catch { return { error: 'The sheet did not answer. Please try again.' }; }
+  try { return await json({ method: 'POST', credentials: 'include', body: JSON.stringify({ key, far: (await chrome.storage.local.get('far')).far, ...body }) }); } catch { return { error: 'The sheet did not answer. Please try again.' }; }
 }
 // The owner's own script knows its sheet, so MINE is not sent.
 const saved = async () => (await chrome.storage.local.get('book')).book;

@@ -31,7 +31,8 @@ var T = {
   LOG: 'Test Log',
   PLAN: 'Upload Plan',
   TZ: 'Asia/Kolkata',
-  DAYS: 10,      // the extension offers the same number (FAR in decide.js)
+  DAYS: 10,      // how many days the daily runs fill in
+  FAR: 90,       // for later dates, chosen in the extension, the plan is filled up to this many days (FAR in decide.js)
   KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
@@ -646,6 +647,7 @@ function doPost(e) {
     if (body.do === 'connect') return json_(connect_(body.book));
     if (body.do === 'setup') return json_(setup_(body.book));
     useBook_(body.book);
+    T.DAYS = Math.min(T.FAR, Math.max(T.DAYS, Math.floor(Number(body.far)) || 0)); // only for this call
     if (body.do === 'build') return json_(testingBuildPlan() ? { ok: true } : { error: 'The sheet is busy. Please try again.' });
     if (body.do === 'classes') {
       var turn = LockService.getUserLock(), added;
