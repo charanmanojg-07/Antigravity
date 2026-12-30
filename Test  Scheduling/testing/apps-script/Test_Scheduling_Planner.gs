@@ -409,7 +409,7 @@ function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
   if (/eklavya/i.test(name) && /neet/i.test(curr) && r.mins >= 720 && r.mins < 1020) { r.mins = 540; r.notes.push('Rule D: moved to 09:00'); }
   r.special = /^UT(-| |$)/i.test(name);
   r.sunday = /^sun/i.test(String(row[C.DAY]).trim()) || new Date(key + 'T00:00:00Z').getUTCDay() === 0;
-  if (r.sunday) r.fix.push('exam is on a Sunday');
+  if (r.sunday && !JMMT.test(name)) r.fix.push('exam is on a Sunday'); // JMMT tests are held on Sundays too (owner, 30-Dec-2026)
   r.testId = testId_(row[C.LINK]);
   if (!HEX.test(r.testId)) r.fix.push('no valid test link in ' + letter_(C.LINK) + sheetRow); // Rule C
   if (!HEX.test(r.classId)) r.fix.push('no valid Classroom ID in ' + letter_(C.CLASS_ID) + sheetRow + (r.classId ? '' : ', and no class of the batch list fits'));
