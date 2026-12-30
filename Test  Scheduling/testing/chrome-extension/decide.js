@@ -296,8 +296,8 @@ function readChoice(csv) {
 }
 
 /**
- * The batch list, pasted from a sheet or read from a CSV file: { rows: [[classroom name, batch ID, classroom ID]], bad: [text] }.
- * The columns are found by their headings, in any order. Without headings the order is as above.
+ * The batch list, pasted from a sheet or read from a CSV file: { rows: [[classroom name, classroom ID]], bad: [text] }. A class that is there more than once counts once.
+ * The columns are found by their headings, in any order. Other columns are ignored. Without headings the order is as above.
  */
 function batchList(text) {
   const cells = [[]], tab = text.includes('\t');
@@ -307,12 +307,12 @@ function batchList(text) {
     else if (!quoted && (c === '\n' || c === (tab ? '\t' : ','))) { cells.at(-1).push(cell.replace(/\s+/g, ' ').trim()); cell = ''; if (c === '\n') cells.push([]); }
     else cell += c;
   }
-  const lines = cells.filter(r => r.some(Boolean)), hex = /^[0-9a-f]{24}$/i, names = [['newyearbatches', 'classroomname', 'batchname', 'classname'], ['batchid', 'batchids'], ['classroomid', 'classroomids']];
+  const lines = cells.filter(r => r.some(Boolean)), hex = /^[0-9a-f]{24}$/i, names = [['newyearbatches', 'classroomname', 'batchname', 'classname'], ['classroomid', 'classroomids']];
   const heads = r => { const h = r.map(x => x.toLowerCase().replace(/[^a-z]/g, '')); return names.map(n => n.reduce((i, x) => i >= 0 ? i : h.indexOf(x), -1)); };
-  const top = lines.slice(0, 3).findIndex(r => { const h = heads(r); return h[0] >= 0 && h[2] >= 0; }), at = top < 0 ? [0, 1, 2] : heads(lines[top]), rows = [], bad = [];
+  const top = lines.slice(0, 3).findIndex(r => { const h = heads(r); return h[0] >= 0 && h[1] >= 0; }), at = top < 0 ? [0, 1] : heads(lines[top]), rows = [], bad = [];
   lines.slice(top + 1).forEach((r, i) => {
     const row = at.map(j => r[j] || ''), line = 'Row ' + (top + i + 2) + (row[0] ? ' (' + row[0] + ')' : '') + ': ';
-    if (!row[0]) bad.push(line + 'no classroom name'); else if (!hex.test(row[2])) bad.push(line + 'no correct classroom ID'); else if (row[1] && !hex.test(row[1])) bad.push(line + 'the batch ID is not correct'); else rows.push(row);
+    if (!row[0]) bad.push(line + 'no classroom name'); else if (!hex.test(row[1])) bad.push(line + 'no correct classroom ID'); else if (!rows.some(x => x[1].toLowerCase() === row[1].toLowerCase())) rows.push(row);
   });
   return { rows, bad };
 }

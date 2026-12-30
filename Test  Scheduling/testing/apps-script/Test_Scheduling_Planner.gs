@@ -35,7 +35,7 @@ var T = {
   KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
-  BATCHES: 'Batch List', // classroom name, batch ID, classroom ID: for exams that the test sheet gives to many centres at once (APTS)
+  BATCHES: 'Batch List', // classroom name, classroom ID: for exams that the test sheet gives to many centres at once (APTS)
   READ_ID: '',   // another test sheet; empty = the tests are in SHEET_ID too
   CENTRE: '',    // empty = every centre in the sheet
   PICK: null,    // { zones, centres }: lists of names, null = all; it counts instead of CENTRE
@@ -359,16 +359,16 @@ function ofBatches_(row) {
   if (mine.length) fits = mine;
   return !fits.length ? [row] : fits.map(function (b) { var copy = row.slice(); copy[C.CLASS] = b.name; copy[C.CLASS_ID] = b.id; copy.group = squash_(row[C.CLASS]); return copy; });
 }
-/** The list from the set-up page: [[classroom name, batch ID, classroom ID]]. Only the tab Batch List is ever written; a list the owner made in another tab stays as it is. */
+/** The list from the set-up page: [[classroom name, classroom ID]]. Only the tab Batch List is ever written; a list the owner made in another tab stays as it is. */
 function batchTab_(ss, list) {
   if (!list || !list.length) return;
-  var rows = list.slice(0, 5000).map(function (r) { return [squash_(r[0]), String(r[1] || '').trim(), String(r[2] || '').trim()]; });
-  if (rows.some(function (r) { return !r[0] || !HEX.test(r[2].toLowerCase()); })) throw new Error('The batch list has a row without a classroom name or without a correct classroom ID.');
+  var rows = list.slice(0, 5000).map(function (r) { return [squash_(r[0]), String(r[1] || '').trim()]; });
+  if (rows.some(function (r) { return !r[0] || !HEX.test(r[1].toLowerCase()); })) throw new Error('The batch list has a row without a classroom name or without a correct classroom ID.');
   var sh = ss.getSheetByName(T.BATCHES) || ss.insertSheet(T.BATCHES, ss.getNumSheets());
   sh.clearContents();
   room_(sh, rows.length + 1);
-  sh.getRange(1, 1, 1, 3).setValues([['Classroom Name', 'Batch ID', 'Classroom ID']]).setFontWeight('bold').setBackground('#f4b400');
-  sh.getRange(2, 1, rows.length, 3).setNumberFormat('@').setValues(rows);
+  sh.getRange(1, 1, 1, 2).setValues([['Classroom Name', 'Classroom ID']]).setFontWeight('bold').setBackground('#f4b400');
+  sh.getRange(2, 1, rows.length, 2).setNumberFormat('@').setValues(rows);
   LIST = null;
 }
 

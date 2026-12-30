@@ -35,11 +35,16 @@ t('APTS exam of a group becomes one row for each class of the batch list that fi
   const got = listed([exam('Manthan&Sankal JEE Batches', '', 'JEE', 'Eklavya-JEE-1', { 16: 'P' })], { [LISTTAB]: LIST4 }); assert.deepEqual(got.map(r => [r.cls, r.classId]), [['Sankalp-JEE-X-A', A], ['Sankalp-JEE-X-B', D]]); assert.equal(got[0].fix.length, 0);
   assert.match(listed([exam('Dhristi JEE Batches', '', 'JEE', 'RT-1')], { [LISTTAB]: LIST4 })[0].fix.join(), /no class of the batch list fits/); assert.match(listed([exam('Manthan&Sankal JEE Batches', '', 'JEE', 'RT-1')], {})[0].fix.join(), /no valid Classroom ID/);
   assert.deepEqual(listed([exam('Sankalp-JEE-X-A', '', 'JEE', 'RT-1')], { 'Batch List': LIST4 }).map(r => r.classId), [A]); });
-t('batch list of the set-up page: pasted from a sheet or from a CSV file, columns by their headings', () => {
+t('classroom list of the set-up page: pasted from a sheet or from a CSV file, only the name and the classroom ID, every class once', () => {
   const { batchList } = require('../chrome-extension/decide.js');
-  assert.deepEqual(batchList('Center\tNew Year Batches\tSubject\tBatch ID\tClassroom ID\r\nX\tK-A\tPhysics \t' + id24(1) + '\t' + id24(2) + '\r\n'), { rows: [['K-A', id24(1), id24(2)]], bad: [] });
-  assert.deepEqual(batchList('"K, A",' + id24(1) + ',' + id24(2) + '\n').rows, [['K, A', id24(1), id24(2)]]); assert.deepEqual(batchList(' \n'), { rows: [], bad: [] });
-  assert.deepEqual(batchList('Classroom Name,Batch ID,Classroom ID\nK,12,' + id24(2) + '\nK2,,5\n,,' + id24(3)).bad, ['Row 2 (K): the batch ID is not correct', 'Row 3 (K2): no correct classroom ID', 'Row 4: no classroom name']); });
+  assert.deepEqual(batchList('Center\tNew Year Batches\tSubject\tBatch ID\tClassroom ID\r\nX\tK-A\tPhysics \t' + id24(1) + '\t' + id24(2) + '\r\nX\tK-A\tMath\t\t' + id24(2) + '\r\n'), { rows: [['K-A', id24(2)]], bad: [] });
+  assert.deepEqual(batchList('"K, A",' + id24(2) + '\n').rows, [['K, A', id24(2)]]); assert.deepEqual(batchList(' \n'), { rows: [], bad: [] });
+  assert.deepEqual(batchList('Classroom Name,Classroom ID\nK,12\n,' + id24(3)).bad, ['Row 2 (K): no correct classroom ID', 'Row 3: no classroom name']); });
+t('the classroom list is written to its own tab, two columns, and wrong rows are refused', () => {
+  const wrote = [], chain = () => new Proxy({}, { get: (o, k) => k === 'setValues' ? x => { wrote.push(JSON.parse(JSON.stringify(x))); return chain(); } : () => chain() });
+  ctx.ss = { getSheetByName: () => ({ clearContents: () => {}, getMaxRows: () => 1000, getRange: (r, c, h, w) => { wrote.push([h, w]); return chain(); } }) };
+  ctx.list = [['K-A', id24(2)]]; vm.runInContext('batchTab_(ss, list)', ctx); assert.deepEqual(wrote, [[1, 2], [['Classroom Name', 'Classroom ID']], [1, 2], [['K-A', id24(2)]]]);
+  ctx.list = [['K-A', '12']]; assert.throws(() => vm.runInContext('batchTab_(ss, list)', ctx), /classroom ID/); });
 t('UT: 30 minutes and +5 days, over the month end', () => is(build([row(A, 'JEE', 'UT-05', '2026-12-28', '9:00 AM - 10:00 AM', L + '6b2619cf908e3972b69ea0f3')])[0], '28/12/2026 09:00:00', '30', '02/01/2027 20:00:00'));
 t('missing link, unreadable time and Sunday all need fixing', () => { const r = build([row(A, 'JEE', 'RT-1', '2026-12-28', 'morning', 'soon'), row(A, 'JEE', 'RT-2', '2026-12-27', '9:00 AM', L + '6b2619cf908e3972b69ea0f3')]);
   assert.equal(r[0].fix.length, 2); assert.equal(r[0].csv[10], ''); assert.match(r[1].fix.join(), /Sunday/); });

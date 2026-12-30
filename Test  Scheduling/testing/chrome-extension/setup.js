@@ -63,11 +63,11 @@
   }
   // The batch list: shows at once what was understood, or which rows are wrong. Returns the rows; empty = nothing was given.
   function readBatches() {
-    const { rows, bad } = batchList($('batches').value), out = $('batches-said'), classes = new Set(rows.map(r => r[2].toLowerCase())).size;
+    const { rows, bad } = batchList($('batches').value), out = $('batches-said');
     out.className = bad.length ? 'stop' : 'ok';
     out.textContent = bad.length ? bad.slice(0, 3).join('. ') + (bad.length > 3 ? ' and ' + (bad.length - 3) + ' more rows' : '') + '.'
-      : !rows.length ? '' : rows.length + (rows.length === 1 ? ' row, ' : ' rows, ') + classes + (classes === 1 ? ' class.' : ' classes.');
-    if (bad.length) throw new Error('Please correct the batch list, or empty it.');
+      : !rows.length ? '' : rows.length + (rows.length === 1 ? ' classroom.' : ' classrooms.');
+    if (bad.length) throw new Error('Please correct the classroom list, or empty it.');
     return rows;
   }
   // Set-ups made before version 1.10 have one centre and no pick.
@@ -99,7 +99,7 @@
     $('batches').value = ''; $('batches-said').textContent = '';
     await chrome.storage.local.set({ book: { ...book, work: got.work, control: got.control, readTitle: found.title, workTitle: got.title } });
     await show();
-    tell('Saved. Chosen: ' + centre + '. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + (got.batches ? 'Batch list: ' + got.batches + (got.batches === 1 ? ' class. ' : ' classes. ') : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
+    tell('Saved. Chosen: ' + centre + '. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + (got.batches ? 'Classroom list: ' + got.batches + (got.batches === 1 ? ' classroom. ' : ' classrooms. ') : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
   }
   async function show() {
     const { book } = await chrome.storage.local.get('book');
