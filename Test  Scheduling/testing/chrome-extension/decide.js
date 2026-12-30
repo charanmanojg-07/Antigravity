@@ -189,7 +189,7 @@ const hm = t => new Date(t + 198e5).toISOString().slice(11, 16); // 'HH:MM' in I
 // left = the exams that were left out before: { leftKey: date }. They come without a tick.
 const leftKey = p => [p.classId, p.testId, p.date].join();
 // The result date and time (owner, 30-Dec-2026): every exam has its own, 'yyyy-MM-ddTHH:MM' in India. res = chosen by the owner, '' = the usual one, as in the Apps Script (csv_):
-// from 17:00 and on Sundays 7 hours after the start, a UT 5 days later at 20:00, all others 3 days later at 20:00. had = what was chosen before, from the remarks of the plan.
+// a JMMT test the same day at 22:00 (owner, 30-Dec-2026; one that starts after 19:00 follows the next rule), from 17:00 and on Sundays 7 hours after the start, a UT 5 days later at 20:00, all others 3 days later at 20:00. had = what was chosen before, from the remarks of the plan.
 const localOf = t => t ? new Date(t + 198e5).toISOString().slice(0, 16) : '';
 const plusDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 const chosenResult = notes => String(notes).replace(/^[^]*?Result chosen by the owner: (\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d)[^]*$|^[^]*$/, (m, d, mo, y, at) => d ? `${y}-${mo}-${d}T${at}` : '');
@@ -197,6 +197,7 @@ const isUt = title => /^UT(-| |$)/i.test(title);
 function usualResult(form, t) {
   const time = timeOf(form, t), mins = minsOf(time), day = Date.parse(t.date + 'T00:00:00Z');
   if (time === t.at && !t.had && t.result) return t.result;
+  if (jmmt(t.title) && mins <= 1140) return t.date + 'T22:00';
   return mins >= 1020 || new Date(day).getUTCDay() === 0 ? new Date(day + (mins + 420) * 6e4).toISOString().slice(0, 16) : plusDays(t.date, isUt(t.title) ? 5 : 3) + 'T20:00';
 }
 const resultOf = (form, t) => t.res || usualResult(form, t);

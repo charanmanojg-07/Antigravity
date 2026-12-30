@@ -457,8 +457,9 @@ function start_(raw, usual) {
 
 /** JMMT tests, and only these, get the tag AITS and Exam Integrity Rules? = OFF, a 16th column of the V-Tools CSV (owner, 30-Dec-2026). */
 var JMMT = /\bJMMT\b/i, INTEGRITY = ['Exam Integrity Rules?', 'OFF/STANDARD/AI_ASSISTED', 'OFF'];
+/** The result: what the owner chose; a JMMT test the same day at 22:00 (owner, 30-Dec-2026), unless it is still running then; otherwise the usual rule. */
 function csv_(r) {
-  var result = r.result ? r.result + ':00' : r.mins >= 1020 || r.sunday ? stamp_(r.key, 0, r.mins + 420) : stamp_(r.key, r.special ? 5 : 3, 1200);
+  var result = r.result ? r.result + ':00' : JMMT.test(r.name) && r.mins <= 1140 ? stamp_(r.key, 0, 1320) : r.mins >= 1020 || r.sunday ? stamp_(r.key, 0, r.mins + 420) : stamp_(r.key, r.special ? 5 : 3, 1200);
   return ['', r.classId, r.name, 'REGULAR', stamp_(r.key, 0, r.mins), r.special ? '30' : '180', result, r.subjects, 'OPEN', r.syllabus,
     HEX.test(r.testId) ? r.testId : '', '', '', JMMT.test(r.name) ? 'AITS' : '', 'N'];
 }
