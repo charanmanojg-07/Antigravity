@@ -252,7 +252,7 @@ function already_(ss) {
 function setup_(b) {
   T.READ_ID = b.read; T.DUMP = String(b.tab);
   choose_(b);
-  var from = readBook_(null), s = source_(from), mine = s.date.filter(function (d, i) { return wanted_(s.zone[i], s.centre[i]) && String(s.name[i]).trim(); });
+  var from = open_(b.read, 'test sheet'), s = source_(from), mine = s.date.filter(function (d, i) { return wanted_(s.zone[i], s.centre[i]) && String(s.name[i]).trim(); });
   if (!mine.length) throw new Error('No tests of ' + b.centre + ' were found in the tab ' + b.tab + '. Connect the test sheet again.');
   var fresh = !b.work, ss = fresh ? SpreadsheetApp.create('Test Scheduling Planner - ' + String(b.centre).slice(0, 80)) : open_(b.work, 'work sheet'), first = ss.getSheets()[0];
   useBook_({ read: b.read, tab: b.tab, centre: b.centre, pick: b.pick, work: ss.getId() });

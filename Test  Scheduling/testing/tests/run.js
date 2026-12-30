@@ -51,6 +51,16 @@ t('an uploaded classroom list is added to the tab Batch List at once: new ones b
     const odd = { 'Batch List': [['something else']] }; assert.throws(() => add(odd, [['K', id24(3)]]), /no headings/); assert.deepEqual(odd['Batch List'], [['something else']]);
     assert.throws(() => add(own, [['K-A', '12']]), /classroom ID/); assert.throws(() => add(own, []), /empty/);
   } finally { ctx.SpreadsheetApp = was; vm.runInContext('LIST = null', ctx); } });
+t('Save on the set-up page: the test sheet is opened for the own planner sheet too, and one sheet can be the test sheet and the work sheet', () => {
+  const was = ctx.SpreadsheetApp, own = vm.runInContext('T.SHEET_ID', ctx), other = 'x'.repeat(44), work = 'w'.repeat(44), parts = 'already_ planTab_ logTab_ sampleTab_ testingBuildPlan'.split(' '), had = parts.map(k => ctx[k]), T = vm.runInContext('JSON.stringify(T)', ctx);
+  const v = [HEADS, exam('Sankalp-JEE-X-A', A, 'JEE', 'RT-1')], book = id => ({ getId: () => id, getName: () => id, getSheets: () => [], getSheetByName: x => x === 'Test DUMP 2026' ? id === work ? null : gridOf(v) : x === 'Upload Plan' ? { getRange: () => ({ getValue: () => 'built' }) } : null });
+  v[1][1] = 'Adilabad'; parts.forEach(k => { ctx[k] = () => k === 'already_' ? [] : true; }); // these only write to the work sheet
+  try {
+    for (const [read, to] of [[own, own], [own, work], [other, other], [other, work]]) {
+      const opened = []; ctx.SpreadsheetApp = { openById: id => { opened.push(id); return book(id); } }; vm.runInContext('T = ' + T + '; SOURCE = null; OPENED = {}', ctx);
+      ctx.b = { read, tab: 'Test DUMP 2026', centre: 'All centres', pick: { zones: ['TS'], centres: null }, work: to };
+      assert.equal(vm.runInContext('setup_(b)', ctx).work, to); assert.deepEqual(opened, [read, to]); }
+  } finally { ctx.SpreadsheetApp = was; parts.forEach((k, i) => { ctx[k] = had[i]; }); vm.runInContext('T = ' + T + '; SOURCE = null; OPENED = {}', ctx); } });
 t('quarterly, half-yearly and pre-final exams never enter the plan, all others do', () => {
   const link = L + '6b2389ff18ffae227a0b1d9b', out = ['QT', 'QT-IPE-Physics', 'HY-IPE-Maths 1A', 'HY', 'PF-1', 'PF-2', 'pf 1', 'Pre-final 1', 'Pre Final-2', 'PREFINAL 2', 'Quarterly exam', 'Half yearly', 'Half-Yearly-Chemistry'], stay = ['RT-11', 'CT-10', 'PT-3', 'UT-4', 'Prelims-2', 'Semi prelims-1', 'FLT-5', 'Eklavya-JEE-Rev-11', 'EAPCET-Part Test-11', 'Final Cumulative Objective', 'Half Portion Test'];
   const r = build(out.concat(stay).map((x, i) => row(id24(i + 1), 'JEE', x, '2026-12-28', '9:00 AM - 12:00 PM', link)));
