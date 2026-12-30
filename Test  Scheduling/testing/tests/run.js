@@ -22,7 +22,7 @@ const is = (r, start, grace, result) => assert.deepEqual([r.csv[4], r.csv[5], r.
 t('two 09:00 tests: second moves to 14:00 (24-Dec)', () => { const r = build([row(A, 'JEE', 'Eklavya-JEE-Rev-9', '2026-12-24', '9:00 AM - 12:00 PM', L + '6b268bdf42336d03458a97d7?x=1#y'), row(A, 'JEE', 'EAPCET-Part Test-09', '2026-12-24', '9:00 AM - 12:00 PM', L + '6b28fc4c908e3972b6d4b661/')]);
   is(r[0], '24/12/2026 09:00:00', '180', '27/12/2026 20:00:00'); is(r[1], '24/12/2026 14:00:00', '180', '27/12/2026 20:00:00');
   assert.equal(r[0].csv[10], '6b268bdf42336d03458a97d7'); assert.equal(r[1].csv[10], '6b28fc4c908e3972b6d4b661'); assert.equal(r[0].fix.length, 0); });
-t('18:00 test moves to 19:00, result next day 02:00 (21-Dec)', () => is(build([row(D, 'JEE', 'RT-10(A)', '2026-12-21', '6:00 PM - 9:00 PM', L + '6b2389ff18ffae227a0b1d9b')])[0], '21/12/2026 19:00:00', '180', '22/12/2026 02:00:00'));
+t('18:00 test keeps the time of the sheet, the owner chooses the evening time; result next day 01:00', () => is(build([row(D, 'JEE', 'RT-10(A)', '2026-12-21', '6:00 PM - 9:00 PM', L + '6b2389ff18ffae227a0b1d9b')])[0], '21/12/2026 18:00:00', '180', '22/12/2026 01:00:00'));
 t('Eklavya NEET afternoon moves to 09:00 (21-Dec)', () => { const r = build([row(N, 'NEET', 'Eklavya-NEET-2027-Revision Test-06', '2026-12-21', '2:00 PM - 5:00 PM', L + '6b2619cf908e3972b69ea0f3')])[0];
   is(r, '21/12/2026 09:00:00', '180', '24/12/2026 20:00:00'); assert.equal(r.csv[7], 'Chemistry,Physics,Biology'); assert.equal(r.csv[9], 'C; \nP; \nB,Z'); });
 const listed = (rows, tabs) => { const v = [HEADS].concat(rows), g = (name, x) => gridOf(x, { getName: () => name }), all = Object.entries(tabs).map(([k, x]) => g(k, x)), was = ctx.SpreadsheetApp;
@@ -40,11 +40,34 @@ t('classroom list of the set-up page: pasted from a sheet or from a CSV file, on
   assert.deepEqual(batchList('Center\tNew Year Batches\tSubject\tBatch ID\tClassroom ID\r\nX\tK-A\tPhysics \t' + id24(1) + '\t' + id24(2) + '\r\nX\tK-A\tMath\t\t' + id24(2) + '\r\n'), { rows: [['K-A', id24(2)]], bad: [] });
   assert.deepEqual(batchList('"K, A",' + id24(2) + '\n').rows, [['K, A', id24(2)]]); assert.deepEqual(batchList(' \n'), { rows: [], bad: [] });
   assert.deepEqual(batchList('Classroom Name,Classroom ID\nK,12\n,' + id24(3)).bad, ['Row 2 (K): no correct classroom ID', 'Row 3: no classroom name']); });
-t('the classroom list is written to its own tab, two columns, and wrong rows are refused', () => {
-  const wrote = [], chain = () => new Proxy({}, { get: (o, k) => k === 'setValues' ? x => { wrote.push(JSON.parse(JSON.stringify(x))); return chain(); } : () => chain() });
-  ctx.ss = { getSheetByName: () => ({ clearContents: () => {}, getMaxRows: () => 1000, getRange: (r, c, h, w) => { wrote.push([h, w]); return chain(); } }) };
-  ctx.list = [['K-A', id24(2)]]; vm.runInContext('batchTab_(ss, list)', ctx); assert.deepEqual(wrote, [[1, 2], [['Classroom Name', 'Classroom ID']], [1, 2], [['K-A', id24(2)]]]);
-  ctx.list = [['K-A', '12']]; assert.throws(() => vm.runInContext('batchTab_(ss, list)', ctx), /classroom ID/); });
+t('an uploaded classroom list is added to the tab Batch List at once: new ones below, the same ID renamed, everything else in the tab stays, wrong rows refused', () => {
+  const was = ctx.SpreadsheetApp, live = (name, v) => { const s = { getName: () => name, getLastRow: () => v.length, getLastColumn: () => Math.max(0, ...v.map(r => r.length)), getMaxRows: () => 1000, getRange: (r, c, h = 1, w = 1) => { const o = { getDisplayValues: () => Array.from({ length: h }, (_, i) => Array.from({ length: w }, (_, j) => String(v[r - 1 + i]?.[c - 1 + j] ?? ''))), setValues: x => { x.forEach((q, i) => q.forEach((y, j) => { (v[r - 1 + i] ??= [])[c - 1 + j] = y; })); return o; }, setValue: x => o.setValues([[x]]), setFontWeight: () => o, setBackground: () => o, setNumberFormat: () => o }; return o; } }; return s; };
+  const add = (tabs, list) => { const all = Object.entries(tabs).map(([k, v]) => live(k, v)); ctx.ss = { getSheets: () => all, getSheetByName: x => all.find(s => s.getName() === x) || null, getNumSheets: () => all.length, insertSheet: x => { const s = live(x, tabs[x] = []); all.push(s); return s; } }; ctx.SpreadsheetApp = { openById: () => ctx.ss }; ctx.list = list; return { ...vm.runInContext('LIST = null; batchTab_(ss, list)', ctx) }; };
+  try {
+    const own = { [LISTTAB]: LIST4.map(r => r.slice()) }; assert.deepEqual(add(own, [['K-A', id24(2)], ['New name', A.toUpperCase()]]), { fresh: 1, total: 4 });
+    assert.deepEqual(JSON.parse(JSON.stringify(own['Batch List'])), [['Classroom Name', 'Classroom ID'], ['New name', A], ['Sankalp-JEE-X-B', D], ['Sankalp-NEET-X-A', N], ['K-A', id24(2)]]); assert.deepEqual(own[LISTTAB], LIST4);
+    const kept = { 'Batch List': [['Note', 'Classroom ID', 'Classroom Name'], ['mine', A, 'Old'], ['keep me', '', 'no ID yet']] }; assert.deepEqual(add(kept, [['Newer', A], ['K-B', id24(3)]]), { fresh: 1, total: 2 });
+    assert.deepEqual(JSON.parse(JSON.stringify(kept['Batch List'])), [['Note', 'Classroom ID', 'Classroom Name'], ['mine', A, 'Newer'], ['keep me', '', 'no ID yet'], [null, id24(3), 'K-B']]);
+    const odd = { 'Batch List': [['something else']] }; assert.throws(() => add(odd, [['K', id24(3)]]), /no headings/); assert.deepEqual(odd['Batch List'], [['something else']]);
+    assert.throws(() => add(own, [['K-A', '12']]), /classroom ID/); assert.throws(() => add(own, []), /empty/);
+  } finally { ctx.SpreadsheetApp = was; vm.runInContext('LIST = null', ctx); } });
+t('quarterly, half-yearly and pre-final exams never enter the plan, all others do', () => {
+  const link = L + '6b2389ff18ffae227a0b1d9b', out = ['QT', 'QT-IPE-Physics', 'HY-IPE-Maths 1A', 'HY', 'PF-1', 'PF-2', 'pf 1', 'Pre-final 1', 'Pre Final-2', 'PREFINAL 2', 'Quarterly exam', 'Half yearly', 'Half-Yearly-Chemistry'], stay = ['RT-11', 'CT-10', 'PT-3', 'UT-4', 'Prelims-2', 'Semi prelims-1', 'FLT-5', 'Eklavya-JEE-Rev-11', 'EAPCET-Part Test-11', 'Final Cumulative Objective', 'Half Portion Test'];
+  const r = build(out.concat(stay).map((x, i) => row(id24(i + 1), 'JEE', x, '2026-12-28', '9:00 AM - 12:00 PM', link)));
+  assert.deepEqual(Array.from(r, x => x.name), stay);
+  // the morning of a pre-final is taken, in any order of the rows; at another time or for another class it is not
+  const day = (pf, cls = A) => build([row(A, 'JEE', 'RT-11', '2026-12-28', '9:00 AM - 12:00 PM', link), row(cls, 'JEE', 'PF-1', '2026-12-28', pf, '')]).map(x => x.name + x.csv[4].slice(10, 16)).join();
+  assert.deepEqual([day('9:00 AM - 12:00 PM'), day('2:00 PM - 5:00 PM'), day('9:00 AM - 12:00 PM', D)], ['RT-11 14:00', 'RT-11 09:00', 'RT-11 09:00']); });
+t('an evening exam scheduled or chosen at another time under the old 19:00 rule stays there', () => {
+  const e = (log, time = '6:00 PM - 9:00 PM') => { const v = [HEADS, row(A, 'JEE', 'RT-11(A)', '2026-12-28', time, L + '6b2389ff18ffae227a0b1d9b')], g = [Array(9).fill('h')].concat(log ? [['2026-12-24', '28-Dec-2026', A, 'K', 'RT-11(A)', '6b2389ff18ffae227a0b1d9b', id24(9), ...log]] : []);
+    ctx.ss = { getSheetByName: x => gridOf(x === 'Test Log' ? g : v) }; const r = vm.runInContext("buildRows_(ss, '2026-12-01', '2027-01-31', chosen_(ss))", ctx)[0]; return r.csv[4].slice(11, 16) + ' ' + r.notes.join(); };
+  const yes = start => ['Yes', 'Scheduled; found in V-Tools by the Test Scheduling Planner x (Linked=Yes, Cancelled=No; start 28/12/2026 ' + start + ':00)'];
+  assert.equal(e(), '18:00 '); assert.equal(e(yes('19:00')), '19:00 Time chosen by the owner: 19:00 (sheet 18:00)'); assert.equal(e(['No', yes('19:00')[1]]), '18:00 '); assert.equal(e(yes('18:00')), '18:00 ');
+  assert.equal(e(['Yes', 'x; Time chosen by the owner: 18:30 (sheet 19:00)']), '18:30 Time chosen by the owner: 18:30 (sheet 18:00)'); assert.equal(e(['No', 'Time chosen by the owner: 19:30 (sheet 18:00)']), '19:30 Time chosen by the owner: 19:30 (sheet 18:00)');
+  assert.equal(e(yes('19:00'), '7:00 PM - 10:00 PM'), '19:00 '); });
+t('the sample of the classroom list has the two columns, and is refused when it is uploaded unchanged', () => {
+  const { batchList } = require('../chrome-extension/decide.js'), src = fs.readFileSync(path.join(__dirname, '../chrome-extension/setup.js'), 'utf8'), rows = vm.runInNewContext(src.match(/const SAMPLE = (\[\[.*\]\]);/)[1]);
+  assert.deepEqual([...rows[0]], ['Classroom Name', 'Classroom ID']); const got = batchList(rows.map(r => r.join(',')).join('\r\n')); assert.equal(got.rows.length, 0); assert.equal(got.bad.length, 2); assert.match(batchList('PK\u0003\u0004').bad[0], /Excel file/); });
 t('UT: 30 minutes and +5 days, over the month end', () => is(build([row(A, 'JEE', 'UT-05', '2026-12-28', '9:00 AM - 10:00 AM', L + '6b2619cf908e3972b69ea0f3')])[0], '28/12/2026 09:00:00', '30', '02/01/2027 20:00:00'));
 t('missing link, unreadable time and Sunday all need fixing', () => { const r = build([row(A, 'JEE', 'RT-1', '2026-12-28', 'morning', 'soon'), row(A, 'JEE', 'RT-2', '2026-12-27', '9:00 AM', L + '6b2619cf908e3972b69ea0f3')]);
   assert.equal(r[0].fix.length, 2); assert.equal(r[0].csv[10], ''); assert.match(r[1].fix.join(), /Sunday/); });
@@ -55,7 +78,7 @@ const startOf = (time, others) => { const r = timed(time, others); return r.fix.
 t('mistyped times: the start is the one the other exams of the sheet have', () => {
   for (const x of ['9:00 :1200 PM', "9 o'clock to 12:30 p.m.", '9 a.m. to 12:30 p.m.', '9.00-12.30', '9 to 12', '0900 - 1200', '09:00 AM - 12:00 PM', '9:00 AM']) assert.equal(startOf(x), '09:00', x);
   for (const x of ['2:00 :500 PM', '2 p.m. to 5', '2 to 5', "2 o'clock", '02:00 PM - 5:00 PM', '14:00 - 17:00']) assert.equal(startOf(x), '14:00', x);
-  for (const x of ['6:00 :900 PM', "6 o'clock to 9", '6-9', '06:00 PM - 09:00 PM']) assert.equal(startOf(x), '19:00', x); }); // Rule B
+  for (const x of ['6:00 :900 PM', "6 o'clock to 9", '6-9', '06:00 PM - 09:00 PM']) assert.equal(startOf(x), '18:00', x); });
 t('mistyped times: no exam like it, or no time at all, still needs fixing; AM, PM and clean times count as written', () => {
   for (const x of ['', 'morning', '25:00', '9:75', '13 PM', '10:30 :100', '7 to 10', '9:15 to 12']) assert.match(startOf(x), /time in M6 cannot be read/, x);
   assert.match(startOf('9:00 :1200 PM', []), /cannot be read/); assert.equal(startOf('12:00 PM - 3:00 PM'), '12:00'); assert.equal(startOf('10:30am-1pm'), '10:30'); assert.equal(startOf('9:00 PM - 11:00 PM'), '21:00');
@@ -237,6 +260,18 @@ t('review page: wrong time stops', () => assert.ok(rev({ lines: lines.map(x => x
 t('review page: missing Test ID stops', () => assert.ok(rev({ lines: lines.slice(1) }).bad.length));
 t('review page: any unknown line stops', () => assert.match(rev({ lines: lines.concat('Test is cancelled') }).bad.join(), /unexpected/));
 t('review page: another class or an extra row stops', () => { assert.ok(rev({ cls: D }).bad.length); assert.ok(checkReview([{ cls: A, title: 'CT-15', lines }, { cls: A, title: 'x', lines }], job).bad.length); });
+// JMMT tests (owner, 30-Dec-2026): tag AITS and Exam Integrity Rules? = OFF, for them only
+const jm = (o = {}) => full({ title: 'Eklavya-JEE-2026-JMMT-04', id: A, test: T2, ...o }), tagged = l => l.map(p => ({ ...p, raw: p.raw.map((c, i) => i === 16 && /JMMT/.test(p.title) ? 'AITS' : c) }));
+t('JMMT: the CSV has the tag and a 16th column with OFF; a file without JMMT tests is as before', () => {
+  const p = tagged(planOf(full(), jm())), both = p.map(x => ({ p: x, d: {} })), r = parseCsv(makeCsv(both)), plain = parseCsv(makeCsv([both[0]]));
+  assert.deepEqual(r.map(x => x.length), [16, 16, 16, 16]); assert.deepEqual([r[0][15], r[1][15]], ['Exam Integrity Rules?', 'OFF/STANDARD/AI_ASSISTED']); assert.deepEqual([r[2][13], r[2][15], r[3][13], r[3][14], r[3][15]], ['', '', 'AITS', 'N', 'OFF']);
+  assert.deepEqual(plain.map(x => x.length), [15, 15, 15]); assert.deepEqual(plain[2], r[2].slice(0, 15));
+  const plan = p, none = { [D]: [], [A]: [] }, check = csv => crossCheck(csv, plan, none, NOW).join(); const days = [0, 400]; const ok = crossCheck(makeCsv(both), plan, none, NOW, days); assert.deepEqual(ok, []);
+  assert.match(check(makeCsv(both).replace(/OFF\n$/, '\n')), /JMMT test needs/); assert.match(check(makeCsv(both).replace('AITS', '')), /JMMT test needs|differs/); });
+t('JMMT: what V-Tools says about the tag and the integrity rules goes to the owner and does not stop the upload; other tests still stop at an unknown line', () => {
+  const p = tagged(planOf(jm()))[0], says = 'Warning: Exam Integrity Rules? is OFF, but this is a ranked test (start time and joining grace time set), so it will be stored as STANDARD';
+  const r = checkReview([{ cls: A, title: p.title, lines: lines.map(x => x === warn ? says : x).concat('Tags added are: AITS') }], [{ p, d: {} }]); assert.deepEqual(r.bad, []); assert.equal(r.look.length, 1); assert.match(r.look[0], /V-Tools says: .*stored as STANDARD; Tags added are: AITS/);
+  assert.match(rev({ lines: lines.concat('Tags added are: AITS') }).bad.join(), /unexpected/); });
 t('review page: a changed existing listing is left to the owner', () => { const r = checkReview([{ cls: A, title: 'CT-15', lines: ['syllabus is added /syllabus is changed'] }], [{ p: p3, d: { id: ID } }]); assert.equal(r.bad.length, 0); assert.match(r.look[0], /Listing c+/); });
 // Biology and Botany + Zoology are one subject (owner, 23-Dec-2026). V-Tools' real answers of that day: its error page has the right class and title, but a wrong row number and Listing ID.
 const DIFF = 'Test subject and Upload subject are different';
@@ -309,10 +344,10 @@ t('an exam that another centre scheduled with other values is marked as a correc
 
 // Listing IDs into the sheet, on an imitated spreadsheet
 function fakeBook(tabs) {
-  const make = (name, v) => { const sh = { name, v, notes: {}, max: 1000, reads: 0, getDataRange: () => sh.getRange(1, 1, Math.max(1, v.length), Math.max(1, ...v.map(r => r.length))), getMaxRows: () => sh.max, insertRowsAfter: (at, n) => { assert.equal(at, sh.max); sh.max += n; }, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
-    copyTo: b => { const c = make('Copy of ' + sh.name, v.map(r => r.slice())); b.list.push(c); return c; },
-    getRange: (r, c, h = 1, w = 1) => { assert.ok(r - 1 + h <= sh.max, 'below the end of the tab'); const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
-      const range = { getDisplayValues: () => { sh.reads++; const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
+  const make = (name, v) => { const sh = { name, v, notes: {}, max: 1000, wide: 15, reads: 0, getMaxColumns: () => sh.wide, insertColumnAfter: at => { assert.equal(at, sh.wide); sh.wide++; }, getDataRange: () => sh.getRange(1, 1, Math.max(1, v.length), Math.max(1, ...v.map(r => r.length))), getMaxRows: () => sh.max, insertRowsAfter: (at, n) => { assert.equal(at, sh.max); sh.max += n; }, deleteRow: n => { v.splice(n - 1, 1); }, getName: () => sh.name, setName: x => (sh.name = x, sh), getLastRow: () => { let n = v.length; while (n && !v[n - 1].some(c => c !== '' && c !== undefined)) n--; return n; }, getIndex: () => book.list.indexOf(sh) + 1,
+    copyTo: b => { const c = make('Copy of ' + sh.name, v.map(r => r.slice())); c.wide = sh.wide; b.list.push(c); return c; },
+    getRange: (r, c, h = 1, w = 1) => { assert.ok(r - 1 + h <= sh.max, 'below the end of the tab'); if (/^VLC|^Copy/.test(sh.name)) assert.ok(c - 1 + w <= sh.wide, 'right of the end of the tab'); const each = g => { for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) g(i, j, v[r - 1 + i] ??= []); return range; };
+      const range = { getDisplayValue: () => range.getDisplayValues()[0][0], clear: () => range.clearContent(), getDisplayValues: () => { sh.reads++; const out = []; each((i, j, row) => (out[i] ??= []).push(String(row[c - 1 + j] ?? ''))); return out; },
         setValues: x => { assert.equal(x.length, h); assert.equal(x[0].length, w); return each((i, j, row) => { row[c - 1 + j] = x[i][j]; }); }, setValue: x => range.setValues([[x]]),
         clearContent: () => each((i, j, row) => { row[c - 1 + j] = ''; }), clearNote: () => range, setNote: x => { sh.notes[r] = x; return range; }, setNumberFormat: () => range, copyTo: () => range };
       for (const look of ['setFontWeight', 'setBackground', 'setFontColor', 'setFontStyle', 'setFontSize', 'setWrap']) range[look] = () => range; return range; }, setFrozenRows: () => {}, setColumnWidth: () => {} }; return sh; };
@@ -340,6 +375,13 @@ t('no upload tab yet: one is made with the layout of the newest one, beside it, 
   assert.deepEqual(n2.v.slice(0, 2), [['h1'], ['h2']]); assert.deepEqual(n2.v[2], [ID, ...P1.slice(4, 8), 180, ...P1.slice(9, 18)]); assert.equal(n2.v[3][0], 'f'.repeat(24)); assert.equal(n2.notes[3], P1[2]);
   assert.deepEqual(logged(b, 2).slice(1), ['28-Dec-2026', D, P2[2], 'RT-11', T2, 'f'.repeat(24), 'Yes']); });
 // The CSV tab before the upload (owner, 23-Dec-2026)
+t('JMMT in the CSV tab: tag AITS, OFF in a new 16th column; a missing OFF is put back; the next tab without JMMT does not have the column', () => {
+  assert.deepEqual(build([row(A, 'JEE', 'Eklavya-JEE-2026-JMMT-04', '2027-01-04', '9:00 AM - 12:00 PM', L + T1), row(D, 'JEE', 'RT-11', '2027-01-04', '9:00 AM - 12:00 PM', L + T2)]).map(r => r.csv[13]).join('|'), 'AITS|');
+  const J = plannedRow('Eklavya-JEE-2026-JMMT-04', A, T1, '2026-12-28'); J[16] = 'AITS'; const b = fakeBook({ 'Test DUMP 2026': [['x']], VLC_Classroom_old: [['h1'], ['h2'], upload(plannedRow('Old', A, 'd'.repeat(24), '2026-12-24'), 'x')], 'Test Log': [['h']], 'Upload Plan': [['a'], ['a'], ['a'], [], ['h'], J, P2.slice()] });
+  const put = (...x) => JSON.parse(JSON.stringify(ctx.testingCsv_(b, x))), tab = b.list[1]; assert.ok(put(sent(J, ''), sent(P2, '')).every(x => x.ok)); const made = b.list.find(x => /28-12-2026_to/.test(x.name));
+  assert.deepEqual([made.v[0][15], made.v[1][15], made.v[2][13], made.v[2][15], made.v[3][13], made.v[3][15] ?? ''], ['Exam Integrity Rules?', 'OFF/STANDARD/AI_ASSISTED', 'AITS', 'OFF', '', '']);
+  made.v[2][15] = ''; assert.ok(put(sent(J, '')).every(x => x.ok)); assert.equal(made.v[2][15], 'OFF');
+  const P9 = plannedRow('RT-12', D, 'e'.repeat(24), '2026-12-30'); b.getSheetByName('Upload Plan').v.push(P9); assert.ok(put(sent(P9, '')).every(x => x.ok)); const next = b.list.find(x => /30-12-2026_to/.test(x.name)); assert.equal(next.v.map(r => r[15] || '').join(''), ''); assert.equal(made.v[2][15], 'OFF'); });
 const csvTab = (b, ...x) => JSON.parse(JSON.stringify(ctx.testingCsv_(b, x))), inSheet = (r, id = '') => [id, ...r.slice(4, 8), 180, ...r.slice(9, 18)].map(String);
 const TAB = 'VLC_Classroom_28-12-2026_to_28-12-2026_22-12-2026', rowsIn = (b, name) => b.getSheetByName(name).v.slice(2).filter(r => r.join("")).map(r => r.map(String));
 t('CSV tab: made with blank Listing IDs, a second check changes nothing, the Listing ID comes later into the same row', () => {
@@ -488,5 +530,15 @@ const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].t
     got = await go(tap('a1')); assert.equal(picked(got.form).length, 20); got = await go(tap('a0'), tap('x3')); assert.equal(picked(got.form).length, 1);
     for (const c of calls.filter(x => x[1].reply_markup)) { assert.ok(c[1].text.length <= 4000); for (const r of keys(c[1])) for (const b of r) assert.ok(b.callback_data.length <= 64 && b.text); }
     got = await go(tap('ok')); assert.equal(got.answer, 'ok'); assert.deepEqual(picked(got.form).map(t => t.title), ['CT-3']); await tgEnd({ ...f, text: 'Done' }); });
+  await ta('telegram: the evening has its own time like the morning and the afternoon, by button, by typing, and for one exam only', async () => {
+    const jobs = ['09:00', '14:00', '18:00', '18:00'].map((x, i) => jobOf(at('04', x, { classId: String(i).padStart(24, '0'), title: 'RT-' + i, testId: String(i + 700).padStart(24, '0') })));
+    const f = await tgForm(timeForm(jobs, jobs, 'Exams', 180)), K = f.key, first = calls.at(-1)[1], edit = () => calls.filter(c => c[0] === 'editMessageText').at(-1)[1], tops = b => b.reply_markup.inline_keyboard.slice(0, 3).map(r => r[0].text); let id = 400;
+    const go = async (...u) => { updates = u; return tgWait({ ...f, form: f.form }); }, tap = op => press(id++, 't:' + K + ':' + op), slots = g => g.form.slots.map(s => s.time).join();
+    assert.deepEqual(tops(first), ['🕘 Morning: 9:00 AM', '🕘 Afternoon: 2:00 PM', '🕘 Evening: 6:00 PM']); assert.match(first.text, /Evening: 2 exams \(2 to schedule\)/);
+    await go(tap('o2.17')); assert.match(edit().text, /for the evening/); let got = await go(tap('s2.1900')); assert.equal(slots(got), '09:00,14:00,19:00'); assert.equal(tops(edit())[2], '🕘 Evening: 7:00 PM');
+    got = await go(tap('w3.1830'), tap('x2')); assert.deepEqual(picked(got.form).map(t => t.title + ' ' + t.time), ['RT-0 09:00', 'RT-1 14:00', 'RT-3 18:30']);
+    const say = text => ({ update_id: id++, message: { text, date: 2e9, chat: { type: 'private' }, from: { id: 5 } } });
+    await go(tap('m')); assert.equal(slots(await go(say('evening 7:15'))), '09:00,14:00,19:15'); assert.equal(slots(await go(say('9:30 AM, 2:30 PM, 6:30 PM'))), '09:30,14:30,18:30');
+    got = await go(tap('ok')); assert.equal(got.answer, 'ok'); await tgEnd({ ...f, text: 'Done' }); });
   console.log(n + ' tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

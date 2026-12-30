@@ -61,10 +61,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   saved().then(async book => { const got = book || self.MINE ? await sheet({ do: 'build', book }) : {}; reply(book && got.error ? { error: got.error } : { csv: '' }); });
   return true;
 });
-// The Set up page: connect a test sheet, get the work sheet ready. Only from the extension's own page.
+// The Set up page: connect a test sheet, get the work sheet ready, add an uploaded classroom list to it. Only from the extension's own page.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (!['connect', 'setup'].includes(msg?.do) || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
-  sheet({ do: msg.do, book: msg.book }).then(reply);
+  if (!['connect', 'setup', 'classes'].includes(msg?.do) || !sender.url?.startsWith(chrome.runtime.getURL(''))) return;
+  sheet({ do: msg.do, book: msg.book, list: msg.list }).then(reply);
   return true;
 });
 // openerTabId: the Back button on that page returns to the V-Tools tab it was opened from.

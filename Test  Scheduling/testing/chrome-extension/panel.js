@@ -492,7 +492,7 @@
     const { todo } = await again(), { bad, look } = checkReview(await toReview(before, todo), todo);
     if (bad.length) { await leaveReview(); throw new Error('Stopped, nothing was changed. The review page was not as expected: ' + bad.join('. ') + '.'); }
     const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
-    const changes = look.map(l => 'Changes an existing listing: ' + l), place = el('p');
+    const changes = look.map(l => (/: V-Tools says: /.test(l) ? '' : 'Changes an existing listing: ') + l), place = el('p');
     box.className = '';
     box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready, with ${graceText(grace)}. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),
       el('p', 'Do you approve this upload?', 'do'), place);

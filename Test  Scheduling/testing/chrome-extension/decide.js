@@ -98,7 +98,10 @@ const CSV_HEAD = [
 
 // jobs = [{ p, d }]. Column A gets the live listing's ID, or stays blank. Cells are quoted only when needed: V-Tools ignores fully quoted files.
 const csvText = rows => rows.map(r => r.map(c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c).join(',')).join('\n') + '\n';
-const makeCsv = jobs => csvText(CSV_HEAD.concat(jobs.map(({ p, d }) => [d.id || ''].concat(p.raw.slice(4, 18)))));
+// JMMT tests, and only these, have Exam Integrity Rules? = OFF (owner, 30-Dec-2026); their tag AITS comes from the Upload Plan. A file without JMMT tests does not have this column at all.
+const jmmt = title => /\bJMMT\b/i.test(title), RULES = ['Exam Integrity Rules?', 'OFF/STANDARD/AI_ASSISTED'];
+const csvHead = titles => titles.some(jmmt) ? CSV_HEAD.map((r, i) => r.concat(RULES[i])) : CSV_HEAD;
+const makeCsv = jobs => { const head = csvHead(jobs.map(j => j.p.title)), wide = head[0].length > 15; return csvText(head.concat(jobs.map(({ p, d }) => [d.id || ''].concat(p.raw.slice(4, 18), wide ? [jmmt(p.title) ? 'OFF' : ''] : [])))); };
 
 // Biology and Botany + Zoology are one subject (owner, 23-Dec-2026). The planner always says Biology, but V-Tools takes only the names the test paper was made with, and refuses the whole file otherwise.
 // errors = V-Tools' error page: [{ cls, title, errors }]. Returns the file with both names for the refused tests, or null when anything else is wrong.
@@ -117,14 +120,15 @@ const refused = (errors, jobs) => 'V-Tools found errors, nothing was changed. ' 
 
 // Reads the finished CSV back and compares each row with the plan and with a fresh V-Tools search. Returns the problems found.
 function crossCheck(csv, plan, byClass, now = Date.now(), days = SOON) {
-  const rows = parseCsv(csv), bad = [], ids = new Set(), tests = new Set();
-  if (JSON.stringify(rows.slice(0, 2)) !== JSON.stringify(CSV_HEAD)) bad.push('The heading rows are wrong');
+  const rows = parseCsv(csv), bad = [], ids = new Set(), tests = new Set(), head = csvHead(rows.slice(2).map(r => String(r[2])));
+  if (JSON.stringify(rows.slice(0, 2)) !== JSON.stringify(head)) bad.push('The heading rows are wrong');
   rows.slice(2).forEach((r, i) => {
     const say = m => bad.push(`Row ${i + 3} (${r[2]}): ${m}`);
     const p = plan.find(x => x.classId === r[1] && x.testId === r[10] && x.raw[7] === r[4]);
-    if (r.length !== 15) return say('wrong number of columns');
+    if (r.length !== head[0].length) return say('wrong number of columns');
     if (!p) return say('does not match the planner');
-    if (JSON.stringify(r.slice(1)) !== JSON.stringify(p.raw.slice(4, 18))) say('a value differs from the planner');
+    if (JSON.stringify(r.slice(1, 15)) !== JSON.stringify(p.raw.slice(4, 18))) say('a value differs from the planner');
+    if (jmmt(p.title) ? r[13] !== 'AITS' || r[15] !== 'OFF' : r[15]) say('a JMMT test needs the tag AITS and Exam Integrity Rules? OFF, other tests must not have OFF');
     if (!/^[0-9a-f]{24}$/.test(r[10])) say('no valid Test ID');
     if (r[11]) say('Test Cancelled? must be blank');
     const all = byClass[p.classId] || [], d = decide(p, all, plan, now), key = r[1] + r[10] + r[4];
@@ -147,7 +151,9 @@ function checkReview(rows, jobs) {
     if (!r) return;
     if (r.cls !== p.classId || r.title !== p.title) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
     const own = 'Subjects added are: ' + p.raw[10], same = x => x.startsWith('Subjects added are: ') && oneBiology(x.slice(20)) === oneBiology(p.raw[10]);
-    const lines = r.lines.filter(x => !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)).map(x => same(x) ? own : x); // the warning is normal for every ranked test
+    const ours = x => jmmt(p.title) && (/integrity/i.test(x) || /\btags?\b.*\bAITS\b/i.test(x)); // V-Tools' own words about the tag and the integrity rules of a JMMT test: the owner reads them before Confirm changes
+    if (r.lines.some(ours)) look.push(`${testName(p)}: V-Tools says: ${r.lines.filter(ours).join('; ')}`);
+    const lines = r.lines.filter(x => !ours(x) && !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)).map(x => same(x) ? own : x); // the warning is normal for every ranked test
     if (d.id) return look.push(`${p.cls ? testName(p) : p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
     const start = new Date(p.start + 198e5).toISOString().slice(0, 19).replace('T', ' ');
     const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, own, `Syllabus type added is: ${p.raw[11]}`];
@@ -296,10 +302,11 @@ function readChoice(csv) {
 }
 
 /**
- * The batch list, pasted from a sheet or read from a CSV file: { rows: [[classroom name, classroom ID]], bad: [text] }. A class that is there more than once counts once.
+ * The classroom list from a CSV file, or copied from a sheet: { rows: [[classroom name, classroom ID]], bad: [text] }. A class that is there more than once counts once.
  * The columns are found by their headings, in any order. Other columns are ignored. Without headings the order is as above.
  */
 function batchList(text) {
+  if (text.startsWith('PK')) return { rows: [], bad: ['This is an Excel file. In Excel choose File > Save as > CSV, then upload that file'] };
   const cells = [[]], tab = text.includes('\t');
   let cell = '', quoted = false;
   for (const c of text.replace(/\r\n?/g, '\n').replace(/^\ufeff/, '') + '\n') {

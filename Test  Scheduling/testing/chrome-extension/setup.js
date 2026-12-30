@@ -61,15 +61,6 @@
     $('step-work').hidden = !ok;
     if (ok) { const mine = inZones(pick.zones).filter(c => !pick.centres || pick.centres.includes(c.name)); $('sum').textContent = 'Chosen: ' + label(pick) + '. ' + mine.length + (mine.length === 1 ? ' centre, ' : ' centres, ') + sum(mine) + ' tests in the sheet.'; }
   }
-  // The batch list: shows at once what was understood, or which rows are wrong. Returns the rows; empty = nothing was given.
-  function readBatches() {
-    const { rows, bad } = batchList($('batches').value), out = $('batches-said');
-    out.className = bad.length ? 'stop' : 'ok';
-    out.textContent = bad.length ? bad.slice(0, 3).join('. ') + (bad.length > 3 ? ' and ' + (bad.length - 3) + ' more rows' : '') + '.'
-      : !rows.length ? '' : rows.length + (rows.length === 1 ? ' classroom.' : ' classrooms.');
-    if (bad.length) throw new Error('Please correct the classroom list, or empty it.');
-    return rows;
-  }
   // Set-ups made before version 1.10 have one centre and no pick.
   const savedPick = book => book.pick || (book.centre ? { centres: [book.centre] } : {});
   async function connect(book = {}) {
@@ -93,18 +84,17 @@
     if (typeof pick === 'string') throw new Error(pick);
     const centre = label(pick);
     if (link && !work) throw new Error('The work sheet is not a Google Sheets link. Copy the whole address, or leave it empty to get a new sheet.');
-    const batches = readBatches();
     tell('Getting the work sheet ready. This can take a minute...');
-    const book = { read: found.read, tab: tab().tab, centre, pick, work }, got = await ask({ do: 'setup', book: batches.length ? { ...book, batches } : book });
-    $('batches').value = ''; $('batches-said').textContent = '';
+    const book = { read: found.read, tab: tab().tab, centre, pick, work }, got = await ask({ do: 'setup', book });
     await chrome.storage.local.set({ book: { ...book, work: got.work, control: got.control, readTitle: found.title, workTitle: got.title } });
     await show();
-    tell('Saved. Chosen: ' + centre + '. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + (got.batches ? 'Classroom list: ' + got.batches + (got.batches === 1 ? ' classroom. ' : ' classrooms. ') : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
+    tell('Saved. Chosen: ' + centre + '. ' + (got.had?.length ? 'These sheets already exist, working on them: ' + list(got.had) + '. ' : '') + (got.made?.length ? 'New sheets made: ' + list(got.made) + '. ' : '') + got.built + '.' + (got.undated ? ' ' + got.undated + ' test(s) have no proper date in the test sheet and are left out.' : ''), 'ok');
   }
   async function show() {
     const { book } = await chrome.storage.local.get('book');
     $('now').hidden = !book;
     form.hidden = !!book;
+    $('list-said').textContent = '';
     if (!book) return;
     $('now-centre').textContent = book.pick?.centres ? list(book.pick.centres) : book.centre;
     for (const [id, name] of [['read', 'readTitle'], ['work', 'workTitle']]) { $(id).value = linkOf(book[id]); $('now-' + id).textContent = book[name]; $('now-' + id).href = linkOf(book[id]); }
@@ -117,12 +107,34 @@
   };
   $('connect').onclick = busy(() => connect());
   $('read').oninput = forget;
-  $('batches').oninput = () => { try { readBatches(); } catch { /* the reason is shown below the box */ } };
-  $('pick-file').onclick = () => $('file').click();
-  $('file').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (f) { $('batches').value = await f.text(); $('batches').oninput(); } };
   $('tab').onchange = () => drawZones();
   form.addEventListener('change', e => { if (e.target.name === 'zones' || e.target.closest('#zones')) { draw(); drawCentres(); } else if (e.target.name === 'centres' || e.target.closest('#centres')) draw(); });
   form.onsubmit = busy(save);
+  // The classroom list, below the saved sheets: a sample, and an upload that goes into the work sheet at once.
+  const SAMPLE = [['Classroom Name', 'Classroom ID'], ['Sankalp-JEE-WD-YourCentre-(26-27)-A', '68adxxxxxxxxxxxxxxxxxxxx'], ['Sankalp-JEE-WD-YourCentre-(26-27)-B', '69b1xxxxxxxxxxxxxxxxxxxx']];
+  SAMPLE.forEach((r, i) => { const tr = $('sample-table').insertRow(); r.forEach(x => { const c = document.createElement(i ? 'td' : 'th'); c.textContent = x; tr.append(c); }); });
+  $('sample').onclick = () => { const open = $('sample-box').hidden; $('sample-box').hidden = !open; $('sample').setAttribute('aria-expanded', open); };
+  $('sample-file').onclick = () => {
+    const a = document.createElement('a'), url = URL.createObjectURL(new Blob([SAMPLE.map(r => r.join(',')).join('\r\n') + '\r\n'], { type: 'text/csv' }));
+    a.href = url; a.download = 'Classroom list sample.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  $('upload').onclick = () => $('file').click();
+  $('file').onchange = async e => {
+    const f = e.target.files[0], note = (text, cls = '') => { $('list-said').textContent = text; $('list-said').className = cls; };
+    e.target.value = '';
+    if (!f) return;
+    $('upload').disabled = $('change').disabled = true;
+    try {
+      const { rows, bad } = batchList(await f.text());
+      if (bad.length) throw new Error(bad.slice(0, 3).join('. ') + (bad.length > 3 ? ' and ' + (bad.length - 3) + ' more rows' : '') + '. Nothing was added.');
+      if (!rows.length) throw new Error('This file has no classrooms. Nothing was added.');
+      note('Adding ' + rows.length + (rows.length === 1 ? ' classroom' : ' classrooms') + ' to your work sheet...');
+      const { book } = await chrome.storage.local.get('book'), got = await ask({ do: 'classes', book, list: rows }), old = rows.length - got.fresh;
+      note('Added to your work sheet, in the tab Batch List: ' + got.fresh + ' new' + (old ? ', ' + old + ' already there' : '') + '. The list now has ' + got.total + (got.total === 1 ? ' classroom.' : ' classrooms.') + (got.built ? ' The Upload Plan is updated too.' : ' The Upload Plan is updated at the next run.'), 'ok');
+    } catch (err) { note(err.message, 'stop'); }
+    $('upload').disabled = $('change').disabled = false;
+  };
   $('allow').onclick = async () => { await chrome.runtime.sendMessage('allow'); tell('Allow it in the new tab, then come back and press Connect again.'); };
   $('change').onclick = async () => { const { book } = await chrome.storage.local.get('book'); $('now').hidden = true; form.hidden = false; await busy(() => connect(book))(); };
   show();
