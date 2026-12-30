@@ -12,7 +12,7 @@
     button:disabled{opacity:.6;cursor:default} button:focus-visible{outline:3px solid #1a73e8;outline-offset:2px}
     [hidden],#win:has(section:empty){display:none!important}
     #win{box-sizing:border-box;display:flex;flex-direction:column;width:min(860px,calc(100vw - 48px));max-height:min(70vh,calc(100vh - 100px));background:#fff;border:2px solid #f4b400;border-radius:10px;margin-bottom:10px;box-shadow:0 6px 24px #0003} #win:has(section.live){width:min(380px,calc(100vw - 48px))}
-    #win.max,#win.max:has(section.live){width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none} #win:has(section.ask){width:min(1100px,calc(100vw - 48px));max-height:calc(100vh - 100px)}
+    #win.max,#win.max:has(section.live){width:calc(100vw - 48px);height:calc(100vh - 100px);max-height:none} #win:has(section.ask){width:min(1240px,calc(100vw - 48px));max-height:calc(100vh - 100px)}
     header{display:flex;align-items:center;gap:6px;padding:6px 8px 6px 14px;border-bottom:1px solid #dde3e8;color:#8a5300} header b{flex:1;font-size:13px} header button{width:32px;height:28px;padding:0;background:none;color:#1f2933;font-size:16px} header button:hover{background:#fdf1e6}
     #mini{box-sizing:border-box;width:280px;max-width:calc(100vw - 48px);text-align:left;background:#fff;color:#8a5300;border:2px solid #f4b400;margin-bottom:10px;box-shadow:0 6px 24px #0003} #mini small{font-weight:400;max-height:4.4em;overflow:hidden}
     section{min-height:0;overflow:auto;padding:14px} p{margin:0 0 10px} table{border-collapse:collapse;width:100%}
@@ -20,7 +20,7 @@
     .ok{color:#0b6b3a;font-weight:600} .stop{color:#b3261e;font-weight:600} .do{color:#8a5300;font-weight:600} small{display:block;color:#52606d;overflow-wrap:anywhere} a{color:#1a56b0}
     .back{float:right;padding:6px 12px;margin:0 0 8px 12px} p .back{float:none;padding:10px 14px;margin:0}
     .foot{position:sticky;bottom:-14px;margin:0 -14px -14px;padding:10px 14px;background:#fff;border-top:1px solid #dde3e8} .slot{margin:0 0 12px;padding:10px 12px;border:1px solid #dde3e8;border-radius:8px} .slot label{display:block;font-weight:600;margin-top:8px} .slot input{box-sizing:border-box;display:block;width:150px;height:40px;font:16px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .slots{display:flex;flex-wrap:wrap;gap:12px} .slots .slot{flex:1 1 260px} .ask h3{font-size:15px;margin:4px 0 8px} .pick{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin-bottom:8px} .pick label,.exams label{display:inline-flex;align-items:center;gap:8px;font-weight:600;min-height:32px;cursor:pointer}
-    .ask input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#8a5300} .ask input:focus-visible{outline:3px solid #1a73e8;outline-offset:2px} .exams{overflow-x:auto;margin-bottom:12px;border:1px solid #dde3e8;border-radius:8px} .exams td{vertical-align:middle} .exams td:nth-child(2){min-width:130px} .exams input[type=time]{box-sizing:border-box;width:130px;height:36px;font:15px system-ui,sans-serif;padding:6px 8px;border:1px solid #9aa5b1;border-radius:8px} .exams tr.off td{color:#7b8794;background:#f5f7fa} .exams tr.place td{background:#fdf6ec} .exams small{white-space:normal}
+    .ask input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#8a5300} .ask input:focus-visible{outline:3px solid #1a73e8;outline-offset:2px} .exams{overflow-x:auto;margin-bottom:12px;border:1px solid #dde3e8;border-radius:8px} .exams td{vertical-align:middle} .exams td:nth-child(2){min-width:130px} .exams input[type=time]{box-sizing:border-box;width:130px;height:36px;font:15px system-ui,sans-serif;padding:6px 8px;border:1px solid #9aa5b1;border-radius:8px} .exams .result{display:flex;gap:6px} .exams input[type=date]{box-sizing:border-box;width:140px;height:36px;font:15px system-ui,sans-serif;padding:6px 8px;border:1px solid #9aa5b1;border-radius:8px} .exams small.stop{color:#b3261e} .exams tr.off td{color:#7b8794;background:#f5f7fa} .exams tr.place td{background:#fdf6ec} .exams small{white-space:normal}
     .days{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin-bottom:10px} .days label{font-weight:600} .days select,.days input{box-sizing:border-box;display:block;height:36px;font:14px system-ui,sans-serif;padding:7px 8px;border:1px solid #9aa5b1;border-radius:8px;margin-top:4px} .report{overflow-x:auto;margin-bottom:10px;border:1px solid #dde3e8;border-radius:8px} .report td:first-child{white-space:normal} ol{margin:0 0 10px;padding-left:20px} li{color:#7b8794;margin-bottom:4px} li.now{color:#8a5300;font-weight:600} li.ok{color:#0b6b3a} li.stop{color:#b3261e} li.do{color:#8a5300} .live ul{margin:4px 0 6px;padding-left:16px;font-weight:400;font-size:13px} .plain{background:#fff;color:#8a5300;box-shadow:inset 0 0 0 1px #8a5300}
     #logo{width:56px;height:56px;padding:0;border-radius:50%;background:#e8622c;font-size:26px;box-shadow:0 4px 14px #0005} #logo img{display:block;width:56px;height:56px;border-radius:50%} 
     nav{width:270px;max-width:calc(100vw - 48px);max-height:calc(100vh - 100px);overflow:auto;box-sizing:border-box;background:#fff;border:1px solid #cbd2d9;border-radius:10px;padding:6px;margin-bottom:10px;box-shadow:0 6px 24px #0003}
@@ -154,7 +154,7 @@
   }
 
   // Which time shall the exams start, and which exams are scheduled? Asked before anything is scheduled, here and in Telegram; the first answer counts (owner, 23 and 30-Dec-2026).
-  // On top the times of the morning and the afternoon, below them every exam with a tick and its own time. An exam whose time is not changed has the time of its session.
+  // On top the times of the morning and the afternoon, below them every exam with a tick, its own time and its own result date and time. An exam whose time is not changed has the time of its session.
   // Here without the grace time, because it was chosen before Start; in Telegram with it. Nobody answers until midnight = nothing is scheduled.
   async function askTimes(first, top) {
     const form = structuredClone(first), wrong = el('p', '', 'stop'), note = el('small', 'Sending to Telegram...'), confirm = el('button', 'Confirm'), stop = el('button', 'Stop', 'plain'), foot = el('div', '', 'foot');
@@ -162,7 +162,7 @@
     const answer = new Promise(r => { settle = r; }), day = keyOf(Date.now()), draw = [], times = [];
     const show_ = () => { draw.forEach(f => f()); wrong.textContent = ''; };
     const tick = (text, tests, hint) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; if (hint) x.setAttribute('aria-label', hint); l.append(x, text); x.onchange = () => { tests.forEach(t => { t.skip = !x.checked; }); show_(); }; draw.push(() => { const on = tests.filter(t => !t.skip).length; x.checked = on === tests.length; x.indeterminate = on > 0 && on < tests.length; }); return l; };
-    const clockField = (hint, get, set) => { const x = el('input'); x.type = 'time'; if (hint) x.setAttribute('aria-label', hint); x.onchange = () => { set(x.value); show_(); }; draw.push(() => { if (!x.validity.badInput) x.value = get(); }); times.push(x); return x; };
+    const field = (type, hint, get, set) => { const x = el('input'); x.type = type; if (hint) x.setAttribute('aria-label', hint); x.onchange = () => { if (x.validity.badInput) return; set(x.value); show_(); }; /* half typed: wait */ draw.push(() => { if (!x.validity.badInput) x.value = get(); }); times.push(x); return x; }, clockField = (...x) => field('time', ...x);
 
     const slots = el('div', '', 'slots');
     for (const s of form.slots) {
@@ -172,32 +172,34 @@
       slots.append(block);
     }
     const table = el('table'), head = table.insertRow(), wrap = el('div', '', 'exams'), places = [...new Set([...form.tests, ...form.busy].map(t => t.place))].sort();
-    ['Schedule', 'Batch', 'Exam', 'Date', 'Session', 'Start time'].forEach(h => head.append(el('th', h)));
+    ['Schedule', 'Batch', 'Exam', 'Date', 'Session', 'Start time', 'Result date and time'].forEach(h => head.append(el('th', h)));
     for (const place of places) {
       const mine = form.tests.filter(t => t.place === place), busy = form.busy.filter(t => t.place === place);
-      if (places.length > 1 && !mine.length) { const tr = table.insertRow(), td = el('td', `${place || 'No centre'}: all scheduled already`); tr.className = 'place'; td.colSpan = 6; tr.append(td); }
-      else if (places.length > 1) { const tr = table.insertRow(), td = el('td'); tr.className = 'place'; td.colSpan = 6; td.append(tick(`${place || 'No centre'}: ${exams(mine.length)}`, mine)); tr.append(td); }
+      if (places.length > 1 && !mine.length) { const tr = table.insertRow(), td = el('td', `${place || 'No centre'}: all scheduled already`); tr.className = 'place'; td.colSpan = 7; tr.append(td); }
+      else if (places.length > 1) { const tr = table.insertRow(), td = el('td'); tr.className = 'place'; td.colSpan = 7; td.append(tick(`${place || 'No centre'}: ${exams(mine.length)}`, mine)); tr.append(td); }
       for (const t of mine) {
         const tr = table.insertRow(), cell = (...x) => { const td = el('td'); td.append(...x); tr.append(td); }, time = clockField(`Start time of ${t.title}, ${who(t)}`, () => timeOf(form, t), v => { t.own = v && v !== (form.slots.find(s => s.name === t.slot).time || t.at) ? v : ''; }), own = el('small');
-        cell(tick('', [t], `Schedule ${t.title}, ${who(t)}`)); cell(t.batch); cell(el('b', t.title)); cell(t.date.split('-').reverse().join('-')); cell(t.slot); cell(time, own);
+        const part = (type, name, a, b) => field(type, `Result ${name} of ${t.title}, ${who(t)}`, () => resultOf(form, t).slice(a, b), v => { const r = resultOf(form, t); setResult(form, t, v && (type === 'date' ? v + r.slice(10) : r.slice(0, 11) + v)); }), day = part('date', 'date', 0, 10), hour = part('time', 'time', 11, 16), res = el('small'), both = el('div', '', 'result');
+        day.min = t.date; day.max = plusDays(t.date, 59); both.append(day, hour);
+        cell(tick('', [t], `Schedule ${t.title}, ${who(t)}`)); cell(t.batch); cell(el('b', t.title)); cell(t.date.split('-').reverse().join('-')); cell(t.slot); cell(time, own); cell(both, res);
         const before = t.skip;
-        draw.push(() => { tr.className = t.skip ? 'off' : ''; time.disabled = t.skip; own.textContent = t.skip ? before ? 'Ignored, as last time' : 'Ignored' : [t.own && 'Only this exam', t.fix && 'Already in V-Tools, will be corrected: ' + t.fix].filter(Boolean).join('. '); });
+        draw.push(() => { tr.className = t.skip ? 'off' : ''; time.disabled = day.disabled = hour.disabled = t.skip; res.textContent = t.skip ? '' : resultError(form, t) ? 'Before the exam is over, or too late' : t.res ? 'Chosen by you' : 'Usual result'; res.className = t.skip || !resultError(form, t) ? '' : 'stop'; own.textContent = t.skip ? before ? 'Ignored, as last time' : 'Ignored' : [t.own && 'Only this exam', t.fix && 'Already in V-Tools, will be corrected: ' + t.fix].filter(Boolean).join('. '); });
       }
-      for (const t of busy) { const tr = table.insertRow(); tr.className = 'off'; for (const x of ['Already scheduled', t.batch, t.title, t.date.split('-').reverse().join('-'), t.slot, clock(t.at)]) tr.append(el('td', x)); tr.cells[0].className = 'ok'; }
+      for (const t of busy) { const tr = table.insertRow(); tr.className = 'off'; for (const x of ['Already scheduled', t.batch, t.title, t.date.split('-').reverse().join('-'), t.slot, clock(t.at), t.result && resultText(t.result)]) tr.append(el('td', x)); tr.cells[0].className = 'ok'; }
     }
     wrap.append(table);
     const count = el('span'), pick = el('div', '', 'pick');
     draw.push(() => { count.textContent = chosenText(form); });
     pick.append(tick('All exams', form.tests), count);
     confirm.onclick = () => {
-      const bad = times.some(x => !x.disabled && x.validity.badInput) ? 'Please type the whole time.' : timeError(form);
+      const bad = times.some(x => !x.disabled && x.validity.badInput) ? 'Please type the whole date or time.' : timeError(form);
       wrong.textContent = bad;
       if (!bad) settle({ go: true, form });
     };
     stop.onclick = () => settle({ why: 'You pressed Stop' });
     foot.append(wrong, confirm, ' ', stop, note);
     box.className = 'ask';
-    box.replaceChildren(top, el('h3', '1. Do you want to change the start time?'), slots, el('h3', '2. Which exams shall be scheduled?'), el('p', 'Take the tick away to ignore an exam. Change a time in the list to change only that exam.'), pick, wrap, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before. Exams that are already scheduled in V-Tools are not changed.`), foot);
+    box.replaceChildren(top, el('h3', '1. Do you want to change the start time?'), slots, el('h3', '2. Which exams shall be scheduled?'), el('p', 'Take the tick away to ignore an exam. Change the start time or the result date and time in the list to change only that exam. Clear a result to get the usual one back.'), pick, wrap, el('p', `Joining Grace Time: ${form.grace} minutes, as chosen before. Exams that are already scheduled in V-Tools are not changed.`), foot);
     show_();
     now('Waiting for the start times and the exams. Click to answer.');
     see('box');
@@ -217,8 +219,8 @@
     const got = await answer;
     over = true;
     clearInterval(late);
-    const own = got.go ? picked(got.form).filter(t => t.own) : [], ignored = got.go ? got.form.tests.filter(t => t.skip) : [], few = (name, list) => list.length ? `\n\n${name} (${list.length})\n${list.slice(0, 20).map(t => '- ' + examLine(got.form, t)).join('\n')}${list.length > 20 ? `\nand ${list.length - 20} more` : ''}` : '';
-    const said = got.go ? `Confirmed.\n${askable(got.form).map(s => `${s.name}: ${timeText(s)}\n`).join('')}Joining Grace Time: ${got.form.grace} minutes\n${chosenText(got.form)}${few('Own time', own)}${few('Ignored', ignored)}\n\n${picked(got.form).length ? 'Now I check and make the CSV. I ask you once more before Confirm changes.' : 'No exam is scheduled.'}` : `${got.why}. Nothing was scheduled.`;
+    const own = got.go ? picked(got.form).filter(t => t.own || t.res) : [], ignored = got.go ? got.form.tests.filter(t => t.skip) : [], few = (name, list) => list.length ? `\n\n${name} (${list.length})\n${list.slice(0, 20).map(t => '- ' + examLine(got.form, t)).join('\n')}${list.length > 20 ? `\nand ${list.length - 20} more` : ''}` : '';
+    const said = got.go ? `Confirmed.\n${askable(got.form).map(s => `${s.name}: ${timeText(s)}\n`).join('')}Joining Grace Time: ${got.form.grace} minutes\n${chosenText(got.form)}${few('Own time or result', own)}${few('Ignored', ignored)}\n\n${picked(got.form).length ? 'Now I check and make the CSV. I ask you once more before Confirm changes.' : 'No exam is scheduled.'}` : `${got.why}. Nothing was scheduled.`;
     sent.then(m => m.id && tg({ tg: 'end', key: m.key, id: m.id, text: `${form.title}\n\n${said}` })).catch(() => {});
     return got;
   }
@@ -354,18 +356,18 @@
       top.textContent = heading();
       await chrome.storage.local.set({ left: keepLeft(got.form, before) }); // next time these exams come without a tick
       r.left = new Set(got.form.tests.filter(t => t.skip).map(leftKey));
-      const changed = picked(got.form).filter(t => t.time !== t.at);
+      const changed = picked(got.form).filter(t => t.time !== t.at || t.res !== t.had);
       if (changed.length) {
-        now('Writing the new times to the work sheet...');
-        const wrote = await chrome.runtime.sendMessage({ times: changed.map(t => ({ classId: t.classId, testId: t.testId, start: t.start, time: t.time })) }).catch(() => null);
-        if (!wrote?.ok) throw new Error('The new times could not be written to the work sheet, so nothing was scheduled. ' + (wrote?.error || 'No answer.'));
+        now('Writing the new times and results to the work sheet...');
+        const wrote = await chrome.runtime.sendMessage({ times: changed.map(t => ({ classId: t.classId, testId: t.testId, start: t.start, time: t.time, result: forSheet(t.res) })) }).catch(() => null);
+        if (!wrote?.ok) throw new Error('The new times and results could not be written to the work sheet, so nothing was scheduled. ' + (wrote?.error || 'No answer.'));
       }
       done('ok', askable(got.form).map(s => `${s.name} ${timeText(s)}`).join(', ') + `, grace time ${grace} minutes. ${chosenText(got.form)}`);
       done = add('Check V-Tools again');
       x = await prepare(days, grace, count_, r.left);
       r.jobs = x.jobs;
-      const wrong = changed.filter(t => !x.plan.some(p => p.classId === t.classId && p.testId === t.testId && p.date === t.date && hm(p.start) === t.time));
-      if (wrong.length) throw new Error('The new time is not in the Upload Plan: ' + wrong.map(t => t.title).join(', ') + '. Nothing was scheduled. Please start again.');
+      const wrong = changed.filter(t => !x.plan.some(p => p.classId === t.classId && p.testId === t.testId && p.date === t.date && hm(p.start) === t.time && localOf(p.result) === t.resultAt));
+      if (wrong.length) throw new Error('The new time or result is not in the Upload Plan: ' + wrong.map(t => t.title).join(', ') + '. Nothing was scheduled. Please start again.');
     }
     const { jobs, todo } = x;
     const ready = jobs.filter(j => j.d.act === 'Already scheduled'), ignored = jobs.filter(j => j.d.act === LEFT).length, other = jobs.filter(j => !todo.includes(j) && !ready.includes(j) && j.d.act !== LEFT);
@@ -491,7 +493,7 @@
     small('Sending the CSV to the review page...');
     const { todo } = await again(), { bad, look } = checkReview(await toReview(before, todo), todo);
     if (bad.length) { await leaveReview(); throw new Error('Stopped, nothing was changed. The review page was not as expected: ' + bad.join('. ') + '.'); }
-    const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
+    const news = todo.filter(j => !j.d.id).map(j => 'New: ' + testName(j.p) + ', result ' + show(j.p.result) + (/cancelled/.test(j.d.why) ? '. ' + j.d.why : ''));
     const changes = look.map(l => (/: V-Tools says: /.test(l) ? '' : 'Changes an existing listing: ') + l), place = el('p');
     box.className = '';
     box.replaceChildren(...keep, el('p', `The review page shows our ${todo.length} test(s) and Confirm changes is ready, with ${graceText(grace)}. Nothing is changed yet.`, 'ok'), ...news.concat(changes).map(l => el('p', l)),

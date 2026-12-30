@@ -322,8 +322,10 @@ function buildRows_(ss, from, to, times) {
     var k = r.classId + '|' + r.key;
     if (r.mins === 540) { if (nine[k]) { r.mins = 840; r.notes.push('Rule A: moved to 14:00'); } else nine[k] = true; }
     var pick = times && times[r.classId + '|' + name_(r.name) + '|' + r.key];
+    var result = pick && pick.result;
     if (pick && pick.ruleB && r.mins === 1080) pick = pick.ruleB;
     if (pick && pick.sheet === hm_(r.mins)) { r.mins = Number(pick.time.slice(0, 2)) * 60 + Number(pick.time.slice(3)); r.notes.push(pick.text); } // the sheet's time has changed since: the choice is over
+    if (result && resultOk_(r.name, stamp_(r.key, 0, r.mins), result)) { r.result = result; r.notes.push('Result chosen by the owner: ' + result); } // otherwise the usual rule
     if (taken[k + '|' + r.mins]) r.fix.push('two tests of this class at the same time'); else taken[k + '|' + r.mins] = true;
     r.csv = csv_(r);
   });
@@ -407,7 +409,7 @@ function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
   if (r.timeBad) r.fix.push('time in ' + letter_(C.TIME) + sheetRow + ' cannot be read, 09:00 assumed');
   else if (cleanTime_(timeRaw) === null) r.notes.push('time in ' + letter_(C.TIME) + sheetRow + ' read as ' + hm_(start) + ', like the other exams');
   if (/eklavya/i.test(name) && /neet/i.test(curr) && r.mins >= 720 && r.mins < 1020) { r.mins = 540; r.notes.push('Rule D: moved to 09:00'); }
-  r.special = /^UT(-| |$)/i.test(name);
+  r.special = UT.test(name);
   r.sunday = /^sun/i.test(String(row[C.DAY]).trim()) || new Date(key + 'T00:00:00Z').getUTCDay() === 0;
   if (r.sunday && !JMMT.test(name)) r.fix.push('exam is on a Sunday'); // JMMT tests are held on Sundays too (owner, 30-Dec-2026)
   r.testId = testId_(row[C.LINK]);
@@ -425,6 +427,7 @@ function oneRow_(row, name, key, timeRaw, sheetRow, usual) {
   return r;
 }
 
+var UT = /^UT(-| |$)/i;
 var CLEAN_TIME = /^(\d{1,2}):(\d{2})\s*(AM|PM)(?= - |$)/i;
 /** "09:00 AM - 12:00 PM" -> 540, or null when it is written in another way */
 function cleanTime_(raw) { var m = raw.match(CLEAN_TIME); return m ? (Number(m[1]) % 12 + (/pm/i.test(m[3]) ? 12 : 0)) * 60 + Number(m[2]) : null; }
@@ -454,7 +457,7 @@ function start_(raw, usual) {
 /** JMMT tests, and only these, get the tag AITS and Exam Integrity Rules? = OFF, a 16th column of the V-Tools CSV (owner, 30-Dec-2026). */
 var JMMT = /\bJMMT\b/i, INTEGRITY = ['Exam Integrity Rules?', 'OFF/STANDARD/AI_ASSISTED', 'OFF'];
 function csv_(r) {
-  var result = r.mins >= 1020 || r.sunday ? stamp_(r.key, 0, r.mins + 420) : stamp_(r.key, r.special ? 5 : 3, 1200);
+  var result = r.result ? r.result + ':00' : r.mins >= 1020 || r.sunday ? stamp_(r.key, 0, r.mins + 420) : stamp_(r.key, r.special ? 5 : 3, 1200);
   return ['', r.classId, r.name, 'REGULAR', stamp_(r.key, 0, r.mins), r.special ? '30' : '180', result, r.subjects, 'OPEN', r.syllabus,
     HEX.test(r.testId) ? r.testId : '', '', '', JMMT.test(r.name) ? 'AITS' : '', 'N'];
 }
@@ -479,6 +482,17 @@ function dayKey_(s) {
  * runner sees it: "Time chosen by the owner: 10:00 (sheet 09:00)". It counts as long as the test sheet still gives the time in brackets.
  */
 var CHOSEN = /Time chosen by the owner: (\d\d:\d\d) \(sheet (\d\d:\d\d)\)/;
+/** The result date and time the owner chose for one exam (owner, 30-Dec-2026), kept beside it in the same remarks: "Result chosen by the owner: 04/01/2027 18:00". Without it the result follows the rule in csv_. */
+var RESULT = /Result chosen by the owner: (\d\d\/\d\d\/\d{4} \d\d:\d\d)/;
+/** "04/01/2027 18:00" -> milliseconds, or NaN when there is no such day or time */
+function when_(s) {
+  var m = String(s).match(/^(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/), at = m ? Date.UTC(+m[3], m[2] - 1, +m[1], +m[4], +m[5]) : NaN;
+  return m && stamp_(m[3] + '-' + m[2] + '-' + m[1], 0, m[4] * 60 + +m[5]).slice(0, 16) === m[0] ? at : NaN;
+}
+/** Not before the exam is over: 3 hours after the start, 1 hour for a UT. And at most 60 days later, so that a mistyped year does not count. */
+function resultOk_(name, start, result) { var gap = (when_(result) - when_(start)) / 6e4; return gap >= (UT.test(name) ? 60 : 180) && gap <= 86400; }
+/** The remark without what the owner chose */
+function bare_(note) { return String(note).split('; ').filter(function (x) { return !CHOSEN.test(x) && !RESULT.test(x); }).join('; '); }
 function name_(s) { return String(s).trim().toLowerCase(); }
 function hm_(mins) { return ('0' + Math.floor(mins / 60)).slice(-2) + ':' + ('0' + mins % 60).slice(-2); }
 function chosen_(ss) {
@@ -487,26 +501,28 @@ function chosen_(ss) {
     var day = dayKey_(v[1]), m = v[8].match(CHOSEN);
     // Until version 1.10 every 18:00 exam was moved to 19:00 (rule B). Now the owner chooses the evening time (30-Dec-2026); what was scheduled or chosen before stays as it is.
     var was = m ? m[2] === '19:00' && m[1] : v[7] === 'Yes' && /start \d\d\/\d\d\/\d{4} 19:00:00/.test(v[8]) && '19:00', k = v[2] + '|' + name_(v[4]) + '|' + day;
+    var chose = v[8].match(RESULT);
     if (day && m) map[k] = { time: m[1], sheet: m[2], text: m[0] };
+    if (day && chose) (map[k] = map[k] || { time: '', sheet: '', text: '' }).result = chose[1];
     if (day && was) (map[k] = map[k] || { time: '', sheet: '', text: '' }).ruleB = { time: was, sheet: '18:00', text: 'Time chosen by the owner: ' + was + ' (sheet 18:00)' };
   });
   return map;
 }
-/** A new remark that keeps the chosen time of the old one. */
-function remark_(note, old) { var m = String(old || '').match(CHOSEN); return m && !CHOSEN.test(note) ? note + '; ' + m[0] : note; }
-/** tests = [{ classId, testId, start, time }], start as in the Upload Plan now, time = 'HH:MM'. The sheet's own time takes the choice away. Returns the tests that are not in the plan. */
+/** A new remark that keeps the chosen time and result of the old one. */
+function remark_(note, old) { return [CHOSEN, RESULT].reduce(function (x, re) { var m = String(old || '').match(re); return m && !re.test(x) ? x + '; ' + m[0] : x; }, note); }
+/** tests = [{ classId, testId, start, time, result }], start as in the Upload Plan now, time = 'HH:MM', result = 'dd/MM/yyyy HH:MM', '' for the usual one, or not there: it stays as it is. The sheet's own time takes the choice away. Returns the tests that are not in the plan. */
 function testingTimes_(ss, tests) { return once_(function () { return times_(ss, tests); }); }
 function times_(ss, tests) {
   var plan = rowsOf_(ss.getSheetByName(T.PLAN), T.FIRST_ROW, HEAD.length), now = new Date(), sh = tab_(ss, T.LOG);
   var jobs = tests.map(function (t) { return { t: t, p: plan.filter(function (r) { return r[4] === t.classId && r[13] === t.testId && r[7] === t.start; })[0] }; });
-  var bad = jobs.filter(function (j) { return !j.p || !HEX.test(j.t.testId) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(j.t.time); });
+  var bad = jobs.filter(function (j) { return !j.p || !HEX.test(j.t.testId) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(j.t.time) || !!j.t.result && !resultOk_(j.p[5], j.t.start.slice(0, 11) + j.t.time, j.t.result); });
   if (bad.length) return bad.map(function (j) { return j.p ? j.p[5] : String(j.t.testId); });
   jobs.forEach(function (j) {
     var t = j.t, p = j.p, m = p[18].match(CHOSEN), sheet = m ? m[2] : t.start.slice(11, 16), had = logRow_(ss, t, p);
-    var text = t.time === sheet ? '' : 'Time chosen by the owner: ' + t.time + ' (sheet ' + sheet + ')';
+    var was = p[18].match(RESULT), result = t.result === undefined ? was ? was[1] : '' : t.result;
+    var text = [t.time === sheet ? '' : 'Time chosen by the owner: ' + t.time + ' (sheet ' + sheet + ')', result && 'Result chosen by the owner: ' + result].filter(String).join('; ');
     if (had) {
-      var rest = had.v[8].replace(CHOSEN, '').replace(/[;\s]+$/, '');
-      put_(sh, 2, had.row, 9, [text ? (rest ? rest + '; ' : '') + text : rest]);
+      put_(sh, 2, had.row, 9, [[bare_(had.v[8]), text].filter(String).join('; ')]);
     } else if (text) addLog_(sh, t, p, now, ['', 'No', text]);
   });
   SpreadsheetApp.flush();

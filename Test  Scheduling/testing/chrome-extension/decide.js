@@ -183,22 +183,58 @@ const hm = t => new Date(t + 198e5).toISOString().slice(11, 16); // 'HH:MM' in I
 // Since 30-Dec-2026 also which exams are scheduled (skip = left out) and a time for one exam only (own); without it the exam has the time of its slot.
 // left = the exams that were left out before: { leftKey: date }. They come without a tick.
 const leftKey = p => [p.classId, p.testId, p.date].join();
+// The result date and time (owner, 30-Dec-2026): every exam has its own, 'yyyy-MM-ddTHH:MM' in India. res = chosen by the owner, '' = the usual one, as in the Apps Script (csv_):
+// from 17:00 and on Sundays 7 hours after the start, a UT 5 days later at 20:00, all others 3 days later at 20:00. had = what was chosen before, from the remarks of the plan.
+const localOf = t => t ? new Date(t + 198e5).toISOString().slice(0, 16) : '';
+const plusDays = (date, n) => new Date(Date.parse(date + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
+const chosenResult = notes => String(notes).replace(/^[^]*?Result chosen by the owner: (\d\d)\/(\d\d)\/(\d{4}) (\d\d:\d\d)[^]*$|^[^]*$/, (m, d, mo, y, at) => d ? `${y}-${mo}-${d}T${at}` : '');
+const isUt = title => /^UT(-| |$)/i.test(title);
+function usualResult(form, t) {
+  const time = timeOf(form, t), mins = minsOf(time), day = Date.parse(t.date + 'T00:00:00Z');
+  if (time === t.at && !t.had && t.result) return t.result;
+  return mins >= 1020 || new Date(day).getUTCDay() === 0 ? new Date(day + (mins + 420) * 6e4).toISOString().slice(0, 16) : plusDays(t.date, isUt(t.title) ? 5 : 3) + 'T20:00';
+}
+const resultOf = (form, t) => t.res || usualResult(form, t);
+const setResult = (form, t, value) => { t.res = value && value !== usualResult(form, t) ? value : ''; };
+const resultText = r => r.slice(8, 10) + '/' + r.slice(5, 7) + ' ' + clock(r.slice(11));
+const forSheet = r => r && r.slice(0, 10).split('-').reverse().join('/') + ' ' + r.slice(11); // as the Apps Script wants it
+// The first moment a result can come: 3 hours after the start, 1 hour for a UT
+const resultFrom = (form, t) => new Date(Date.parse(t.date + 'T00:00:00Z') + (minsOf(timeOf(form, t)) + (isUt(t.title) ? 60 : 180)) * 6e4).toISOString().slice(0, 16);
+function resultError(form, t, r = resultOf(form, t)) {
+  const first = resultFrom(form, t), gap = Date.parse(r + 'Z') - Date.parse(first + 'Z'), name = t.title + ' on ' + dayOf(t);
+  return !(gap >= 0) ? `${name}: the result must not come before the exam is over. Choose ${resultText(first)} or later.` : gap > 59 * DAY ? `${name}: the result is more than 59 days after the exam.` : '';
+}
+// "same day 6 PM", "after 2 days 10 PM", "06/01 8:30 PM", "9 PM" -> 'yyyy-MM-ddTHH:MM', or null when it cannot be read. What is not said stays: the day that is open or chosen, and the time.
+function readResult(text, form, t, day) {
+  let date = day || resultOf(form, t).slice(0, 10), time = resultOf(form, t).slice(11), found = false;
+  const s = String(text).toLowerCase().replace(/([ap])\.?\s?m\b\.?/g, '$1m').replace(/\bsame day\b|\bnext day\b|\b(\d{1,2})\s*days?\b/, (m, n) => { date = plusDays(t.date, n ? Number(n) : m === 'same day' ? 0 : 1); found = true; return ' '; })
+    .replace(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/, (m, d, mo, y) => {
+      const at = year => `${year}-${mo.padStart(2, '0')}-${d.padStart(2, '0')}`, real = x => !isNaN(Date.parse(x)) && plusDays(x, 0) === x, year = Number(t.date.slice(0, 4)), want = y ? at(y) : at(year) < t.date ? at(year + 1) : at(year);
+      if (found || !real(want)) return m;
+      date = want; found = true; return ' ';
+    }).replace(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?(?![\d:]|\.\d)/, (m, h, min = '00', half) => {
+      h = Number(h);
+      if (min > 59 || (half ? h < 1 || h > 12 : h < 13 || h > 23)) return m; // 6 without AM or PM is not guessed
+      time = String(half ? h % 12 + (half === 'pm' ? 12 : 0) : h).padStart(2, '0') + ':' + min; found = true; return ' ';
+    });
+  return found && !/\d/.test(s) ? date + 'T' + time : null;
+}
 function timeForm(jobs, todo, title, grace, left = {}) {
-  const tests = todo.map(({ p, d }) => ({ fix: /^Would correct/.test(d.act) ? d.why : '', batch: shortClass(p.cls), place: p.place || '', skip: !!left[leftKey(p)], own: '', slot: slotOf(minsOf(hm(p.start))), classId: p.classId, testId: p.testId, start: p.raw[7], date: p.date, at: hm(p.start), title: p.title, name: testName(p) })).sort((a, b) => a.place < b.place ? -1 : a.place > b.place ? 1 : 0);
+  const tests = todo.map(({ p, d }) => ({ fix: /^Would correct/.test(d.act) ? d.why : '', batch: shortClass(p.cls), place: p.place || '', skip: !!left[leftKey(p)], own: '', res: chosenResult(p.notes), had: chosenResult(p.notes), result: localOf(p.result), slot: slotOf(minsOf(hm(p.start))), classId: p.classId, testId: p.testId, start: p.raw[7], date: p.date, at: hm(p.start), title: p.title, name: testName(p) })).sort((a, b) => a.place < b.place ? -1 : a.place > b.place ? 1 : 0);
   const slots = SLOTS.map(([name]) => {
     const all = jobs.filter(j => slotOf(minsOf(hm(j.p.start))) === name), mine = tests.filter(t => t.slot === name), times = [...new Set(mine.map(t => t.at))], ready = all.filter(j => /^(Already scheduled|Check the Test Log)/.test(j.d.act)).length;
     return { name, all: all.length, todo: mine.length, ready, other: all.length - mine.length - ready, time: times.length === 1 ? times[0] : '' };
   }).filter(s => s.all);
-  return { title, grace, slots, tests, busy: jobs.filter(j => j.d.act === 'Already scheduled').map(({ p }) => ({ classId: p.classId, date: p.date, at: hm(p.start), title: p.title, batch: shortClass(p.cls), place: p.place || '', slot: slotOf(minsOf(hm(p.start))) })) };
+  return { title, grace, slots, tests, busy: jobs.filter(j => j.d.act === 'Already scheduled').map(({ p }) => ({ classId: p.classId, date: p.date, at: hm(p.start), title: p.title, batch: shortClass(p.cls), result: localOf(p.result), place: p.place || '', slot: slotOf(minsOf(hm(p.start))) })) };
 }
 const exams = n => n + (n === 1 ? ' exam' : ' exams');
 const slotText = s => `${s.name}: ${exams(s.all)}` + [[s.todo, 'to schedule'], [s.ready, 'already scheduled'], [s.other, 'cannot be scheduled yet']].filter(x => x[0]).map((x, i) => (i ? ', ' : ' (') + x.join(' ')).join('') + ')';
 const timeText = s => s.time ? clock(s.time) : 'as in the sheet';
 const askable = form => form.slots.filter(s => s.todo);
 const timeOf = (form, t) => t.own || form.slots.find(s => s.name === t.slot).time || t.at;
-const picked = form => form.tests.filter(t => !t.skip).map(t => ({ ...t, time: timeOf(form, t) }));
+const picked = form => form.tests.filter(t => !t.skip).map(t => ({ ...t, time: timeOf(form, t), resultAt: resultOf(form, t) }));
 const dayOf = t => t.date.split('-').reverse().slice(0, 2).join('/');
-const examLine = (form, t) => [t.title, who(t), dayOf(t), clock(timeOf(form, t))].join(', ') + (t.fix ? ' (already in V-Tools with other values, will be corrected)' : '');
+const examLine = (form, t) => [t.title, who(t), dayOf(t), clock(timeOf(form, t)), 'result ' + resultText(resultOf(form, t))].join(', ') + (t.fix ? ' (already in V-Tools with other values, will be corrected)' : '');
 const busyLine = b => [b.title, who(b), dayOf(b), clock(b.at)].join(', ');
 const chosenText = form => 'Chosen: ' + form.tests.filter(t => !t.skip).length + ' of ' + exams(form.tests.length);
 // What was left out this time, kept for the next one. Exams that are over are forgotten.
@@ -218,6 +254,8 @@ function timeError(form, now = Date.now()) {
     if (Date.parse(`${t.date}T${t.time}:00+05:30`) <= now) return `${t.title} on ${day}: ${clock(t.time)} has already passed.`;
     if (taken.has(key)) return `${taken.get(key)} and ${t.title} on ${day} are for the same class. Both cannot start at ${clock(t.time)}.`;
     taken.set(key, t.title);
+    const late = resultError(form, t);
+    if (late) return late;
   }
   return '';
 }
@@ -324,4 +362,4 @@ function batchList(text) {
   return { rows, bad };
 }
 
-if (typeof module !== 'undefined') module.exports = { batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { DAY, resultOf, setResult, resultText, resultError, resultFrom, readResult, forSheet, plusDays, batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
