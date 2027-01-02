@@ -180,6 +180,14 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - More than 100 tests go in several files, each with its own approval. All pages of the review table are read.
 - Checked on 02-Jan-2027: `node tests/run.js` (133 tests, both scripts) and 31 cases on an imitated V-Tools page: `node tests/page/serve.js`, then open `http://localhost:8766/classroom-bulk-test-scheduling.html?all`. On the real page only reading: parts, template and search. Not yet tried: a real upload, and the questions in the real Telegram.
 
+### The name of the test paper (1.12.1, owner, 02-Jan-2027, built on the practice version, not live)
+
+- V-Tools gives every listing the name of the linked test paper: "RT-11" becomes "11-RT-11-JEE-Mains". 1.12.0 took this for a wrong value and stopped the first real upload (nothing was changed). Its test had used an invented name instead of a real one.
+- Now another title never stops. Only when the name says another exam (another number, another kind, or Mains instead of Adv) the owner reads it first, before the approval: the test link in the sheet may be wrong. Date, time, Test ID, grace time and subjects are checked as strictly as before.
+- "11-RT-11-JEE-Adv" is now recognised as the (A) paper, like "RT-11(A)".
+- Checked with V-Tools' real lines of 23-Dec-2026 and 02-Jan-2027 and with the names of 204 linked tests of the test sheet: none stops, 2 get the extra line (EAPCET-Part Test-03 has the paper "EAPCET-2027-Revision Test-03"). The rule of 1.12.0 would have stopped 159 of them.
+- Only the extension changes, the two scripts stay as they are. `node tests/run.js` (135 tests), 33 cases on the imitated page.
+
 ## Result date and time of each exam (1.11.0, owner, live since 30-Dec-2026)
 
 - In the list of exams (Test schedule and Automation) every exam has its own result date and time beside its start time. In Telegram: Exams, then the button with the calendar; or typed, "same day 6 PM", "2 days 10 PM", "05/01 8:30 PM".

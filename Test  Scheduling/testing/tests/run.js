@@ -166,7 +166,8 @@ t('cancelled in V-Tools although the Test Log says scheduled -> new one; its new
 t('Test ID missing: same listing, also when the date or time is wrong', () => {
   const a = decide(plan(), [live(empty)]), b = decide(plan(), [live({ ...empty, testStartTime: ist('03/01/2027 10:00:00') })]);
   assert.deepEqual([a.act, a.id, b.act, b.id], ['Would use the empty listing', 'x1', 'Would use the empty listing', 'x1']); assert.match(b.why, /start 03\/01 10:00 should be 04\/01 09:00/); });
-t('test names are matched across spellings', () => { assert.equal(code('Eklavya-JEE-2027-Revision Test-09-MAIN').base, code('Eklavya-JEE-Rev-9').base); assert.equal(code('13-CT-09-NEET').base, 'CT-9'); assert.ok(code('11JEE RT-10 Advance TS').adv && code('RT-10(A)').adv && !code('RT-10').adv); });
+t('test names are matched across spellings', () => { assert.equal(code('Eklavya-JEE-2027-Revision Test-09-MAIN').base, code('Eklavya-JEE-Rev-9').base); assert.equal(code('13-CT-09-NEET').base, 'CT-9'); assert.ok(code('11JEE RT-10 Advance TS').adv && code('RT-10(A)').adv && !code('RT-10').adv);
+  for (const x of ['11-RT-11-JEE-Adv', '12-RT-01-Adv', '11-RT-09-JEE-ADv-TS', 'TL-RT-10-Advance-TS']) assert.ok(code(x).adv, x); assert.ok(!code('11-RT-11-JEE-Mains').adv); });
 t('wrong tab is refused', () => assert.throws(() => readPlan('"Test Name","x"\n"a","b"')));
 // SOP section 2 table, the CSV and the cross-check, seen from 2 January 2027 (two days before the exam)
 const NOW = ist('02/01/2027 10:00:00'), T1 = 'a'.repeat(24), T2 = 'b'.repeat(24), ID = 'c'.repeat(24);
@@ -362,7 +363,24 @@ t('review page: a listing that is changed, with the real words of 02-Jan-2027; a
   const d = { id: ID, seen: [{ id: ID, testTitle: 'CT 15 old ' }] }, is = (title, ...l) => checkReview([{ cls: A, title, lines: l }], [{ p: p3, d }]);
   const real = ['TestId ' + T2 + ' is added', 'Test Title is changed from CT 15 old to CT-15', 'syllabus is added /syllabus is changed', 'Proctoring mode changed from OFF to STANDARD', warn, 'Test Start Time is changed from 03/01/2027 18:00 to 04/01/2027 09:00', 'Result Date Time is changed from 06/01/2027 20:00 to 07/01/2027 20:00'];
   assert.deepEqual(is('CT-15', ...real).bad, []); assert.deepEqual(is('CT 15 old', ...real).bad, []); assert.equal(is('CT-15', ...real).look.length, 1); assert.ok(is('CT-16', ...real).bad.length);
-  for (const x of ['Test Start Time is changed from 04/01/2027 09:00 to 04/01/2027 20:00', 'Result Date Time is changed from 07/01/2027 20:00 to 08/01/2027 20:00', 'TestId ' + T1 + ' is added', 'Test Title is changed from CT-15 to RT-11', 'Test is cancelled']) assert.equal(is('CT-15', x).bad.length, 1, x); });
+  for (const x of ['Test Start Time is changed from 04/01/2027 09:00 to 04/01/2027 20:00', 'Result Date Time is changed from 07/01/2027 20:00 to 08/01/2027 20:00', 'TestId ' + T1 + ' is added', 'Test is cancelled']) assert.equal(is('CT-15', x).bad.length, 1, x); });
+
+// V-Tools gives a listing the name of the linked test paper. These are its real lines: 23-Dec-2026 (approved and scheduled right) and 02-Jan-2027 (1.12.0 stopped here by mistake).
+const realRow = (title, testId, from, to, start, result, o = {}) => { const p = { ...p3, title, testId, grace: o.grace || 180, start: ist(start + ':00'), result: ist(result + ':00') }, d = { id: ID, seen: [{ id: ID, testTitle: from }] };
+  return checkReview([{ cls: p.classId, title, lines: [`TestId ${testId} is added`, `Test Title is changed from ${from} to ${to}`, ...(o.lines || []), 'syllabus is added /syllabus is changed', 'Proctoring mode changed from OFF to STANDARD', warn] }], [{ p, d }]); };
+t('review page: the name of the test paper is normal, with the real lines of 23-Dec-2026 and 02-Jan-2027', () => {
+  const rows = [
+    realRow('RT-11', '6b2aace1e0fadf50824c8560', 'RT-11', '11-RT-11-NEET', '28/12/2026 10:00', '31/12/2026 20:00', { grace: 30, lines: ['Joining Grace Time is changed from 180 minutes to 30 minutes', 'Test Start Time is changed from 28/12/2026 14:00 to 28/12/2026 10:00'] }),
+    realRow('RT-11', '6b2b7cff60ab35239dc4ec24', 'RT-11', '13-RT-11-NEET', '28/12/2026 10:00', '31/12/2026 20:00', { grace: 30, lines: ['Joining Grace Time is changed from 180 minutes to 30 minutes', 'Test Start Time is changed from 26/12/2026 09:00 to 28/12/2026 10:00', 'Subjects is/are changed from Biology,Chemistry,Physics to Botany,Chemistry,Physics,Zoology', 'Result Date Time 31/12/2026 20:00 is added'] }),
+    realRow('RT-11', '6b35ee2c8406df1d183e8e7b', 'RT-11', '11-RT-11-JEE-Mains', '04/01/2027 09:00', '07/01/2027 20:00'),
+    realRow('RT-11(A)', '6b34c55dc084795a80985a79', 'RT-11(A)', '11-RT-11-JEE-Adv', '04/01/2027 20:00', '05/01/2027 03:00', { lines: ['Test Start Time is changed from 04/01/2027 18:00 to 04/01/2027 20:00', 'Result Date Time is changed from 05/01/2027 01:00 to 05/01/2027 03:00'] })];
+  for (const r of rows) { assert.deepEqual(r.bad, []); assert.equal(r.look.length, 1); assert.doesNotMatch(r.look[0], /another exam/); assert.match(r.look[0], /Test Title is changed from/); } });
+t('review page: a test paper of another exam does not stop, the owner is told first', () => {
+  const is = (title, to) => realRow(title, T2, title, to, '04/01/2027 09:00', '07/01/2027 20:00');
+  for (const [title, to] of [['RT-11', '11-RT-10-JEE-Mains'], ['RT-11', '11-CT-11-JEE-Mains'], ['RT-11', '11-RT-11-JEE-Adv'], ['RT-11(A)', '11-RT-11-JEE-Mains'], ['Eklavya-JEE-2026-JMMT-04', 'Eklavya-JEE-2027-JAN-JMMT-05']]) {
+    const r = is(title, to); assert.deepEqual(r.bad, [], to); assert.match(r.look[0], /V-Tools says: the linked test paper is ".*another exam/, to); assert.equal(r.look.filter(x => /another exam/.test(x)).length, 1); }
+  for (const [title, to] of [['Eklavya-JEE-2026-JMMT-04', 'Eklavya-JEE-2027-JAN-JMMT-04'], ['Eklavya-JEE-Rev-10', 'Eklavya-JEE-2027-Revision Test-10-MAIN'], ['EAPCET-Part Test-10', 'EAPCET-Part Test-10'], ['UT-02', '11-IPE-UT02'], ['BLT', '11 JEE – Base Line Test'], ['Anything', 'Some new name 7']]) assert.doesNotMatch(is(title, to).look.join(), /another exam/, to);
+  const n = rev({ lines: lines.map(x => /^Test (?![0-9a-f]{24} ).* is added$/.test(x) ? 'Test 13-CT-09-NEET is added' : x).concat(lines.some(x => /^Test (?![0-9a-f]{24} ).* is added$/.test(x)) ? [] : ['Test 13-CT-09-NEET is added']) }); assert.deepEqual(n.bad, []); assert.match(n.look[0], /"13-CT-09-NEET".*another exam/); });
 
 // Start times for morning and afternoon (owner, 23-Dec-2026)
 const at = (day, time, o = {}) => ({ ...plan(), date: '2027-01-' + day, cls: 'Class', title: 'RT-' + day, start: ist(day + '/01/2027 ' + time + ':00'), result: time >= '17' ? ist(day + '/01/2027 ' + time + ':00') + 7 * 36e5 : ist(day + '/01/2027 20:00:00') + 3 * 864e5, raw: Array(20).fill('').map((c, i) => i === 7 ? day + '/01/2027 ' + time + ':00' : c), ...o });

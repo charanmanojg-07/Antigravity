@@ -38,11 +38,13 @@ function ist(s) {
 }
 const show = t => t ? new Date(t + 198e5).toISOString().replace(/^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d).*/, '$2/$1 $3') : 'blank';
 
-// "11JEE RT-10 Advance TS" -> RT-10; the part after it ((A), Advance) is judged separately
+// "11JEE RT-10 Advance TS" -> RT-10; (A) or Adv ("11-RT-10-JEE-Adv") is judged separately
 function code(title) {
-  const m = String(title).toUpperCase().match(/\b(RT|CT|UT|QT|HY|PF|BLT|PT|PART TEST|REVISION TEST|REV)[- ]?0*(\d+)\s*(\(A\)|ADV\w*)?/);
-  return m ? { base: (/REV/.test(m[1]) ? 'REV' : m[1]) + '-' + m[2], adv: !!m[3] } : null;
+  const text = String(title).toUpperCase(), m = text.match(/\b(RT|CT|UT|QT|HY|PF|BLT|PT|PART TEST|REVISION TEST|REV)[- ]?0*(\d+)\s*(\(A\)|ADV\w*)?/);
+  return m ? { base: (/REV/.test(m[1]) ? 'REV' : m[1]) + '-' + m[2], adv: !!m[3] || /\bADV/.test(text) } : null;
 }
+// "Eklavya-JEE-2027-JAN-JMMT-04" -> JMMT-4, others as in code
+const examOf = title => { const m = title.match(/\bJMMT[- ]?0*(\d+)/i); return m ? { base: 'JMMT-' + m[1], adv: false } : code(title); };
 
 const keyOf = t => new Date(t + 198e5).toISOString().slice(0, 10); // calendar day in India
 const live_ = l => !l.isTestCancelled;
@@ -164,11 +166,14 @@ function checkReview(rows, jobs) {
     const times = t => { const x = new Date(t + 198e5).toISOString(), day = x.slice(0, 10), at = x.slice(11, 16); return [`${day} ${at}`, `${day.split('-').reverse().join('/')} ${at}`]; }, allowed = [...times(p.start), ...times(p.result)];
     // What a line sets: in "changed from A to B" only B counts
     const sets = x => x.replace(/\bfrom\b.*?\bto\b/i, ' to ');
-    const wrong = x => { // another date, Test ID, grace time or title than ours, or a cancelled test
+    // V-Tools gives every listing the name of the linked test paper ("RT-11" becomes "11-RT-11-JEE-Mains"), so another title never stops. When that name is another exam, the owner reads it first: the test link in the sheet may be wrong.
+    const paper = lines.map(x => x.match(/\btitle is changed from .* to (.+)$/i) || x.match(/^Test (?![0-9a-f]{24} )(.+) is added$/)).find(Boolean)?.[1], [a, b] = [p.title, paper || ''].map(examOf);
+    if (a && b && (a.base !== b.base || a.adv !== b.adv)) look.unshift(`${name}: V-Tools says: the linked test paper is "${paper}". This looks like another exam than ${p.title}. Please check the test link in the sheet before you approve`);
+    const wrong = x => { // another date, Test ID or grace time than ours, or a cancelled test
       if (/^syllabus/i.test(x)) return false;
       const now = sets(x), dates = now.match(/(\d{4}-\d\d-\d\d|\d\d\/\d\d\/\d{4}) \d\d:\d\d/g) || [], want = /\bstart\b/i.test(x) ? times(p.start) : /\bresult\b/i.test(x) ? times(p.result) : allowed;
       const ids = /\b(listing|class)/i.test(now) ? [] : now.match(/\b[0-9a-f]{24}\b/g) || [], grace = /\bgrace\b/i.test(x) && now.match(/(?:\bto|\bis:?|:)\s*(\d{1,4})\s*(?:min\w*)?$/i);
-      return dates.some(t => !want.includes(t)) || ids.some(t => t !== p.testId) || grace && Number(grace[1]) !== p.grace || /\btitle is changed\b/i.test(x) && !now.trim().endsWith(p.title) || /\bcancelled\b(?!.*\b(no|n|false)$)|\bdelete/i.test(now);
+      return dates.some(t => !want.includes(t)) || ids.some(t => t !== p.testId) || grace && Number(grace[1]) !== p.grace || /\bcancelled\b(?!.*\b(no|n|false)$)|\bdelete/i.test(now);
     };
     const notSent = x => /\btags?\b|integrity/i.test(x); // only JMMT tests have them
     if (d.id) {

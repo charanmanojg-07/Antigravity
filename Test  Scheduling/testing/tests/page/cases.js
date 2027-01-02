@@ -2,8 +2,12 @@
 // say = answers to the questions, in their order: the text of a button, { typed }, or { show: f } = click on the page. yes = the answer to the approval.
 const swap = (i, f) => c => { f(c[i]); return c; }, done2 = r => r.confirms === 1 && r.saved === 2 && r.ids === 2 && /2 scheduled now/.test(r.end);
 const hand = () => { save(server(makeCsv(readPlanRows())).rows || []); }, readPlanRows = () => PLAN().map(r => ({ p: { raw: r, title: r[5] }, d: {} }));
+// A listing that V-Tools made before, without a Test ID and with another time
+const ready = () => { const t = ms(dmy_(day_, '18:00')); S.listings.push({ id: HEX_(0, 'c'), classId: HEX_(0, 'a'), testTitle: 'RT-1', testId: '', testStartTime: t, joiningGraceTime: t + 180 * 6e4, resultDateTime: t + 3 * 864e5, isTestCancelled: false, entityState: 'ACTIVE' }); };
 const CASES = {
   'new page': { ok: r => done2(r) && !r.memory && r.csvHead === 16 && r.first && !r.file },
+  'a ready-made listing gets the name of the test paper': { before: ready, ok: r => done2(r) && S.listings[0].testTitle === '11-RT-1-JEE-Mains' && /RT-1 to 11-RT-1-JEE-Mains/.test(r.seen) && !/another exam/.test(r.seen) },
+  'the test paper is another exam: told before the approval': { before: ready, v: { paper: '11-RT-2-JEE-Mains' }, yes: false, ok: r => !r.confirms && r.first && /linked test paper is "11-RT-2-JEE-Mains"\. This looks like another exam than RT-1/.test(r.seen) },
   'the help text names the other steps, on every page': { v: { help: 'all' }, ok: r => done2(r) && !r.memory },
   'the help text has them as headings': { v: { help: 'all', helpTag: 'h3' }, ok: done2 },
   'errors in the file, with the help text': { v: { help: 'all', helpTag: 'h3', refuse: () => ['Invalid Test Id'] }, noYes: true, ok: r => !r.confirms && r.uploads === 1 && r.first && /Invalid Test Id/.test(r.end) },
@@ -43,7 +47,7 @@ if (CASE) {
   window.addEventListener('load', () => setTimeout(async () => {
     const t = ms_ => new Promise(r => setTimeout(r, ms_)), root = () => document.getElementById('adb-testing').shadowRoot, box = () => root().querySelector('section'), button = text => [...root().querySelectorAll('section button')].find(b => b.textContent === text && !b.disabled);
     const wait_ = async (f, ms_ = 60000) => { for (const end = performance.now() + ms_; performance.now() < end; await t(60)) { const x = f(); if (x) return x; } throw new Error('waited too long: ' + box().innerText.slice(0, 500)); };
-    let error = '', asked = [];
+    let error = '', asked = [], seen = '';
     try {
       if (CASE.watch) await t(4000);
       else {
@@ -60,14 +64,14 @@ if (CASE) {
             else if (a.show) { button('Show me on the page').click(); a.show().disabled = false; a.show().click(); }
             else { a.before?.(); const b = button(a.press || a); if (!b) throw new Error('no button ' + (a.press || a) + ' in: ' + q.innerText); b.click(); }
             await wait_(() => !q.isConnected);
-          } else if (yes) { if (CASE.noYes) throw new Error('asked for approval'); asked.push('approval'); yes.click(); await wait_(() => !yes.isConnected); }
+          } else if (yes) { if (CASE.noYes) throw new Error('asked for approval'); asked.push('approval'); seen = box().innerText; yes.click(); await wait_(() => !yes.isConnected); }
           else if (button('Confirm')) { button('Confirm').click(); await t(100); }
           else over = ended();
         }
         if (say.length) throw new Error('not asked: ' + JSON.stringify(say));
       }
     } catch (e) { error = e.message; }
-    const r = { uploads: S.uploads, confirms: S.confirms, saved: S.listings.length, ids: LOG.length, memory: MEM.map(m => m.join(' | ')).join('\n'), wrong: S.wrongPress || 0, csvHead: S.csv ? parseCsv(S.csv)[0].length : 0, first: S.step === 0, file: !!S.file, said: SAID.join('\n'), saidCount: SAID.length, mini: root().querySelector('#mini').textContent, end: box().innerText + '\n' + root().querySelector('#mini').textContent, asked };
+    const r = { seen, uploads: S.uploads, confirms: S.confirms, saved: S.listings.length, ids: LOG.length, memory: MEM.map(m => m.join(' | ')).join('\n'), wrong: S.wrongPress || 0, csvHead: S.csv ? parseCsv(S.csv)[0].length : 0, first: S.step === 0, file: !!S.file, said: SAID.join('\n'), saidCount: SAID.length, mini: root().querySelector('#mini').textContent, end: box().innerText + '\n' + root().querySelector('#mini').textContent, asked };
     let good = false; try { good = !error && !!CASE.ok(r); } catch (e) { error = e.message; }
     results[names[at]] = good ? 'ok' : { error, ...r, end: r.end.slice(0, 1500) };
     sessionStorage.results = JSON.stringify(results);
