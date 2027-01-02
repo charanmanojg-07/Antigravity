@@ -36,6 +36,7 @@ var T = {
   KEEP: 30,      // days that old Test Log rows and CSV tabs are kept
   FIRST_ROW: 6,
   SAMPLE: 'Sample Tests',
+  CHANGES: 'V-Tools Changes', // what changed in V-Tools or in the test sheet, and what the owner answered
   BATCHES: 'Batch List', // classroom name, classroom ID: for exams that the test sheet gives to many centres at once (APTS)
   READ_ID: '',   // another test sheet; empty = the tests are in SHEET_ID too
   CENTRE: '',    // empty = every centre in the sheet
@@ -84,6 +85,7 @@ function testingBuildPlan() {
   try {
     var ss = open_(T.SHEET_ID, 'work sheet'), sh = planTab_(ss);
     var today = Utilities.formatDate(new Date(), T.TZ, 'yyyy-MM-dd');
+    RENAMED = renamed_(ss);
     var from = readBook_(ss), rows = buildRows_(from, today, addDays_(today, T.DAYS), chosen_(ss));
     var log = logStatus_(ss), asked = 0;
     var out = rows.map(function (r) {
@@ -194,9 +196,54 @@ function tab_(ss, name) {
   return sh;
 }
 
+/**
+ * The tab "V-Tools Changes" (owner, 02-Jan-2027): one row for each change and its answer. The extension and this script read it at every run.
+ * A row that is deleted is asked again. Made at the first change, never cleaned up.
+ */
+var CHANGES_HEAD = ['Date', 'What changed', 'Before', 'Now', 'Answer'];
+function changesTab_(ss, make) {
+  var sh = ss.getSheetByName(T.CHANGES);
+  if (sh || !make) return sh;
+  sh = ss.insertSheet(T.CHANGES, ss.getNumSheets());
+  sh.getRange(1, 1, 1, 5).setValues([CHANGES_HEAD]).setFontWeight('bold').setBackground('#fff2cc').setNote('Made by the Test Scheduling Planner. Delete a row, and the planner asks that question again.');
+  sh.setFrozenRows(1);
+  [140, 260, 260, 300, 260].forEach(function (w, i) { sh.setColumnWidth(i + 1, w); });
+  return sh;
+}
+/** All rows: [[what changed, before, now, answer]], the newest last. */
+function changes_(ss) {
+  var sh = changesTab_(ss, false), last = sh ? sh.getLastRow() : 0;
+  if (last < 2) return [];
+  if (!same_(sh.getRange(1, 2).getDisplayValue(), CHANGES_HEAD[1])) throw new Error('The tab ' + T.CHANGES + ' looks different. Rename it, then start again.');
+  return sh.getRange(2, 2, last - 1, 4).getDisplayValues().map(function (r) { return r.map(function (c) { return c.trim(); }); }).filter(function (r) { return r[0]; });
+}
+/** Adds rows that are not there yet. An older answer to the same question is replaced. Returns all rows. */
+function addChanges_(ss, add) {
+  add = (add || []).slice(0, 50).map(function (r) { return [0, 1, 2, 3].map(function (i) { return String(r[i] === undefined || r[i] === null ? '' : r[i]).replace(/\s+/g, ' ').trim().slice(0, 300); }); }).filter(function (r) { return r[0]; });
+  if (!add.length) return changes_(ss);
+  changes_(ss); // a tab with another layout is left alone
+  var sh = changesTab_(ss, true), now = Utilities.formatDate(new Date(), T.TZ, 'dd-MMM-yyyy HH:mm');
+  add.forEach(function (r) {
+    var had = changes_(ss), row = had.length + 2;
+    if (had.some(function (x) { return x.join('|') === r.join('|'); })) return;
+    row = Math.max(row, sh.getLastRow() + 1);
+    room_(sh, row);
+    sh.getRange(row, 1, 1, 5).setNumberFormat('@').setValues([[now].concat(r.map(function (c) { return /^[=+]/.test(c) ? "'" + c : c; }))]); // never a formula
+  });
+  SpreadsheetApp.flush();
+  return changes_(ss);
+}
+/** Headings of the test sheet that the owner has named: { heading for messages: plain words of the new heading }. They count only when the usual heading is not there. */
+var RENAMED = {}, SHEET_COLUMN = 'Sheet column';
+function renamed_(ss) {
+  var out = {};
+  changes_(ss).forEach(function (r) { if (r[0] === SHEET_COLUMN && r[2]) out[r[1]] = plain_(r[2]); });
+  return out;
+}
+
 function columns_(head) {
-  var c = {}, names = head.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); });
-  COLUMNS.forEach(function (x) { x[2].split('|').forEach(function (n) { if (c[x[0]] === undefined && names.indexOf(n) >= 0) c[x[0]] = names.indexOf(n); }); });
+  var c = {}, names = head.map(function (h) { return String(h).toLowerCase().replace(/[^a-z]/g, ''); }), full = head.map(plain_);
+  COLUMNS.forEach(function (x) { x[2].split('|').forEach(function (n) { if (c[x[0]] === undefined && names.indexOf(n) >= 0) c[x[0]] = names.indexOf(n); }); if (c[x[0]] === undefined && RENAMED[x[1]] && full.indexOf(RENAMED[x[1]]) >= 0) c[x[0]] = full.indexOf(RENAMED[x[1]]); });
   return c;
 }
 function missing_(c) { return COLUMNS.slice(0, 8).filter(function (x) { return c[x[0]] === undefined; }).map(function (x) { return x[1]; }); }
@@ -278,7 +325,14 @@ var IGNORED = /^\s*(QT|HY|PF)(?![a-z])|\bquarterly\b|\bhalf[\s-]*yearly\b|\bpre[
 function source_(ss) {
   if (SOURCE && SOURCE.ss === ss && SOURCE.tab === T.DUMP) return SOURCE;
   var sh = tab_(ss, T.DUMP), last = sh.getLastRow(), h = heading_(sh.getRange(1, 1, Math.max(1, Math.min(last, 20)), Math.max(1, sh.getLastColumn())).getDisplayValues()), c = h.c, top = h.row + 2, n = last - top + 1;
-  if (h.gone.length) throw new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
+  if (h.gone.length) {
+    var e = new Error('The tab ' + T.DUMP + ' has no column ' + h.gone.join(', ') + '.');
+    if (h.gone.length < 4) { // the heading row is there, so a heading was changed: the extension asks the owner which one
+      var used = Object.keys(c).map(function (k) { return c[k]; }), line = sh.getRange(h.row + 1, 1, 1, sh.getLastColumn()).getDisplayValues()[0];
+      e.need = { tab: T.DUMP, name: h.gone[0], heads: line.filter(function (x, i) { return String(x).trim() && used.indexOf(i) < 0; }).map(squash_) };
+    }
+    throw e;
+  }
   var col = function (name, shown) {
     if (n < 1 || c[name] === undefined) return [];
     var r = sh.getRange(top, c[name] + 1, n, 1);
@@ -657,6 +711,12 @@ function doPost(e) {
       added.built = testingBuildPlan(); // so that the APTS exams have their classes at once
       return json_(added);
     }
+    if (body.do === 'changes') {
+      var book = open_(T.SHEET_ID, 'work sheet'), one = LockService.getUserLock();
+      if (!(body.add || []).length) return json_({ changes: changes_(book) });
+      if (!one.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
+      try { return json_({ changes: addChanges_(book, body.add) }); } finally { one.releaseLock(); }
+    }
     if (!body.tests.length) return json_({ tests: [] }); // the extension only asks if writing works
     var lock = LockService.getUserLock(), out;
     if (!lock.tryLock(30000)) return json_({ error: 'The sheet is busy. Please try again.' });
@@ -669,7 +729,7 @@ function doPost(e) {
     if (body.do === 'csv') return json_({ tests: out });
     if (!body.more) testingBuildPlan(); // more = the next part of the same list is coming
     return json_({ tests: out });
-  } catch (err) { return json_({ error: String(err.message || err) }); }
+  } catch (err) { return json_({ error: String(err.message || err), need: err.need }); }
 }
 
 /** One CSV row (15 cells): the Upload Plan's values, with the Listing ID and the Joining Grace Time (30 or 180) that the extension sends. Without a grace time the plan's own stays. */

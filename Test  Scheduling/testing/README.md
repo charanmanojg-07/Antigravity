@@ -168,6 +168,18 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - Version 0.3.0 (upload) was rehearsed on the V-Tools page with a stand-in test and all upload requests blocked, so nothing reached V-Tools. Version 0.3.1 took the testing out of `Automation Control`. Tried: another uploader chosen, an unexpected line on the review page, the choice changed before confirming, V-Tools changed before confirming, and a normal run. It stopped each time it should and pressed Confirm once. V-Tools' answers to the upload were imitated from its real wording of 22-Dec-2026.
 - Version 0.2.0 (check, CSV, cross-check) ran on the live V-Tools page with real and stand-in rows. Its CSV is byte for byte the same as the file V-Tools accepted on 22-Dec-2026.
 
+## Ready for changes in V-Tools and the sheets (1.12.0, owner, 02-Jan-2027, built on the practice version, not live)
+
+- Why: V-Tools got a new page on 02-Jan-2027 and 1.11.2 stopped before every upload, because it looked for hidden class names. Now `upload.js` finds everything by the words a person sees; the old page still works too.
+- `changes.js` holds the rules, without AI and without any key. Certain = it goes on and says what is new. Not certain = a question on the page and in Telegram; the first answer counts. Confirm changes is never guessed.
+- Before each run the upload template of V-Tools is compared with the 16 columns we know (other order, other name, new, missing, new note, newly needed). The file gets V-Tools' own headings.
+- A missing heading in the test sheet is a question too.
+- The answers are kept in the tab `V-Tools Changes` of the work sheet, made by the Apps Script. Delete a row and it is asked again. Without the new script the extension works, but forgets the answers.
+- Once a day, with the V-Tools page open, it looks for changes and reports them in Telegram only when something differs. Not on Sundays.
+- When it cannot go on, it stops before Confirm changes, gives the CSV and the steps to upload it by hand, and checks V-Tools after "I have uploaded it".
+- More than 100 tests go in several files, each with its own approval. All pages of the review table are read.
+- Checked on 02-Jan-2027: `node tests/run.js` (133 tests, both scripts) and 31 cases on an imitated V-Tools page: `node tests/page/serve.js`, then open `http://localhost:8766/classroom-bulk-test-scheduling.html?all`. On the real page only reading: parts, template and search. Not yet tried: a real upload, and the questions in the real Telegram.
+
 ## Result date and time of each exam (1.11.0, owner, live since 30-Dec-2026)
 
 - In the list of exams (Test schedule and Automation) every exam has its own result date and time beside its start time. In Telegram: Exams, then the button with the calendar; or typed, "same day 6 PM", "2 days 10 PM", "05/01 8:30 PM".

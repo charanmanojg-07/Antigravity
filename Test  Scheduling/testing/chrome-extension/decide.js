@@ -146,24 +146,43 @@ function crossCheck(csv, plan, byClass, now = Date.now(), days = SOON) {
   return bad;
 }
 
-// V-Tools' own "Review Changes" page against what we sent. rows = [{ cls, title, lines }].
-// bad = stop. look = an existing listing is changed: V-Tools' wording for that is not proven yet, so a person reads it.
+// V-Tools' own "Review changes" page against what we sent. rows = [{ cls, title, lines }].
+// bad = stop. look = the owner reads it with the question for approval: a changed listing, and words that are not known (owner, 02-Jan-2027: V-Tools changes its wording).
+// A value that is not ours always stops, and so does a line about something that we did not send.
 function checkReview(rows, jobs) {
   const bad = [], look = [];
   if (rows.length !== jobs.length) bad.push(`V-Tools shows ${rows.length} rows, we sent ${jobs.length}`);
   jobs.forEach(({ p, d }, i) => {
     const r = rows[i];
     if (!r) return;
-    if (r.cls !== p.classId || r.title !== p.title) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
-    const own = 'Subjects added are: ' + p.raw[10], same = x => x.startsWith('Subjects added are: ') && oneBiology(x.slice(20)) === oneBiology(p.raw[10]);
+    const old = d.id && d.seen?.find(l => l.id === d.id)?.testTitle.trim(); // a listing that is changed can be shown with its old title
+    if (r.cls !== p.classId || r.title !== p.title && r.title !== old) return bad.push(`Row ${i + 1} is ${r.title}, expected ${p.title}`);
+    const name = p.cls ? testName(p) : p.title, own = 'Subjects added are: ' + p.raw[10], same = x => x.startsWith('Subjects added are: ') && oneBiology(x.slice(20)) === oneBiology(p.raw[10]);
     const ours = x => jmmt(p.title) && (/integrity/i.test(x) || /\btags?\b.*\bAITS\b/i.test(x)); // V-Tools' own words about the tag and the integrity rules of a JMMT test: the owner reads them before Confirm changes
-    if (r.lines.some(ours)) look.push(`${testName(p)}: V-Tools says: ${r.lines.filter(ours).join('; ')}`);
+    if (r.lines.some(ours)) look.push(`${name}: V-Tools says: ${r.lines.filter(ours).join('; ')}`);
     const lines = r.lines.filter(x => !ours(x) && !/^Warning: Exam Integrity Rules\? .*stored as STANDARD$/.test(x)).map(x => same(x) ? own : x); // the warning is normal for every ranked test
-    if (d.id) return look.push(`${p.cls ? testName(p) : p.title} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
+    const times = t => { const x = new Date(t + 198e5).toISOString(), day = x.slice(0, 10), at = x.slice(11, 16); return [`${day} ${at}`, `${day.split('-').reverse().join('/')} ${at}`]; }, allowed = [...times(p.start), ...times(p.result)];
+    // What a line sets: in "changed from A to B" only B counts
+    const sets = x => x.replace(/\bfrom\b.*?\bto\b/i, ' to ');
+    const wrong = x => { // another date, Test ID, grace time or title than ours, or a cancelled test
+      if (/^syllabus/i.test(x)) return false;
+      const now = sets(x), dates = now.match(/(\d{4}-\d\d-\d\d|\d\d\/\d\d\/\d{4}) \d\d:\d\d/g) || [], want = /\bstart\b/i.test(x) ? times(p.start) : /\bresult\b/i.test(x) ? times(p.result) : allowed;
+      const ids = /\b(listing|class)/i.test(now) ? [] : now.match(/\b[0-9a-f]{24}\b/g) || [], grace = /\bgrace\b/i.test(x) && now.match(/(?:\bto|\bis:?|:)\s*(\d{1,4})\s*(?:min\w*)?$/i);
+      return dates.some(t => !want.includes(t)) || ids.some(t => t !== p.testId) || grace && Number(grace[1]) !== p.grace || /\btitle is changed\b/i.test(x) && !now.trim().endsWith(p.title) || /\bcancelled\b(?!.*\b(no|n|false)$)|\bdelete/i.test(now);
+    };
+    const notSent = x => /\btags?\b|integrity/i.test(x); // only JMMT tests have them
+    if (d.id) {
+      lines.filter(wrong).forEach(x => bad.push(`${p.title}: not as we sent it: "${x}"`));
+      return look.push(`${name} (Listing ${d.id}): ${lines.join('; ') || 'no changes'}`);
+    }
     const start = new Date(p.start + 198e5).toISOString().slice(0, 19).replace('T', ' ');
-    const must = [`Test ${p.testId} is added`, `Test Start Time added is: ${start}`, `Joining grace time added is: ${p.grace}`, own, `Syllabus type added is: ${p.raw[11]}`];
-    must.filter(m => !lines.includes(m)).forEach(m => bad.push(`${p.title}: V-Tools does not show "${m}"`));
-    lines.filter(x => !must.includes(x) && !/^Test .+ is added$/.test(x) && !/^syllabus is added/i.test(x)).forEach(x => bad.push(`${p.title}: unexpected "${x}"`));
+    const must = [[`Test ${p.testId} is added`, [p.testId]], [`Test Start Time added is: ${start}`, times(p.start)], [`Joining grace time added is: ${p.grace}`, [' ' + p.grace]], [own, [p.raw[10]]], [`Syllabus type added is: ${p.raw[11]}`, [p.raw[11]]]];
+    const known = must.map(m => m[0]), rest = lines.filter(x => !known.includes(x) && !/^Test .+ is added$/.test(x) && !/^syllabus is added/i.test(x));
+    const begins = x => known.some(m => x.startsWith(m.slice(0, m.indexOf(': ') + 1 || 99))) && x.includes(': '); // V-Tools' known words, but another value
+    for (const [m, values] of must) if (!lines.includes(m) && (!values[0].trim() || !rest.some(x => !begins(x) && values.some(v => x.includes(v))))) bad.push(`${p.title}: V-Tools does not show "${m}"`);
+    rest.filter(x => begins(x) || wrong(x) || notSent(x)).forEach(x => bad.push(`${p.title}: unexpected "${x}"`));
+    const odd = rest.filter(x => !begins(x) && !wrong(x) && !notSent(x));
+    if (odd.length) look.push(`${name}: V-Tools says, in words I do not know: ${odd.join('; ')}`);
   });
   return { bad, look };
 }
@@ -368,4 +387,4 @@ function batchList(text) {
   return { rows, bad };
 }
 
-if (typeof module !== 'undefined') module.exports = { planTooShort, DAY, resultOf, setResult, resultText, resultError, resultFrom, readResult, forSheet, plusDays, batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };
+if (typeof module !== 'undefined') module.exports = { planTooShort, csvText, DAY, resultOf, setResult, resultText, resultError, resultFrom, readResult, forSheet, plusDays, batchList, exams, busyLine, timeOf, examLine, chosenText, keepLeft, leftKey, leaveOut, LEFT, who, dayOf, timeForm, slotText, timeText, askable, picked, timeError, readTimes, GRACE, graceOr, withGrace, readPlan, decide, code, ist, SOON, NEXT4, FAR, chosenDays, autoDue, autoAt, autoDays, nextRun, clock, inCsv, testKey, facts, groups, tally, runReport, parts, inWindow, toUpload, makeCsv, crossCheck, parseCsv, checkReview, botanyZoology, refused, readChoice, NOBODY };

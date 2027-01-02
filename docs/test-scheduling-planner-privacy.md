@@ -1,6 +1,6 @@
 # Privacy policy: Test Scheduling Planner
 
-Last updated: 24 December 2026
+Last updated: 2 January 2027
 
 Test Scheduling Planner is a Chrome extension that schedules classroom tests in V-Tools from the user's own Google Sheet. It works with Vedantu's V-Tools. It is not an official Vedantu product.
 
@@ -11,7 +11,8 @@ Test Scheduling Planner is a Chrome extension that schedules classroom tests in 
 | Links of your test sheet and work sheet, your centre, chosen days, time and grace time | To know what to schedule and when | In your Chrome. The sheet links and centre are also sent to the planner's Google Apps Script when it works on your sheets |
 | Test details: class, class ID, test name, test ID, date, time, subjects | To check, prepare and upload the tests | Your own Google Sheets and V-Tools, and Telegram if you connect it |
 | Telegram bot token, your Telegram ID and first name (optional) | To send questions and reports to you, and to accept answers only from you | In your Chrome. The token is sent only to Telegram |
-| Messages sent to your bot (optional) | To read your approval, start times and grace time | Read from Telegram and not stored |
+| Messages sent to your bot (optional) | To read your approval, the times you choose and your answers to questions | Read from Telegram. The times you choose and your answers about changes in V-Tools are kept in your work sheet. Other messages are not stored |
+| Your answers about changes in V-Tools or in your sheet, for example the new name of a column | So that the same question is not asked again | In the tab V-Tools Changes of your work sheet. Delete a row there and the planner asks again |
 
 The extension does not read your browsing history, location, health or payment data. It uses your existing Google and V-Tools sign-ins and never sees your passwords.
 

@@ -308,8 +308,8 @@ t('Biology: the review page may say Botany,Zoology for Biology, but no other sub
   assert.equal(r('Chemistry,Physics,Biology'), 0); assert.equal(r('Chemistry,Physics,Botany,Zoology'), 0); assert.ok(r('Chemistry,Mathematics,Physics')); assert.ok(r('Chemistry,Physics')); assert.ok(r('Chemistry,Physics,Botany')); });
 t('a refused file names the test', () => assert.match(refused(said2(A, 'Invalid Test Id'), bioJobs), /nothing was changed.*RT-11, .+: Invalid Test Id/));
 t('the uploader choice is read only from the right tab', () => { assert.equal(readChoice('"Adilabad",""\n"Who uploads tests to V-Tools?","Antigravity"'), 'Antigravity'); assert.equal(readChoice('"Adilabad","Dhristi"\n"Adilabad","x"'), ''); assert.equal(NOBODY, 'Cloud only (no upload)'); });
-t("only upload.js presses V-Tools buttons: Upload, Confirm and Back, once each", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
-  for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.equal(src("upload.js").match(/\.click\(/g).length, 3);
+t("only upload.js presses V-Tools buttons: Upload, Confirm, Back and the next page of the review table, once each", () => { const src = f => fs.readFileSync(path.join(__dirname, "../chrome-extension", f), "utf8");
+  for (const f of ["panel.js", "background.js", "decide.js"]) assert.doesNotMatch(src(f), /bulkUpload|\.click\(/); assert.deepEqual(src("upload.js").match(/\w+\.click\(/g), ["up.click(", "next.click(", "b.click(", "back.click("]); assert.doesNotMatch(src("changes.js"), /document|\.click\(/);
   assert.equal(src("panel.js").match(/pressConfirm/g).length, 1); assert.doesNotMatch(src("panel.js").split("async function practice()")[1], /pressConfirm|finish\(|review\(/);
   const checkOnly = src("panel.js").split("async function examine(")[1].split("// Automation (owner")[0]; assert.match(checkOnly, /async function check\(/); assert.doesNotMatch(checkOnly, /pressConfirm|sendToReview|review\(|schedule\(/); });
 t('sample: an older test that matches V-Tools is recognised, its cancelled twin is not used', () => { const old = { ...p3, title: 'CT-09', start: ist('21/12/2026 09:00:00'), result: ist('24/12/2026 20:00:00'), grace: 180, status: 'Scheduled', listingId: ID };
@@ -317,6 +317,52 @@ t('sample: an older test that matches V-Tools is recognised, its cancelled twin 
   const d = decide(old, [l({ id: 'e'.repeat(24), testTitle: 'CT-09', testId: '', testStartTime: old.start - 2 * 864e5, isTestCancelled: true }), l(), l({ id: 'f'.repeat(24), testTitle: 'RT-11', testId: '' })], [old], Date.parse('2027-03-01'));
   assert.equal(d.act, 'Already scheduled'); assert.equal(d.id, ID); assert.equal(d.seen.length, 2); });
 t('sample: a missing tab is named', () => assert.throws(() => readPlan('"x","y"', 'Sample Tests'), /Sample Tests was not found/));
+
+// Ready for changes in V-Tools (owner, 02-Jan-2027)
+Object.assign(globalThis, require('../chrome-extension/decide.js'));
+const CH = require('../chrome-extension/changes.js'), { matchTemplate, fillTemplate, choose, COLS } = CH;
+const q = c => /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c, templ = (f = x => x) => { const cols = f(COLS.map(c => c.slice())); return [cols.map(c => q(c[0])).join(','), cols.map(c => q(c[1])).join(',')].join('\r\n') + '\r\n'; };
+const ownCsv = makeCsv(planOf(full()).map(p => ({ p, d: {} }))), jmCsv = makeCsv(tagged(planOf(full(), jm())).map(p => ({ p, d: {} }))), match = (text, csv = ownCsv, memory = []) => matchTemplate(text, parseCsv(csv), memory);
+const filled = (text, csv, memory) => { const m = match(text, csv, memory); assert.ok(m.cols, JSON.stringify(m)); return { ...m, rows: parseCsv(fillTemplate(csv, m.cols)) }; };
+const answer = (text, csv, pick, memory = []) => { const m = match(text, csv, memory); assert.ok(m.ask, JSON.stringify(m)); const c = typeof pick === 'string' ? { row: m.ask.typed(pick) } : m.ask.choices.find(x => pick.test(x.text)); assert.ok(c, m.ask.choices.map(x => x.text).join()); return memory.concat([c.row]); };
+t('template: unchanged -> nothing is asked, V-Tools gets its own headings and our values, OFF only for JMMT', () => {
+  const a = parseCsv(ownCsv), m = filled(templ(), ownCsv); assert.deepEqual(m.learn, []); assert.deepEqual(m.rows[0], COLS.map(c => c[0])); assert.deepEqual(m.rows[2], a[2].concat(''));
+  const j = filled(templ(), jmCsv).rows; assert.deepEqual([j[2][15], j[3][13], j[3][15]], ['', 'AITS', 'OFF']); });
+t('template: another order of the columns goes on by itself, every value stays under its heading', () => {
+  const m = filled(templ(c => c.slice().reverse()), jmCsv), own = parseCsv(jmCsv), head = m.rows[0]; assert.deepEqual(m.learn, []);
+  for (const i of [2, 3]) COLS.forEach(([h], k) => assert.equal(m.rows[i][head.indexOf(h)], own[i][k] ?? '', h)); });
+t('template: a renamed heading is asked once, then the answer is used; an exam value never goes into a wrong column', () => {
+  const text = templ(c => { c[2][0] = 'Name of the Test*'; return c; }), m = match(text); assert.match(m.ask.text, /"Name of the Test\*"[^]*No longer there: Test Title\*/); assert.equal(m.ask.choices[0].text, 'It is the old column Test Title*'); assert.equal(m.ask.choices.some(x => /empty/i.test(x.text)), false);
+  const memory = answer(text, ownCsv, /old column Test Title/); assert.equal(filled(text, ownCsv, memory).rows[2][2], parseCsv(ownCsv)[2][2]); assert.ok(match(text, ownCsv, []).ask, 'a deleted row is asked again'); });
+t('template: a new column: empty, one of the allowed values, or typed; with a * it must be filled in', () => {
+  const plus = (h, note) => templ(c => c.concat([[h, note]])), last = r => r.rows[2].at(-1);
+  const mode = plus('Exam Mode', 'ONLINE/OFFLINE'); assert.deepEqual(match(mode).ask.choices.map(x => x.text), ['Leave it empty', 'ONLINE', 'OFFLINE']); assert.equal(match(mode).ask.type, false);
+  assert.equal(last(filled(mode, ownCsv, answer(mode, ownCsv, /empty/))), ''); assert.equal(last(filled(mode, ownCsv, answer(mode, ownCsv, /^OFFLINE$/))), 'OFFLINE');
+  const star = plus('Centre Code*', 'code of the centre'); assert.deepEqual(match(star).ask.choices, []); assert.equal(match(star).ask.type, true); assert.match(match(star).ask.text, /must be filled in/); assert.equal(last(filled(star, ownCsv, answer(star, ownCsv, 'ADB, 1'))), 'ADB, 1'); });
+t('template: a column that is gone: empty for us = goes on and remembers it; needed = stop', () => {
+  const less = h => templ(c => c.filter(x => x[0] !== h)), m = match(less('tags')); assert.equal(m.learn.length, 1); assert.match(CH.changeText(m.learn[0]), /"tags" -> gone/); assert.deepEqual(match(less('tags'), ownCsv, m.learn).learn, []);
+  assert.match(match(less('tags'), jmCsv).stop, /tags/); assert.match(match(less('Test Id')).stop, /Test Id/); assert.match(match(less('Exam Integrity Rules?'), jmCsv).stop, /Integrity/); });
+t('template: a changed note is asked with both notes and our value; still allowed values need no question', () => {
+  const note = (i, x) => templ(c => { c[i][1] = x; return c; }), date = note(4, 'format: yyyy-mm-dd HH24:MM'), m = match(date); assert.match(m.ask.text, /Before: format: dd\/mm\/yy[^]*Now: format: yyyy-mm-dd[^]*04\/01\/2027 09:00:00/); assert.deepEqual(m.ask.choices.map(x => x.text), ['The same values as before']);
+  assert.ok(match(date, ownCsv, answer(date, ownCsv, /same values/)).cols); const type = parseCsv(ownCsv)[2][3] || 'REGULAR'; assert.ok(match(note(3, `NEW/${type}/OTHER`)).cols); assert.ok(match(note(3, 'NEW/OTHER')).ask); });
+t('template: an optional column that must now be filled in is asked; unreadable or strange files stop', () => {
+  const star = templ(c => { c[12][0] = 'Number of Days Test is Valid*'; return c; }), m = match(star); assert.match(m.ask.text, /must now be filled in/); const r = filled(star, ownCsv, answer(star, ownCsv, '7')); assert.equal(r.rows[2][12], '7');
+  for (const x of ['', '<!doctype html><html><body>Sign in</body></html>', 'a,b\n1,2', templ(c => c.concat([c[1].slice()]))]) assert.ok(match(x).stop, x.slice(0, 30)); });
+t('page: a part is found by its words in any writing; by its place only when it is the only one and sounds harmless', () => {
+  assert.deepEqual(choose('upload', ['Remove', 'UPLOAD ']), { i: 1 }); assert.deepEqual(choose('upload', ['Submit file']), { i: 0, fresh: true }); assert.deepEqual(choose('upload', ['Submit file', 'Remove']), { i: 0, fresh: true }); assert.deepEqual(choose('upload', ['Submit file', 'Preview']), {});
+  for (const x of ['Upload and confirm', 'Schedule now', 'Delete file', 'Clear', 'Save']) assert.deepEqual(choose('upload', [x]), {}, x);
+  assert.deepEqual(choose('confirm', ['Back', 'Approve']), {}); assert.deepEqual(choose('confirm', ['Approve']), {}); assert.deepEqual(choose('confirm', ['Confirm changes', 'Confirm changes']), { many: 2 }); assert.deepEqual(choose('confirm', []), {});
+  const memory = [[CH.nameOfPart('confirm'), 'Confirm changes', 'Approve', 'This is it']]; assert.deepEqual(choose('confirm', ['Back', 'Approve'], memory), { i: 1 }); assert.deepEqual(choose('classId', ['Batch ID', 'Test ID', 'Listing ID']), {});
+  assert.equal(CH.nearest(['Test ID', 'Listing ID', 'Batch ID of the classroom'], 'Classroom ID')[0][0], 'Batch ID of the classroom'); });
+t('review page: new words for our own values go to the owner, another value always stops', () => {
+  const other = lines.map(x => x.replace('Test Start Time added is: 2027-01-04 09:00:00', 'The test begins on 04/01/2027 09:00')); let r = rev({ lines: other }); assert.deepEqual(r.bad, []); assert.match(r.look[0], /words I do not know: The test begins on/);
+  assert.ok(rev({ lines: other.map(x => x.replace('04/01/2027 09:00', '04/01/2027 10:00')) }).bad.length); assert.match(rev({ lines: lines.concat('Result Date Time added is: 2027-01-09 20:00:00') }).bad.join(), /unexpected/);
+  assert.ok(rev({ lines: lines.map(x => x.replace('added is: 180', 'added is: 30')) }).bad.length); r = rev({ lines: lines.concat('Proctoring mode is STANDARD') }); assert.deepEqual(r.bad, []); assert.equal(r.look.length, 1); });
+t('review page: a listing that is changed, with the real words of 02-Jan-2027; another value than ours stops', () => {
+  const d = { id: ID, seen: [{ id: ID, testTitle: 'CT 15 old ' }] }, is = (title, ...l) => checkReview([{ cls: A, title, lines: l }], [{ p: p3, d }]);
+  const real = ['TestId ' + T2 + ' is added', 'Test Title is changed from CT 15 old to CT-15', 'syllabus is added /syllabus is changed', 'Proctoring mode changed from OFF to STANDARD', warn, 'Test Start Time is changed from 03/01/2027 18:00 to 04/01/2027 09:00', 'Result Date Time is changed from 06/01/2027 20:00 to 07/01/2027 20:00'];
+  assert.deepEqual(is('CT-15', ...real).bad, []); assert.deepEqual(is('CT 15 old', ...real).bad, []); assert.equal(is('CT-15', ...real).look.length, 1); assert.ok(is('CT-16', ...real).bad.length);
+  for (const x of ['Test Start Time is changed from 04/01/2027 09:00 to 04/01/2027 20:00', 'Result Date Time is changed from 07/01/2027 20:00 to 08/01/2027 20:00', 'TestId ' + T1 + ' is added', 'Test Title is changed from CT-15 to RT-11', 'Test is cancelled']) assert.equal(is('CT-15', x).bad.length, 1, x); });
 
 // Start times for morning and afternoon (owner, 23-Dec-2026)
 const at = (day, time, o = {}) => ({ ...plan(), date: '2027-01-' + day, cls: 'Class', title: 'RT-' + day, start: ist(day + '/01/2027 ' + time + ':00'), result: time >= '17' ? ist(day + '/01/2027 ' + time + ':00') + 7 * 36e5 : ist(day + '/01/2027 20:00:00') + 3 * 864e5, raw: Array(20).fill('').map((c, i) => i === 7 ? day + '/01/2027 ' + time + ':00' : c), ...o });
@@ -386,7 +432,7 @@ function fakeBook(tabs) {
         setValues: x => { assert.equal(x.length, h); assert.equal(x[0].length, w); return each((i, j, row) => { row[c - 1 + j] = x[i][j]; }); }, setValue: x => range.setValues([[x]]),
         clearContent: () => each((i, j, row) => { row[c - 1 + j] = ''; }), clearNote: () => range, setNote: x => { sh.notes[r] = x; return range; }, setNumberFormat: () => range, copyTo: () => range };
       for (const look of ['setFontWeight', 'setBackground', 'setFontColor', 'setFontStyle', 'setFontSize', 'setWrap']) range[look] = () => range; return range; }, setFrozenRows: () => {}, setColumnWidth: () => {} }; return sh; };
-  const book = { list: [], active: null, insertSheet: (name, i) => { const c = make(name, []); book.list.splice(i, 0, c); return c; }, deleteSheet: x => { book.list.splice(book.list.indexOf(x), 1); }, getSheets: () => book.list, getSheetByName: n => book.list.find(x => x.name === n) || null, setActiveSheet: x => { book.active = x; }, moveActiveSheet: i => { book.list.splice(book.list.indexOf(book.active), 1); book.list.splice(i - 1, 0, book.active); } };
+  const book = { list: [], active: null, getNumSheets: () => book.list.length, insertSheet: (name, i) => { const c = make(name, []); book.list.splice(i, 0, c); return c; }, deleteSheet: x => { book.list.splice(book.list.indexOf(x), 1); }, getSheets: () => book.list, getSheetByName: n => book.list.find(x => x.name === n) || null, setActiveSheet: x => { book.active = x; }, moveActiveSheet: i => { book.list.splice(book.list.indexOf(book.active), 1); book.list.splice(i - 1, 0, book.active); } };
   for (const [n2, v] of Object.entries(tabs)) book.list.push(make(n2, v));
   return book; }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -520,6 +566,19 @@ t('a later date fills the plan further, only for that call, never beyond 90 days
   const run = more => { vm.runInContext('T.DAYS = 10', ctx); let days; ctx.testingBuildPlan = () => { days = vm.runInContext('T.DAYS', ctx); return true; }; ctx.doGet(); assert.equal(ctx.doPost({ postData: { contents: JSON.stringify({ key: 'k1', do: 'build', ...more }) } }).ok, true); return days; };
   assert.deepEqual([{}, { far: 3 }, { far: 47 }, { far: 5000 }, { far: 'x' }, { far: -5 }, { far: null }].map(run), [10, 10, 47, 90, 10, 10, 10]); vm.runInContext('T.DAYS = 10', ctx); });
 
+t('the tab V-Tools Changes: made at the first change, every answer once, an empty one is asked again, another layout is left alone', () => {
+  const b = bookOf({}, []); ctx.SpreadsheetApp.openById = () => b; const post = o => { ctx.doGet(); return JSON.parse(JSON.stringify(ctx.doPost({ postData: { contents: JSON.stringify({ key: 'k1', do: 'changes', ...o }) } }))); };
+  assert.deepEqual(post({}), { changes: [] }); assert.equal(b.getSheetByName('V-Tools Changes'), null);
+  const row = ['Page: Upload button', 'Upload', 'Submit  file', 'Found by its place']; assert.deepEqual(post({ add: [row, row, ['', 'x']] }).changes, [['Page: Upload button', 'Upload', 'Submit file', 'Found by its place']]); post({ add: [row, ['Template column', '', '=1+1', 'Leave it empty']] });
+  const sh = b.getSheetByName('V-Tools Changes'); assert.equal(sh.v.length, 3); assert.deepEqual([...sh.v[0]], ['Date', 'What changed', 'Before', 'Now', 'Answer']); assert.equal(sh.v[2][3], "'=1+1"); sh.deleteRow(2); assert.equal(post({}).changes.length, 1);
+  const odd = fakeBook({ 'V-Tools Changes': [['mine', 'x'], ['a', 'b']] }); ctx.SpreadsheetApp.openById = () => odd; assert.match(post({ add: [row] }).error, /looks different/); assert.deepEqual(odd.list[0].v, [['mine', 'x'], ['a', 'b']]); });
+t('the test sheet: a renamed heading is named with the headings that are there, and the answer brings the column back', () => {
+  const head = HEADS.map(h => h === 'Test Name' ? 'Name of Paper' : h), v = [head, row(A, 'JEE', 'RT-1', '2026-12-28', '9:00 AM', 'soon')]; ctx.ss = { getSheetByName: () => gridOf(v) };
+  const plan_ = () => vm.runInContext("SOURCE = null; buildRows_(ss, '2026-12-01', '2027-01-31')", ctx); let e; try { plan_(); } catch (x) { e = x; }
+  assert.match(e.message, /no column Test Name/); assert.equal(e.need.name, 'Test Name'); assert.ok(e.need.heads.includes('Name of Paper')); assert.equal(e.need.heads.includes('Test Date'), false);
+  ctx.b = fakeBook({ 'V-Tools Changes': [['Date', 'What changed', 'Before', 'Now', 'Answer'], ['d', 'Sheet column', 'Test Name', 'name of  paper', 'The same column']] }); vm.runInContext('RENAMED = renamed_(b)', ctx); assert.equal(plan_()[0].name, 'RT-1');
+  v[0] = HEADS.map(h => h === 'Month' ? 'Name of Paper' : h); assert.equal(plan_()[0].name, 'RT-1', 'the usual heading wins'); vm.runInContext('RENAMED = {}; SOURCE = null', ctx); });
+
 // Telegram, imitated: nothing is sent
 const TOKEN = '1234567890:' + 'x'.repeat(35), store = {}, calls = []; let updates = [], hook = '';
 globalThis.chrome = { storage: { local: { get: async k => ({ [k]: store[k] }), set: async o => { Object.assign(store, o); } } } };
@@ -531,7 +590,7 @@ globalThis.fetch = async (url, o) => {
   return { status: 200, json: async () => ({ ok: true, result: { getMe: { username: 'test_bot' }, getWebhookInfo: { url: hook }, getUpdates: now, sendMessage: { message_id: 77 } }[method] ?? true }) };
 };
 Object.assign(globalThis, require('../chrome-extension/decide.js'));
-const { tgCheck, tgPair, tgAsk, tgForm, tgWait, tgEnd, tgSay } = require('../chrome-extension/telegram.js');
+const { tgCheck, tgPair, tgAsk, tgChoice, tgForm, tgWait, tgEnd, tgSay } = require('../chrome-extension/telegram.js');
 const press = (id, data, from = 5, message_id = 77) => ({ update_id: id, callback_query: { id: 'c' + id, data, from: { id: from }, message: { message_id } } });
 const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].text;
 (async () => {
@@ -615,5 +674,12 @@ const said = () => calls.filter(c => c[0] === 'answerCallbackQuery').at(-1)[1].t
     await go(tap('r0')); assert.ok(names().includes('Usual result')); got = await go(tap('u0')); assert.equal(res(got), '07/01 8:00 PM | 05/01 8:30 PM');
     for (const c of calls.filter(x => x[1].reply_markup)) for (const r of keys(c[1])) for (const b of r) assert.ok(b.callback_data.length <= 64 && b.text);
     got = await go(tap('ok')); assert.equal(got.answer, 'ok'); assert.deepEqual(picked(got.form).map(t => forSheet(t.res)), ['', '05/01/2027 20:30']); await tgEnd({ ...f, text: 'Done' }); });
+  await ta('telegram: a question about a change: by button or written, only by the owner, once', async () => {
+    let id = 900; const a = await tgChoice({ text: 'New column', choices: ['Leave it empty', 'X'.repeat(90)], typed: true }), first = calls.at(-1)[1], K = a.key; assert.deepEqual(first.reply_markup.inline_keyboard.map(r => r[0].text), ['Leave it empty', 'X'.repeat(60), '❌ Stop']); assert.match(first.text, /write the answer here/);
+    for (const r of first.reply_markup.inline_keyboard) assert.ok(r[0].callback_data.length <= 64);
+    const say = (text, from = 5, date = 2e9) => ({ update_id: id++, message: { text, date, chat: { type: 'private' }, from: { id: from } } }), go = async (q_, more, ...u) => { updates = u; return (await tgWait({ key: q_.key, id: q_.id, ...more })).answer; };
+    assert.equal(await go(a, { typed: 1e9 }, press(id++, 'q:' + K + ':0', 9), say('no', 9), say('old', 5, 5)), null); assert.deepEqual(await go(a, { typed: 1e9 }, say(' ADB '), press(id++, 'q:' + K + ':0')), { typed: 'ADB' }); assert.match(said(), /over/); await tgEnd({ ...a, text: 'Done' });
+    const b = await tgChoice({ text: 'Which?', choices: ['A', 'B'], stop: 'Not now' }); assert.equal(await go(b, {}, say('A')), null); assert.equal(await go(b, {}, press(id++, 'q:' + b.key + ':1')), '1'); await tgEnd({ ...b, text: 'Done' });
+    const c = await tgChoice({ text: 'Which?', choices: [] }); assert.equal(await go(c, {}, press(id++, 'q:' + c.key + ':no')), 'no'); await tgEnd({ ...c, text: 'Done' }); });
   console.log(n + ' tests passed');
 })().catch(e => { console.error(e); process.exit(1); });

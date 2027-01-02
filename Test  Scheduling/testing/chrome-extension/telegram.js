@@ -35,7 +35,7 @@ async function tgPair(token, code, at) {
   return null;
 }
 
-const tgOpen = {}, tgAnswers = {}, tgForms = {}; let tgPolling = null;
+const tgOpen = {}, tgAnswers = {}, tgForms = {}, tgTyped = {}; let tgPolling = null;
 async function tgSay(text, buttons) {
   const { token, owner } = await tgLoad();
   if (!owner) return { off: true };
@@ -45,6 +45,11 @@ async function tgSay(text, buttons) {
 async function tgAsk(text) {
   const key = tgRandom(16);
   return { key, ...await tgSay(text, [{ text: '✅ Approve', callback_data: 'ok:' + key }, { text: '❌ Reject', callback_data: 'no:' + key }]) };
+}
+// A question with any answers to choose from (owner, 02-Jan-2027: V-Tools has changed, what shall I do?). typed = an answer can also be written as a message.
+async function tgChoice({ text, choices, typed, stop }) {
+  const key = tgRandom(16), got = await tgSay(text.slice(0, 3800) + (typed ? '\n\nOr write the answer here as a message.' : ''), [...choices.map((c, i) => [{ text: c.slice(0, 60), callback_data: 'q:' + key + ':' + i }]), [{ text: '❌ ' + (stop || 'Stop'), callback_data: 'q:' + key + ':no' }]]);
+  return { key, ...got };
 }
 // The question for the start times, the grace time (owner, 23-Dec-2026) and the exams (owner, 30-Dec-2026). A time is chosen from a list that moves up and down, or typed as a message.
 // The result date and time of one exam (owner, 30-Dec-2026): first the day, then the time, or typed.
@@ -160,15 +165,28 @@ async function tgFormAgain(token, owner, key, got, view) {
   tgForms[key] = got; tgOpen[key] = sent.id;
   await tgCall(token, 'deleteMessage', { chat_id: owner, message_id: old }).catch(() => {});
 }
+// A written answer to the last open question that takes one. true = it was for that question.
+function tgChoiceTyped(owner, m) {
+  const key = Object.keys(tgTyped).filter(k => tgOpen[k] && !tgAnswers[k]).at(-1);
+  if (!key || m.chat?.type !== 'private' || m.from?.id !== owner || !String(m.text || '').trim() || m.date < tgTyped[key]) return false;
+  tgAnswers[key] = { typed: m.text.trim().slice(0, 200) };
+  return true;
+}
 async function tgPoll() {
   const { token, owner, offset } = await tgLoad();
   if (!owner) return;
   for (const u of await tgCall(token, 'getUpdates', { offset, timeout: 20, allowed_updates: ['callback_query', 'message'] })) {
     await tgSave({ offset: u.update_id + 1 });
     const c = u.callback_query, [, answer, key] = String(c && c.data).match(/^(ok|no):(\w{16})$/) || [], [, form, op] = String(c && c.data).match(/^t:(\w{16}):([\w.]+)$/) || [];
-    if (u.message) await tgFormTyped(token, owner, u.message).catch(() => {});
+    const [, quiz, pick] = String(c && c.data).match(/^q:(\w{16}):(no|\d{1,2})$/) || [];
+    if (u.message && !tgChoiceTyped(owner, u.message)) await tgFormTyped(token, owner, u.message).catch(() => {});
     if (!c) continue;
     let say = 'Not authorized.';
+    if (c.from.id === owner && quiz) {
+      const fits = tgOpen[quiz] === c.message?.message_id && !tgAnswers[quiz];
+      if (fits) tgAnswers[quiz] = pick;
+      say = !fits ? 'This question is over.' : pick === 'no' ? 'Stopped. Nothing will be uploaded.' : 'Thank you. I go on.';
+    } else
     if (c.from.id === owner && form) say = tgForms[form] && tgOpen[form] === c.message?.message_id && !tgAnswers[form] ? await tgFormPress(token, owner, form, op) : 'This question is over.';
     else if (c.from.id === owner) {
       const fits = key && tgOpen[key] === c.message?.message_id && !tgAnswers[key]; // each request takes one answer, from its own message
@@ -180,8 +198,9 @@ async function tgPoll() {
 }
 // 'ok', 'no' or null (no answer in the last 20 seconds: ask again)
 // With a question for the times, form is what is chosen so far. The panel sends it back each time, because Chrome may restart this part.
-async function tgWait({ key, id, form }) {
+async function tgWait({ key, id, form, typed }) {
   tgOpen[key] ??= id;
+  if (typed) tgTyped[key] ??= typed; // typed = when the question was sent
   if (form) tgForms[key] ??= form;
   if (!tgAnswers[key]) await (tgPolling ??= tgPoll().finally(() => { tgPolling = null; }));
   return { answer: tgAnswers[key] || null, ...(tgForms[key] && { form: tgForms[key], id: tgOpen[key] }) };
@@ -189,10 +208,10 @@ async function tgWait({ key, id, form }) {
 // Takes the buttons away and writes what happened.
 async function tgEnd({ key, id, text }) {
   id = tgOpen[key] || id;
-  delete tgOpen[key]; delete tgForms[key];
+  delete tgOpen[key]; delete tgForms[key]; delete tgTyped[key];
   const { token, owner } = await tgLoad();
   if (owner && id) await tgCall(token, 'editMessageText', { chat_id: owner, message_id: id, text: text.slice(0, 4000) });
   return {};
 }
 
-if (typeof module !== 'undefined') module.exports = { tgCheck, tgPair, tgAsk, tgForm, tgWait, tgEnd, tgSay, tgLoad };
+if (typeof module !== 'undefined') module.exports = { tgCheck, tgPair, tgAsk, tgChoice, tgForm, tgWait, tgEnd, tgSay, tgLoad };

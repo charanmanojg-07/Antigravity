@@ -1,6 +1,6 @@
 # Test Scheduling Planner 1.12.0: ready for changes in V-Tools and the sheets
 
-Status: waiting for the owner's approval (02-Jan-2027). Nothing of this is built or live.
+Status: approved by the owner on 02-Jan-2027 ("Got it. Fix that. and build it.") and built on the practice version the same day. Not live: going live needs another yes.
 
 ## Why
 
@@ -81,7 +81,7 @@ It stops before Confirm changes, keeps the finished CSV in the work sheet, and s
 
 ### 7. Safety
 - The Confirm changes button is pressed only if its words are exactly "Confirm changes" (or words the owner has approved), the page shows our tests, and the owner has approved this upload. It is pressed once.
-- The heading must be the review heading, because the new error page also has a button with the words "Confirm changes".
+- The page must be the review page (its table with the change log says it, then its heading), because the new error page also has a button with the words "Confirm changes".
 - Values on the review page that differ from the plan always stop the run. Lines with unknown wording are shown to the owner with the approval question instead of stopping.
 - After Confirm, only a fresh search decides whether a test is scheduled. If V-Tools says "some of them may be saved" or gives no answer, it never uploads again by itself.
 - Practice ("Test sample") never confirms, as now.
@@ -102,7 +102,7 @@ It stops before Confirm changes, keeps the finished CSV in the work sheet, and s
 ## Calls made by Claude, open to correction
 - The answer to a new column counts for all exams of the run, and is remembered. It can be changed by deleting its row in the tab.
 - Other users get the same system and answer their own questions in their own work sheet.
-- No new permission for the extension, so the Web Store privacy answers stay the same.
+- No new permission for the extension, so the Web Store permission answers stay the same. The privacy policy says where the answers are kept.
 
 ## Known limits
 Reading the list of scheduled tests uses a V-Tools address, not the page. If V-Tools changes that address, the planner stops, says so and uses the hand-over. No system can promise to work through every change; this one promises not to upload on a guess.

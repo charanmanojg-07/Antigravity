@@ -56,9 +56,16 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   return true;
 });
 // Fills the Upload Plan again from the test sheet, so that a run at any time works with today's sheet. The owner's own sheet is also filled at 10:00 and 17:00, so there a failed refresh is no reason to stop.
+// need = a heading of the test sheet that was not found, with the headings that are there: the panel asks the owner.
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg !== 'fresh') return;
-  saved().then(async book => { const got = book || self.MINE ? await sheet({ do: 'build', book }) : {}; reply(book && got.error ? { error: got.error } : { csv: '' }); });
+  saved().then(async book => { const got = book || self.MINE ? await sheet({ do: 'build', book }) : {}; reply(got.need ? got : book && got.error ? { error: got.error } : { csv: '' }); });
+  return true;
+});
+// The tab "V-Tools Changes" of the work sheet: what changed in V-Tools or in the test sheet, and what the owner answered (owner, 02-Jan-2027). Adds the new rows and returns all of them.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!Array.isArray(msg?.changes)) return;
+  saved().then(book => sheet({ do: 'changes', book, add: msg.changes })).then(reply);
   return true;
 });
 // The Set up page: connect a test sheet, get the work sheet ready, add an uploaded classroom list to it. Only from the extension's own page.
@@ -86,7 +93,7 @@ async function say(text) {
 
 // Telegram, for the panel on the V-Tools page. The panel never gets the token.
 const TG = {
-  ask: m => tgAsk(m.text), form: m => tgForm(m.form), wait: tgWait, end: tgEnd, say: m => say(m.text),
+  ask: m => tgAsk(m.text), choice: tgChoice, form: m => tgForm(m.form), wait: tgWait, end: tgEnd, say: m => say(m.text),
   state: async () => { const { owner, bot } = await tgLoad(); return { bot: owner ? bot : '' }; },
   settings: async (m, from) => { await openPage('#telegram', from); return {}; }
 };
