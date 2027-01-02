@@ -1,6 +1,6 @@
 # Test Scheduling Planner 1.12.0: ready for changes in V-Tools and the sheets
 
-Status: approved by the owner on 02-Jan-2027 ("Got it. Fix that. and build it.") and built on the practice version the same day. Not live: going live needs another yes.
+Status: approved by the owner on 02-Jan-2027 ("Got it. Fix that. and build it.") and built on the practice version the same day. Live since 02-Jan-2027 on the owner's yes ("Yes, go live.").
 
 ## Why
 

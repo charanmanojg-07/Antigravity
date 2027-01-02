@@ -168,7 +168,7 @@ After new code: press the reload arrow on the extension card in `chrome://extens
 - Version 0.3.0 (upload) was rehearsed on the V-Tools page with a stand-in test and all upload requests blocked, so nothing reached V-Tools. Version 0.3.1 took the testing out of `Automation Control`. Tried: another uploader chosen, an unexpected line on the review page, the choice changed before confirming, V-Tools changed before confirming, and a normal run. It stopped each time it should and pressed Confirm once. V-Tools' answers to the upload were imitated from its real wording of 22-Dec-2026.
 - Version 0.2.0 (check, CSV, cross-check) ran on the live V-Tools page with real and stand-in rows. Its CSV is byte for byte the same as the file V-Tools accepted on 22-Dec-2026.
 
-## Ready for changes in V-Tools and the sheets (1.12.0, owner, 02-Jan-2027, built on the practice version, not live)
+## Ready for changes in V-Tools and the sheets (1.12.0, owner, live since 02-Jan-2027)
 
 - Why: V-Tools got a new page on 02-Jan-2027 and 1.11.2 stopped before every upload, because it looked for hidden class names. Now `upload.js` finds everything by the words a person sees; the old page still works too.
 - `changes.js` holds the rules, without AI and without any key. Certain = it goes on and says what is new. Not certain = a question on the page and in Telegram; the first answer counts. Confirm changes is never guessed.
